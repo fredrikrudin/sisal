@@ -76,7 +76,14 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             peer = request.client.host if request.client else ""
             if peer not in s.trusted_proxies or request.headers.get("x-ssl-client-verify") != "SUCCESS":
                 return _deny(403, "A valid client certificate is required")
-        if request.method in UNSAFE:
+        if request.method in UNSAFE and path.startswith("/api/verify/"):
+            # Machine API: a bearer key per system, never a cookie, so Origin/CSRF do not apply. JSON only.
+            if not request.headers.get("content-type", "").startswith("application/json"):
+                return _deny(415, "Send JSON")
+            size = request.headers.get("content-length", "0")
+            if not size.isdigit() or int(size) > 4096 or "transfer-encoding" in request.headers:
+                return _deny(413, "Too large")
+        elif request.method in UNSAFE:
             # The browser says where the request comes from; cross-site writes are refused
             # before the CSRF token is even looked at.
             origin = request.headers.get("origin")

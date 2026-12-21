@@ -72,3 +72,38 @@ def policy(body: PolicyIn, request: Request, c: Caller = Depends(settings_caller
     except ValueError as e:
         raise HTTPException(400, str(e))
     return r.policy
+
+
+# ------------------------------------------------- systems that may verify cards (/api/verify/v1)
+def _client(v):
+    return {"id": v.id, "name": v.name, "scopes": v.scopes, "created_by": v.created_by, "created_at": v.created_at.isoformat(),
+            "revoked": v.revoked_at is not None, "last_used": v.last_used.isoformat() if v.last_used else None, "checks": v.checks}
+
+
+@router.get("/verify-clients")
+def verify_clients(request: Request, c: Caller = Depends(settings_caller)):
+    return [_client(v) for v in request.app.state.repo.verify_clients]
+
+
+class VerifyClientIn(BaseModel):
+    name: str = Field(min_length=3, max_length=60)
+    reason: bool = False
+
+
+@router.post("/verify-clients")
+def add_verify_client(body: VerifyClientIn, request: Request, c: Caller = Depends(settings_caller)):
+    """The key is shown once. Only its hash is kept."""
+    v, key = request.app.state.repo.add_verify_client(body.name.strip(), ["reason"] if body.reason else [], c.account.username)
+    return {**_client(v), "key": key}
+
+
+@router.post("/verify-clients/{cid}/revoke")
+def revoke_verify_client(cid: int, request: Request, c: Caller = Depends(settings_caller)):
+    from ..repo import now
+    r = request.app.state.repo
+    v = next((v for v in r.verify_clients if v.id == cid and v.revoked_at is None), None)
+    if not v:
+        raise HTTPException(404, "No such client")
+    v.revoked_at = now()
+    r.log(c.account.username, "verification client revoked", v.name)
+    return _client(v)

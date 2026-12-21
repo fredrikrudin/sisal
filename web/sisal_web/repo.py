@@ -86,6 +86,21 @@ class Enrolment:
 
 
 @dataclass
+class VerifyClient:
+    """A system allowed to verify cards: a door controller, a reception tablet, a partner gate.
+    Only the SHA-256 of its key is kept. Scope 'reason' also returns why a card is not active."""
+    id: int
+    name: str
+    key_hash: bytes
+    scopes: list[str]
+    created_by: str
+    created_at: datetime = field(default_factory=now)
+    revoked_at: datetime | None = None
+    last_used: datetime | None = None
+    checks: int = 0
+
+
+@dataclass
 class Card:
     id: int
     card_no: str
@@ -103,6 +118,8 @@ class Card:
     printed: dict | None = None       # exactly what was printed; never changes afterwards
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
     qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
+    # The NFC credential's public reference (credential.public_ref), what a reader gets from the chip
+    credential_ref: str = field(default_factory=lambda: str(uuid.uuid4()))
 
 
 @dataclass
@@ -176,6 +193,7 @@ class DemoRepo:
         self.staff_base = ""                # https://admin-host, where staff see the photo
         self.scans: list[dict] = []         # card_scan: no IP or anything else about who scanned
         self.enrolments: list[Enrolment] = []
+        self.verify_clients: list[VerifyClient] = []
         self.factor_events: list[dict] = [] # per account: second factors added, removed, replaced
         self.providers: list[dict] = []
         self.admin_rights: list[dict] = []
@@ -461,6 +479,63 @@ class DemoRepo:
             p = self.people[c.person_id]
             out |= {"site": p.home_site, "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site, 0)),
                     "staff_url": f"{self.staff_base}/admin/scan/{c.qr_ref}"}
+        return out
+
+    # ---- verification API for other systems (readers, reception, partner gates)
+    def card_result(self, c: Card | None) -> str:
+        """card_result() in issued_cards.sql: is this card good right now?"""
+        if not c:
+            return "unknown"
+        if c.status == "ended":
+            return c.end_reason or "ended"
+        if c.status != "active":
+            return "not_handed_over"
+        if c.valid_to <= now():
+            return "expired"
+        if self.people[c.person_id].blocked:
+            return "blocked"
+        return "ok"
+
+    def may_open(self, person_id: int, door: dict) -> bool:
+        return any(r.person_id == person_id and r.zone == door["zone"] and r.valid_to > now()
+                   and (r.place == "Organisation" or self._under(door["place"], r.place)) for r in self.rights)
+
+    @staticmethod
+    def _key_hash(key: str) -> bytes:
+        import hashlib
+        return hashlib.sha256(b"sisal-verify:" + key.encode()).digest()
+
+    def add_verify_client(self, name: str, scopes: list[str], by: str, key: str | None = None) -> tuple[VerifyClient, str]:
+        key = key or "svk_" + secrets.token_urlsafe(32)
+        vc = VerifyClient(self.next_id(), name, self._key_hash(key), sorted(set(scopes) | {"verify"}), by)
+        self.verify_clients.append(vc)
+        self.log(by, "verification client added", f"{name} ({', '.join(vc.scopes)})")
+        return vc, key
+
+    def verify_client(self, key: str) -> VerifyClient | None:
+        h = self._key_hash(key)
+        return next((v for v in self.verify_clients if v.revoked_at is None and secrets.compare_digest(v.key_hash, h)), None)
+
+    def verify_card(self, client: VerifyClient, qr: str | None, credential: str | None, door_id: int | None) -> dict:
+        c = next((c for c in self.cards if (qr and c.qr_ref == qr.upper()) or (credential and c.credential_ref == credential.lower())), None)
+        result = self.card_result(c)
+        ok = result == "ok"
+        client.last_used, client.checks = now(), client.checks + 1
+        self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now(), "client": client.name})
+        out = {"active": ok, "card_no": c.card_no if c else None, "checked_at": now().isoformat()}
+        if "reason" in client.scopes:
+            out["result"] = result
+        if c and ok:
+            p = self.people[c.person_id]
+            out |= {"valid_to": c.valid_to.isoformat(), "site": p.home_site,
+                    "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site, 0))}
+        if door_id is not None:
+            door = next((d for d in self.doors if d["id"] == door_id), None)
+            if not door:
+                raise LookupError("No such door")
+            allowed = bool(c and ok and self.may_open(c.person_id, door))
+            out["door"] = {"id": door["id"], "name": door["name"], "allowed": allowed,
+                           "factors_needed": door["min_factors"] if allowed else None}
         return out
 
     def scan_staff(self, qr_ref: str, admin: Account) -> dict:

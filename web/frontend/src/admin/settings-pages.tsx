@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
+import { VerifyClients } from "./verify-clients"
 
 type Zone = { name: string; color: string; min_factors: number }
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
@@ -163,6 +164,7 @@ export function CardsAndLogins() {
             <TableRow key={p.id}><TableCell className="font-medium">{p.name}</TableCell><TableCell className="text-muted-foreground">{p.use}</TableCell><TableCell className="text-right"><StatusBadge status={p.status} /></TableCell></TableRow>
           ))}</TableBody></Table>
         </Section>
+        <div className="lg:col-span-2"><VerifyClients /></div>
       </div>
     </>
   )

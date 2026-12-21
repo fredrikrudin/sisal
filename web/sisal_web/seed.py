@@ -23,6 +23,8 @@ DEMO_ENROL = {
     "adm-lisa": "B3RG4-ADM1N-K8W2R-2026Q",
     "omar":     "0MAR5-N3WVS-R7KQ2-2026Q",
 }
+# Demo key for the card verification API (demo only; real keys are random and shown once)
+DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
 
 
 def seed(repo: DemoRepo) -> None:
@@ -117,6 +119,7 @@ def seed(repo: DemoRepo) -> None:
     omar_acc = acct("omar", omar)
     repo.issue_enrolment(erik_adm, None, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-erik"])
     repo.issue_enrolment(lisa_adm, erik_adm, "national_id", "first", timedelta(days=30), DEMO_ENROL["adm-lisa"])
+    repo.add_verify_client("Reception tablet, Site North", ["reason"], "setup", DEMO_VERIFY_KEY)
     repo.issue_enrolment(omar_acc, erik_adm, "driving_licence", "first", timedelta(days=30), DEMO_ENROL["omar"])
 
     # Card numbers: 8 characters without look-alikes (0/O, 1/I), printed as XXXX-XXXX

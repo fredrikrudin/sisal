@@ -1,4 +1,5 @@
 import pytest
+from fastapi.testclient import TestClient
 from conftest import ADMIN, PUBLIC, client, code_for, sign_in
 from softkey import SoftKey
 
@@ -621,3 +622,60 @@ def test_large_bodies_refused(app):
     pub = client(app, PUBLIC)
     r = pub.post("/api/auth/login", content=b"{" + b" " * 70000 + b"}", headers={"Content-Type": "application/json"})
     assert r.status_code == 413
+
+
+# ------------------------------------------------------- card verification API
+def _verify(c, body, key=None):
+    from sisal_web.seed import DEMO_VERIFY_KEY
+    return c.post("/api/verify/v1/card", json=body, headers={"Authorization": f"Bearer {key or DEMO_VERIFY_KEY}", "Origin": ""})
+
+
+def test_verify_api_by_qr_and_credential(app):
+    repo = app.state.repo
+    anna = next(x for x in repo.cards if x.card_no == "7K4M-92QX")
+    machine = TestClient(app, base_url=PUBLIC)                 # no browser headers, no cookie
+    r = _verify(machine, {"qr": anna.qr_ref})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["active"] and j["result"] == "ok" and j["card_no"] == "7K4M-92QX" and len(j["zones"]) == 5
+    assert "name" not in j and "Anna" not in r.text
+    assert _verify(machine, {"credential": anna.credential_ref}).json()["active"]
+    ended = next(x for x in repo.cards if x.card_no == "4DXP-6NB8")
+    assert _verify(machine, {"credential": ended.credential_ref}).json() | {"checked_at": 0} == \
+        {"active": False, "card_no": "4DXP-6NB8", "result": "replaced", "checked_at": 0}
+
+
+def test_verify_api_door_decision(app):
+    repo = app.state.repo
+    erik = next(x for x in repo.cards if x.card_no == "3HV8-PT6W")       # Erik holds High security
+    anna = next(x for x in repo.cards if x.card_no == "7K4M-92QX")
+    machine = TestClient(app, base_url=ADMIN)
+    server_room = next(d["id"] for d in repo.doors if d["name"] == "Server room 102")
+    e = _verify(machine, {"qr": erik.qr_ref, "door": server_room}).json()["door"]
+    assert e["allowed"] and e["factors_needed"] == 2
+    assert _verify(machine, {"qr": anna.qr_ref, "door": server_room}).json()["door"]["allowed"] is False
+    assert _verify(machine, {"qr": anna.qr_ref, "door": 9999}).status_code == 404
+
+
+def test_verify_api_needs_a_key_and_hides_reason_without_scope(app):
+    repo = app.state.repo
+    anna = next(x for x in repo.cards if x.card_no == "7K4M-92QX")
+    machine = TestClient(app, base_url=PUBLIC)
+    assert _verify(machine, {"qr": anna.qr_ref}, key="svk_wrong").status_code == 401
+    assert machine.post("/api/verify/v1/card", json={"qr": anna.qr_ref}).status_code == 401
+    assert _verify(machine, {"card_no": "7K4M-92QX"}).status_code == 422        # the card number is not accepted
+    assert _verify(machine, {"qr": anna.qr_ref, "credential": anna.credential_ref}).status_code == 422
+    adm, csrf = _admin(app)
+    r = adm.post("/api/settings/verify-clients", json={"name": "Door B1", "reason": False}, headers={"X-CSRF-Token": csrf}).json()
+    key = r["key"]
+    ended = next(x for x in repo.cards if x.card_no == "4DXP-6NB8")
+    assert "result" not in _verify(machine, {"qr": ended.qr_ref}, key=key).json()
+    adm.post(f"/api/settings/verify-clients/{r['id']}/revoke", headers={"X-CSRF-Token": csrf})
+    assert _verify(machine, {"qr": ended.qr_ref}, key=key).status_code == 401
+    assert any(s.get("client") == "Door B1" for s in repo.scans)
+
+
+def test_verify_api_wrong_keys_are_limited(app):
+    machine = TestClient(app, base_url=PUBLIC)
+    codes = [_verify(machine, {"qr": "A" * 24}, key=f"svk_guess{i}").status_code for i in range(32)]
+    assert 429 in codes

@@ -73,6 +73,36 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 | --- | --- | --- | --- | --- |
 | ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
 
+## Card verification API
+
+There are two ways to check a card:
+
+- **People** scan the QR code with a phone. That opens the public scan page (`/scan/<code>`), described above. No key or sign-in is needed.
+- **Systems** call the verification API. This covers door controllers, reception tablets and partner gates. Each system has its own key, which an admin with the setup right creates under **Setup and settings → Cards and sign-in → Systems that verify cards**. The key is shown once and only its hash is stored. It can be revoked at any time.
+
+```
+POST /api/verify/v1/card
+Authorization: Bearer svk_...
+Content-Type: application/json
+
+{"qr": "1B19D8CF02F004561AEA4A43"}            # the code from the QR, or
+{"credential": "<uuid read from the NFC chip>"}  # the credential's public reference
+{"qr": "...", "door": 2}                         # also: may this card open door 2 now?
+```
+
+```json
+{"active": true, "card_no": "3HV8-PT6W", "checked_at": "...", "valid_to": "...", "site": "Site North",
+ "zones": [{"mark": "A", "held": true, ...}, ...],
+ "door": {"id": 2, "name": "Server room 102", "allowed": true, "factors_needed": 2}}
+```
+
+- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `not_handed_over`, `unknown`).
+- The printed card number is never accepted as input, because it is easy to guess.
+- `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
+- Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
+- Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). Never expose it on the open public site without a gateway.
+- Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope.
+
 ## Company name and logo
 
 Under **Setup and settings → Company and logo**, an admin with the setup right uploads, replaces or deletes the logo and sets the company name.
@@ -115,7 +145,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 60 security, rule, card, scan, enrolment and logo tests, with a software passkey
+python -m pytest -q tests                                        # 64 security, rule, card, scan, enrolment, logo and verification tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
