@@ -1,0 +1,103 @@
+import type { ReactNode } from "react"
+import { AlertCircle, Loader2 } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
+
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {description && <p className="text-muted-foreground mt-1 text-sm">{description}</p>}
+      </div>
+      {actions && <div className="flex gap-2">{actions}</div>}
+    </div>
+  )
+}
+
+export function Loading() {
+  return (
+    <div className="text-muted-foreground flex items-center gap-2 py-12 text-sm">
+      <Loader2 className="size-4 animate-spin" /> Loading…
+    </div>
+  )
+}
+
+export function ErrorNote({ message }: { message: string | null | undefined }) {
+  if (!message) return null
+  return (
+    <Alert variant="destructive" className="mb-4">
+      <AlertCircle />
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  )
+}
+
+export function Stat({ label, value, hint, icon, tone }: {
+  label: string; value: ReactNode; hint?: string; icon?: ReactNode; tone?: "warn" | "bad" | "good"
+}) {
+  return (
+    <Card className="gap-2 py-5">
+      <CardHeader className="flex flex-row items-center justify-between px-5">
+        <CardDescription>{label}</CardDescription>
+        <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>
+      </CardHeader>
+      <CardContent className="px-5">
+        <div className={cn("text-3xl font-semibold tabular-nums",
+          tone === "warn" && "text-warning", tone === "bad" && "text-destructive", tone === "good" && "text-success")}>
+          {value}
+        </div>
+        {hint && <p className="text-muted-foreground mt-1 text-xs">{hint}</p>}
+      </CardContent>
+    </Card>
+  )
+}
+
+const tones: Record<string, string> = {
+  active: "bg-success/15 text-success border-success/30",
+  approved: "bg-success/15 text-success border-success/30",
+  allow: "bg-success/15 text-success border-success/30",
+  online: "bg-success/15 text-success border-success/30",
+  ok: "bg-success/15 text-success border-success/30",
+  pending: "bg-warning/15 text-warning border-warning/30",
+  ordered: "bg-warning/15 text-warning border-warning/30",
+  produced: "bg-warning/15 text-warning border-warning/30",
+  late: "bg-warning/15 text-warning border-warning/30",
+  testing: "bg-warning/15 text-warning border-warning/30",
+  denied: "bg-destructive/10 text-destructive border-destructive/30",
+  deny: "bg-destructive/10 text-destructive border-destructive/30",
+  blocked: "bg-destructive/10 text-destructive border-destructive/30",
+  offline: "bg-destructive/10 text-destructive border-destructive/30",
+  ended: "bg-muted text-muted-foreground",
+}
+
+export function StatusBadge({ status, label }: { status: string; label?: string }) {
+  return (
+    <Badge variant="outline" className={cn("capitalize", tones[status])}>
+      {label ?? status}
+    </Badge>
+  )
+}
+
+export function Section({ title, description, children, action }: {
+  title: string; description?: string; children: ReactNode; action?: ReactNode
+}) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div className="space-y-1.5">
+          <CardTitle>{title}</CardTitle>
+          {description && <CardDescription>{description}</CardDescription>}
+        </div>
+        {action}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="text-muted-foreground py-6 text-center text-sm">{children}</p>
+}

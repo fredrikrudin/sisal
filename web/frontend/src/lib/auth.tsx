@@ -1,0 +1,48 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
+import { api, onUnauthorised, setCsrf } from "./api"
+
+export type Me = {
+  stage: "anon" | "mfa" | "enroll" | "full"
+  portal: "public" | "admin"
+  csrf?: string
+  methods?: { totp: boolean; passkey: boolean }
+  account?: {
+    username: string
+    kind: "user" | "customer" | "admin"
+    name: string
+    may_setup: boolean
+    admin_kind: string | null
+    org: string | null
+  }
+  mfa?: { totp: boolean; passkeys: { id: string; name: string; created_at: string; last_used: string | null }[] }
+  expires_in?: number
+}
+
+type Ctx = { me: Me | null; refresh: () => Promise<Me>; logout: () => Promise<void> }
+const AuthContext = createContext<Ctx | null>(null)
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [me, setMe] = useState<Me | null>(null)
+  const refresh = useCallback(async () => {
+    const m = await api.get<Me>("/api/auth/me")
+    setCsrf(m.csrf)
+    setMe(m)
+    return m
+  }, [])
+  const logout = useCallback(async () => {
+    await api.post("/api/auth/logout").catch(() => undefined)
+    setCsrf(null)
+    await refresh()
+  }, [refresh])
+  useEffect(() => {
+    refresh()
+    return onUnauthorised(() => void refresh())
+  }, [refresh])
+  return <AuthContext.Provider value={{ me, refresh, logout }}>{children}</AuthContext.Provider>
+}
+
+export function useAuth() {
+  const c = useContext(AuthContext)
+  if (!c) throw new Error("useAuth outside AuthProvider")
+  return c
+}

@@ -1,0 +1,78 @@
+import { StrictMode } from "react"
+import { createRoot } from "react-dom/client"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router"
+import {
+  Building2, CheckCheck, CreditCard, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users,
+} from "lucide-react"
+import "@/index.css"
+import { Badge } from "@/components/ui/badge"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { AuthProvider, useAuth } from "@/lib/auth"
+import { AppShell, type NavGroup } from "@/shared/app-shell"
+import { Loading } from "@/shared/bits"
+import { LoginPage } from "@/shared/login"
+import { SecurityPage } from "@/shared/security-page"
+import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
+import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
+
+function App() {
+  const { me } = useAuth()
+  if (!me) return <Loading />
+  if (me.stage !== "full") return <LoginPage portal="admin" />
+  const setup = !!me.account?.may_setup
+  const groups: NavGroup[] = [
+    { label: "Administration", items: [
+      { to: "/admin", label: "Overview", icon: <LayoutDashboard /> },
+      { to: "/admin/people", label: "People", icon: <Users /> },
+      { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
+      { to: "/admin/log", label: "Log", icon: <ScrollText /> },
+      { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
+    ] },
+  ]
+  if (setup)
+    groups.push({ label: "Setup and settings", items: [
+      { to: "/settings/places", label: "Places and zones", icon: <Building2 /> },
+      { to: "/settings/doors", label: "Doors", icon: <DoorClosed /> },
+      { to: "/settings/groups", label: "Access groups", icon: <Layers /> },
+      { to: "/settings/cards", label: "Cards and sign-in", icon: <CreditCard /> },
+      { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
+      { to: "/settings/sites", label: "Sites", icon: <Server /> },
+      { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
+    ] })
+  const badge = me.account?.admin_kind === "emergency"
+    ? <Badge variant="destructive">Emergency account. This session is reviewed.</Badge>
+    : <Badge variant="secondary">Admin</Badge>
+  return (
+    <Routes>
+      <Route element={<AppShell product="Administration" groups={groups} badge={badge} />}>
+        <Route path="/admin" element={<Dashboard />} />
+        <Route path="/admin/people" element={<People />} />
+        <Route path="/admin/approvals" element={<Approvals />} />
+        <Route path="/admin/log" element={<AuditLog />} />
+        <Route path="/admin/security" element={<SecurityPage />} />
+        {setup && (
+          <>
+            <Route path="/settings/places" element={<Places />} />
+            <Route path="/settings/doors" element={<Doors />} />
+            <Route path="/settings/groups" element={<Groups />} />
+            <Route path="/settings/cards" element={<CardsAndLogins />} />
+            <Route path="/settings/admins" element={<AdminRights />} />
+            <Route path="/settings/sites" element={<Sites />} />
+            <Route path="/settings/policy" element={<SecurityPolicy />} />
+          </>
+        )}
+      </Route>
+      <Route path="*" element={<Navigate to="/admin" replace />} />
+    </Routes>
+  )
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <AuthProvider>
+      <TooltipProvider>
+        <BrowserRouter><App /></BrowserRouter>
+      </TooltipProvider>
+    </AuthProvider>
+  </StrictMode>,
+)

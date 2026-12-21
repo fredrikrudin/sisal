@@ -1,0 +1,33 @@
+[Unit]
+Description=SISAL web API
+After=network-online.target
+
+[Service]
+User=sisal-web
+Group=sisal-web
+WorkingDirectory=/opt/sisal-web
+EnvironmentFile=/etc/sisal/web.env
+# The data-keys passphrase comes from a systemd credential, never from the env file
+LoadCredentialEncrypted=sisal-key-pass:/etc/sisal/credentials/sisal-key-pass
+ExecStart=/opt/sisal-web/.venv/bin/uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-server-header --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+ReadOnlyPaths=/etc/sisal
+
+[Install]
+WantedBy=multi-user.target

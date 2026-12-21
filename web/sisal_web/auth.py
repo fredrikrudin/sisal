@@ -1,0 +1,417 @@
+"""Sign-in with MFA.
+
+Public site (customer and user): password + TOTP or passkey, or a passkey alone
+(a passkey with user verification is two factors: the device, plus PIN or biometrics).
+
+Admin site: a passkey with user verification, nothing else. A new admin is bootstrapped once
+with password + TOTP, which only lets them register a passkey and then signs them out.
+In production the full admin session is opened in the database with open_admin_session(),
+which itself refuses fewer than two factors.
+"""
+from __future__ import annotations
+
+import base64
+import secrets
+from datetime import timedelta
+
+import pyotp
+import segno
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from webauthn import (generate_authentication_options, generate_registration_options, options_to_json,
+                      verify_authentication_response, verify_registration_response)
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
+                                      ResidentKeyRequirement, UserVerificationRequirement)
+
+from .deps import Caller, current, enroll_or_full_caller, any_full_caller
+from .repo import Account, Passkey, now
+from .sessions import COOKIE, Session
+
+router = APIRouter(prefix="/api/auth")
+ph = PasswordHasher()               # argon2id with the library's current recommended cost
+_DUMMY = ph.hash("not a real password")
+FACTOR = {"know": 1, "have": 2, "are": 3}   # as in open_admin_session(p_factors)
+KINDS = {"public": ("user", "customer"), "admin": ("admin",)}
+GENERIC = "Wrong username or password"
+
+
+# ------------------------------------------------------------------ helpers
+def _st(request: Request):
+    return request.app.state
+
+
+def _cookie(response: Response, token: str, s: Session) -> None:
+    # Always Secure: browsers also treat http://localhost as secure, so development works too.
+    response.set_cookie(COOKIE, token, httponly=True, secure=True, samesite="strict", path="/",
+                        max_age=int(s.max_age.total_seconds()))
+
+
+def _limits(st, portal: str, kind: str | None = None) -> tuple[timedelta, timedelta]:
+    p = st.repo.policy
+    if portal == "admin":
+        hours = st.settings.emergency_max_hours if kind == "emergency" else p["admin_max"]
+        return timedelta(minutes=p["admin_idle"]), timedelta(hours=hours)
+    return timedelta(minutes=p["user_idle"]), timedelta(hours=p["user_max"])
+
+
+def _new_session(request: Request, response: Response, account: Account | None, stage: str) -> tuple[str, Session]:
+    st = _st(request)
+    old, _ = current(request)
+    st.sessions.drop(old)                       # never reuse a token across a change of privilege
+    idle, max_age = _limits(st, request.state.portal, account.admin_kind if account else None)
+    s = Session(account.id if account else None, request.state.portal, stage, idle, max_age)
+    token = st.sessions.create(s)
+    _cookie(response, token, s)
+    return token, s
+
+
+def _step_up(request: Request, response: Response, token: str, s: Session, stage: str) -> None:
+    st = _st(request)
+    s.stage = stage
+    new = st.sessions.rotate(token)
+    _cookie(response, new, s)
+
+
+def _origin(request: Request) -> str:
+    st = _st(request)
+    return st.settings.origin(request.headers["host"].split(":")[0])
+
+
+def _complete(request: Request, response: Response, token: str, s: Session, acc: Account, method: str) -> dict:
+    """MFA done. Admins get their database session here."""
+    st = _st(request)
+    s.method = method
+    if s.portal == "admin" and method != "passkey":
+        _step_up(request, response, token, s, "enroll")
+        st.repo.log(acc.username, "admin bootstrap sign-in", "may only register a passkey")
+        return {"stage": "enroll"}
+    if s.portal == "admin" and st.db is not None:
+        try:
+            s.db_admin_token = st.db.open_admin_session(acc.actor_id, acc.id, "passkey",
+                                                        sorted(FACTOR[f] for f in s.factors), s.reason)
+        except Exception:
+            st.sessions.drop(token)
+            raise HTTPException(403, "The database refused the admin session")
+    _step_up(request, response, token, s, "full")
+    acc.failed, acc.locked_until = 0, None
+    st.repo.log(acc.username, "signed in", f"{s.portal} via {method}")
+    return {"stage": "full"}
+
+
+def _fail(st, acc: Account | None) -> None:
+    if acc:
+        acc.failed += 1
+        if acc.failed >= 5:
+            acc.locked_until = now() + timedelta(minutes=15)
+            st.repo.log(acc.username, "locked", "too many failed sign-ins")
+
+
+def _usable(acc: Account | None, portal: str) -> bool:
+    return bool(acc and acc.status == "active" and acc.kind in KINDS[portal]
+                and not (acc.locked_until and acc.locked_until > now()))
+
+
+def _check_csrf(s: Session, request: Request) -> None:
+    from .security import csrf_ok
+    if not csrf_ok(s.csrf, request.headers.get("x-csrf-token")):
+        raise HTTPException(403, "Missing or wrong CSRF token")
+
+
+# ------------------------------------------------------------------- state
+@router.get("/me")
+def me(request: Request):
+    st = _st(request)
+    _, s = current(request)
+    if not s:
+        return {"stage": "anon", "portal": request.state.portal}
+    acc = st.repo.accounts.get(s.account_id) if s.account_id else None
+    out = {"stage": s.stage, "portal": s.portal, "csrf": s.csrf}
+    if acc and s.stage in ("full", "enroll"):
+        out["account"] = {"username": acc.username, "kind": acc.kind, "name": st.repo.name(acc.person_id),
+                          "may_setup": acc.may_setup, "admin_kind": acc.admin_kind,
+                          "org": st.repo.orgs[acc.org_id].name if acc.org_id else None}
+        out["mfa"] = {"totp": bool(acc.totp_enc),
+                      "passkeys": [{"id": bytes_to_base64url(p.credential_id), "name": p.name,
+                                    "created_at": p.created_at.isoformat(),
+                                    "last_used": p.last_used.isoformat() if p.last_used else None}
+                                   for p in acc.passkeys]}
+        out["expires_in"] = int(min(s.idle.total_seconds(), (s.created + s.max_age - now()).total_seconds()))
+    elif acc and s.stage == "mfa":
+        out["methods"] = me_after(request, s, acc)["methods"]
+    return out
+
+
+# ---------------------------------------------------------------- password
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
+    reason: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/login")
+def login(body: LoginIn, request: Request, response: Response):
+    st, portal = _st(request), request.state.portal
+    if not st.limiter.hit(f"ip:{request.state.ip}") or not st.limiter.hit(f"user:{body.username.lower()}"):
+        raise HTTPException(429, "Too many attempts. Wait 15 minutes.")
+    acc = st.repo.account_by_username(body.username)
+    try:
+        ph.verify(acc.password_hash if acc and acc.password_hash else _DUMMY, body.password)  # same time either way
+        ok = bool(acc and acc.password_hash)
+    except (VerifyMismatchError, InvalidHashError):
+        ok = False
+    if not ok:
+        _fail(st, acc)
+        raise HTTPException(401, GENERIC)
+    if not _usable(acc, portal):
+        raise HTTPException(401, GENERIC)
+    if not acc.has_mfa:
+        raise HTTPException(403, "This account has no second factor. Contact the service desk to set one up in person.")
+    if acc.admin_kind == "emergency" and len((body.reason or "").strip()) < 10:
+        raise HTTPException(400, "Emergency accounts must state a reason of at least 10 characters")
+    if portal == "admin" and acc.passkeys:
+        raise HTTPException(400, "Admins sign in with their passkey")
+    _, s = _new_session(request, response, acc, "mfa")
+    s.factors, s.reason = {"know"}, body.reason
+    return me_after(request, s, acc)
+
+
+def me_after(request: Request, s: Session, acc: Account) -> dict:
+    st = _st(request)
+    return {"stage": "mfa", "csrf": s.csrf, "methods": {
+        "totp": bool(acc.totp_enc) and (s.portal == "admin" or st.repo.policy["totp_allowed_for_users"]),
+        "passkey": bool(acc.passkeys)}}
+
+
+# -------------------------------------------------------------------- TOTP
+class CodeIn(BaseModel):
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+def _totp(st, acc: Account) -> pyotp.TOTP:
+    secret = st.keys.active.decrypt_str(acc.totp_enc, f"account.totp_enc:{acc.ref}")
+    return pyotp.TOTP(secret)
+
+
+def _check_code(st, acc: Account, code: str, secret: str | None = None) -> bool:
+    totp = pyotp.TOTP(secret) if secret else _totp(st, acc)
+    t = now().timestamp()
+    for step in (-1, 0, 1):
+        counter = int(t // 30) + step
+        if secrets.compare_digest(totp.at(counter * 30), code):
+            if counter <= st.totp_used.get(acc.id, -1):
+                return False                    # each code works once
+            st.totp_used[acc.id] = counter
+            return True
+    return False
+
+
+@router.post("/totp")
+def totp_verify(body: CodeIn, request: Request, response: Response):
+    st = _st(request)
+    token, s = current(request)
+    if not s or s.stage != "mfa":
+        raise HTTPException(401, "Sign in with your password first")
+    _check_csrf(s, request)
+    acc = st.repo.accounts[s.account_id]
+    if not st.limiter.hit(f"totp:{acc.id}"):
+        raise HTTPException(429, "Too many attempts. Wait 15 minutes.")
+    if not acc.totp_enc or (s.portal == "public" and not st.repo.policy["totp_allowed_for_users"]):
+        raise HTTPException(400, "Use your passkey")
+    if not _check_code(st, acc, body.code):
+        _fail(st, acc)
+        raise HTTPException(401, "Wrong code")
+    s.factors.add("have")
+    return _complete(request, response, token, s, acc, "totp")
+
+
+@router.post("/totp/setup")
+def totp_setup(request: Request, c: Caller = Depends(any_full_caller)):
+    st = _st(request)
+    if c.account.kind == "admin":
+        raise HTTPException(400, "Admins use passkeys")
+    secret = pyotp.random_base32()
+    c.session.challenge, c.session.challenge_kind = secret.encode(), "totp-setup"
+    uri = pyotp.TOTP(secret).provisioning_uri(name=c.account.username, issuer_name="SISAL")
+    qr = segno.make(uri, error="m")
+    svg = qr.svg_data_uri(scale=5, border=2)
+    return {"secret": secret, "qr": svg}
+
+
+@router.post("/totp/confirm")
+def totp_confirm(body: CodeIn, request: Request, c: Caller = Depends(any_full_caller)):
+    st, s = _st(request), c.session
+    if s.challenge_kind != "totp-setup" or not s.challenge:
+        raise HTTPException(400, "Start the setup again")
+    secret = s.challenge.decode()
+    if not _check_code(st, c.account, body.code, secret):
+        raise HTTPException(400, "Wrong code. Check the time on your phone and try again.")
+    c.account.totp_enc = st.keys.active.encrypt(secret, f"account.totp_enc:{c.account.ref}")
+    s.challenge = s.challenge_kind = None
+    st.repo.log(c.account.username, "authenticator app added")
+    return {"ok": True}
+
+
+@router.post("/totp/remove")
+def totp_remove(request: Request, c: Caller = Depends(any_full_caller)):
+    if not c.account.passkeys:
+        raise HTTPException(400, "Add a passkey before you remove your only second factor")
+    c.account.totp_enc = None
+    _st(request).repo.log(c.account.username, "authenticator app removed")
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------- passkeys
+def _rp(request: Request) -> tuple[str, str]:
+    """Each site is its own relying party, so an admin passkey only ever works on the admin host."""
+    st = _st(request)
+    host = st.settings.admin_host if request.state.portal == "admin" else st.settings.public_host
+    return host, _origin(request)
+
+
+@router.post("/passkey/options")
+def passkey_options(request: Request, response: Response):
+    """Sign-in options. After a password: only this account's keys. Before: passwordless."""
+    st = _st(request)
+    if not st.limiter.hit(f"pk:{request.state.ip}"):
+        raise HTTPException(429, "Too many attempts. Wait 15 minutes.")
+    token, s = current(request)
+    allow = None
+    if s and s.stage == "mfa":
+        _check_csrf(s, request)
+        acc = st.repo.accounts[s.account_id]
+        allow = [PublicKeyCredentialDescriptor(id=p.credential_id) for p in acc.passkeys]
+    else:
+        token, s = _new_session(request, response, None, "anon")
+    rp_id, _ = _rp(request)
+    opts = generate_authentication_options(rp_id=rp_id, allow_credentials=allow,
+                                           user_verification=UserVerificationRequirement.REQUIRED)
+    s.challenge, s.challenge_kind = opts.challenge, "auth"
+    return {"options": options_to_json(opts), "csrf": s.csrf}
+
+
+class CredIn(BaseModel):
+    credential: dict
+    name: str | None = Field(default=None, max_length=60)
+    reason: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/passkey/verify")
+def passkey_verify(body: CredIn, request: Request, response: Response):
+    st = _st(request)
+    token, s = current(request)
+    if not s or s.challenge_kind != "auth" or not s.challenge:
+        raise HTTPException(400, "Start the sign-in again")
+    _check_csrf(s, request)
+    challenge, s.challenge, s.challenge_kind = s.challenge, None, None     # one try per challenge
+    try:
+        found = st.repo.account_by_credential(base64url_to_bytes(body.credential.get("rawId", "")))
+    except Exception:
+        found = None
+    if not found:
+        raise HTTPException(401, "Unknown passkey")
+    acc, pk = found
+    if s.account_id is not None and s.account_id != acc.id:
+        raise HTTPException(401, "That passkey belongs to another account")
+    if not _usable(acc, s.portal):
+        raise HTTPException(401, "This account cannot sign in here")
+    rp_id, origin = _rp(request)
+    try:
+        v = verify_authentication_response(credential=body.credential, expected_challenge=challenge,
+                                           expected_rp_id=rp_id, expected_origin=origin,
+                                           credential_public_key=pk.public_key,
+                                           credential_current_sign_count=pk.sign_count,
+                                           require_user_verification=True)
+    except Exception:
+        _fail(st, acc)
+        raise HTTPException(401, "The passkey could not be verified")
+    if pk.sign_count and v.new_sign_count <= pk.sign_count:
+        st.repo.log(acc.username, "passkey counter went backwards", "possible clone; refused")
+        raise HTTPException(401, "The passkey could not be verified")
+    pk.sign_count, pk.last_used = v.new_sign_count, now()
+    if acc.admin_kind == "emergency" and len((body.reason or s.reason or "").strip()) < 10:
+        raise HTTPException(400, "Emergency accounts must state a reason of at least 10 characters")
+    if s.account_id is None:              # passwordless: start a fresh session for this account
+        token, s2 = _new_session(request, response, acc, "mfa")
+        s = s2
+    s.reason = body.reason or s.reason
+    s.factors |= {"have", "are"}          # device + user verification (PIN or biometrics)
+    return _complete(request, response, token, s, acc, "passkey")
+
+
+@router.post("/passkey/register/options")
+def register_options(request: Request, c: Caller = Depends(enroll_or_full_caller)):
+    rp_id, _ = _rp(request)
+    st = _st(request)
+    opts = generate_registration_options(
+        rp_id=rp_id, rp_name=st.settings.rp_name, user_name=c.account.username,
+        user_id=c.account.ref.encode(), user_display_name=st.repo.name(c.account.person_id),
+        exclude_credentials=[PublicKeyCredentialDescriptor(id=p.credential_id) for p in c.account.passkeys],
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED,
+            user_verification=UserVerificationRequirement.REQUIRED))
+    c.session.challenge, c.session.challenge_kind = opts.challenge, "register"
+    return {"options": options_to_json(opts)}
+
+
+@router.post("/passkey/register/verify")
+def register_verify(body: CredIn, request: Request, response: Response, c: Caller = Depends(enroll_or_full_caller)):
+    st, s = _st(request), c.session
+    if s.challenge_kind != "register" or not s.challenge:
+        raise HTTPException(400, "Start again")
+    challenge, s.challenge, s.challenge_kind = s.challenge, None, None
+    rp_id, origin = _rp(request)
+    try:
+        v = verify_registration_response(credential=body.credential, expected_challenge=challenge,
+                                         expected_rp_id=rp_id, expected_origin=origin,
+                                         require_user_verification=True)
+    except Exception:
+        raise HTTPException(400, "The passkey could not be registered")
+    if st.repo.account_by_credential(v.credential_id):
+        raise HTTPException(400, "That passkey is already registered")
+    name = (body.name or "Passkey").strip()[:60] or "Passkey"
+    c.account.passkeys.append(Passkey(v.credential_id, v.credential_public_key, v.sign_count, name))
+    st.repo.log(c.account.username, "passkey added", name)
+    if s.stage == "enroll":
+        c.account.totp_enc = None         # the bootstrap code is spent; from now on passkey only
+        c.account.password_hash = None
+        st.sessions.drop(c.token)
+        response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+        return {"ok": True, "signed_out": True}
+    return {"ok": True}
+
+
+class IdIn(BaseModel):
+    id: str = Field(max_length=400)
+
+
+@router.post("/passkey/remove")
+def passkey_remove(body: IdIn, request: Request, c: Caller = Depends(any_full_caller)):
+    keep = [p for p in c.account.passkeys if bytes_to_base64url(p.credential_id) != body.id]
+    if len(keep) == len(c.account.passkeys):
+        raise HTTPException(404, "No such passkey")
+    if not keep and (c.account.kind == "admin" or not c.account.totp_enc):
+        raise HTTPException(400, "You cannot remove your last second factor")
+    c.account.passkeys = keep
+    _st(request).repo.log(c.account.username, "passkey removed")
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ logout
+@router.post("/logout")
+def logout(request: Request, response: Response):
+    st = _st(request)
+    token, s = current(request)
+    if s:
+        _check_csrf(s, request)
+        if s.db_admin_token and st.db is not None:
+            acc = st.repo.accounts.get(s.account_id)
+            try:
+                st.db.end_admin_session(acc.actor_id, s.db_admin_token)
+            except Exception:
+                pass
+        st.sessions.drop(token)
+    response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    return {"ok": True}

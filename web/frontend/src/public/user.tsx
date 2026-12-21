@@ -1,0 +1,246 @@
+import { useState } from "react"
+import { CreditCard, DoorOpen, Hourglass, ShieldAlert } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
+import { api } from "@/lib/api"
+import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
+import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
+
+type UserCard = { id: number; card_no: string; design: string; status: string; valid_to: string; end_reason: string | null }
+export type UserOverview = {
+  name: string
+  cards: UserCard[]
+  rights: { zone: string; place: string; valid_to: string; mfa: boolean }[]
+  requests: { id: number; what: string; place: string; status: string; created_at: string }[]
+  events: { at: string; door: string; result: string }[]
+}
+
+const useOverview = () => useApi<UserOverview>("/api/user/overview")
+
+function IdCard({ card, onReport }: { card: UserCard; onReport?: () => void }) {
+  const ended = card.status === "ended"
+  return (
+    <Card className={`relative overflow-hidden py-0 ${ended ? "opacity-60" : ""}`}>
+      <div className={`h-2 ${card.design === "External" ? "bg-amber-600" : "bg-primary"}`} />
+      <CardContent className="grid gap-4 p-5">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="text-muted-foreground text-xs uppercase tracking-wide">{card.design} card</p>
+            <p className="font-mono text-lg font-semibold">{card.card_no}</p>
+          </div>
+          <StatusBadge status={card.status} />
+        </div>
+        <div className="flex items-end justify-between text-sm">
+          <div>
+            <p className="text-muted-foreground text-xs">{ended ? "Ended" : "Valid to"}</p>
+            <p>{ended ? card.end_reason : fmtDate(card.valid_to)}</p>
+          </div>
+          {onReport && card.status === "active" && (
+            <Button variant="outline" size="sm" onClick={onReport}><ShieldAlert /> Report lost</Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function UserHome() {
+  const { data, error, loading } = useOverview()
+  if (loading && !data) return <Loading />
+  if (!data) return <ErrorNote message={error} />
+  const active = data.cards.filter((c) => c.status === "active")
+  return (
+    <>
+      <PageHeader title={`Hello, ${data.name.split(" ")[0]}`} description="Your cards, your access and what is happening with your requests." />
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <Stat label="Active cards" value={active.length} icon={<CreditCard />} />
+        <Stat label="Zones you can enter" value={data.rights.length} icon={<DoorOpen />} />
+        <Stat label="Waiting for approval" value={data.requests.filter((r) => r.status === "pending").length}
+          icon={<Hourglass />} tone={data.requests.some((r) => r.status === "pending") ? "warn" : undefined} />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Section title="Your cards">
+          <div className="grid gap-3">{active.map((c) => <IdCard key={c.id} card={c} />)}</div>
+          {!active.length && <Empty>No active card.</Empty>}
+        </Section>
+        <Section title="Recent activity" description="Your last taps at doors.">
+          <Table>
+            <TableBody>
+              {data.events.slice(0, 8).map((e, i) => (
+                <TableRow key={i}>
+                  <TableCell className="text-muted-foreground w-36">{fmtTime(e.at)}</TableCell>
+                  <TableCell>{e.door}</TableCell>
+                  <TableCell className="text-right"><StatusBadge status={e.result} label={e.result === "allow" ? "Opened" : "Refused"} /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Section>
+      </div>
+    </>
+  )
+}
+
+export function UserCards() {
+  const { data, error, loading, reload } = useOverview()
+  const [report, setReport] = useState<UserCard | null>(null)
+  const [reason, setReason] = useState("lost")
+  const [err, setErr] = useState<string | null>(null)
+  if (loading && !data) return <Loading />
+  if (!data) return <ErrorNote message={error} />
+  async function send() {
+    try {
+      await api.post("/api/user/cards/report", { card_id: report!.id, reason })
+      setReport(null)
+      await reload()
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
+  return (
+    <>
+      <PageHeader title="Cards" description="Report a lost card at once. It stops working at every door as soon as the sites receive the block." />
+      <ErrorNote message={err} />
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {data.cards.map((c) => <IdCard key={c.id} card={c} onReport={() => setReport(c)} />)}
+      </div>
+      <Dialog open={!!report} onOpenChange={(o) => !o && setReport(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Report card {report?.card_no}</DialogTitle>
+            <DialogDescription>The card is ended for good. Contact the service desk for a new one.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Label>What happened?</Label>
+            <Select value={reason} onValueChange={setReason}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="lost">Lost</SelectItem>
+                <SelectItem value="stolen">Stolen</SelectItem>
+                <SelectItem value="damaged">Damaged</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReport(null)}>Cancel</Button>
+            <Button variant="destructive" onClick={() => void send()}>End the card</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+export function UserAccess() {
+  const { data, error, loading, reload } = useOverview()
+  const catalog = useApi<{ zones: string[]; places: string[] }>("/api/user/catalog")
+  const [zone, setZone] = useState("")
+  const [place, setPlace] = useState("")
+  const [reason, setReason] = useState("")
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  if (loading && !data) return <Loading />
+  if (!data) return <ErrorNote message={error} />
+  async function submit() {
+    try {
+      await api.post("/api/user/requests", { zone, place, reason })
+      setMsg({ ok: true, text: "Sent. Your manager and the zone owner will be asked to approve it." })
+      setReason("")
+      await reload()
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message })
+    }
+  }
+  return (
+    <>
+      <PageHeader title="Access" description="Where you can go today, and requests for more." />
+      <div className="grid gap-6 lg:grid-cols-5">
+        <div className="grid gap-6 lg:col-span-3">
+          <Section title="Your access">
+            <Table>
+              <TableHeader><TableRow><TableHead>Zone</TableHead><TableHead>Within</TableHead><TableHead>Ends</TableHead><TableHead /></TableRow></TableHeader>
+              <TableBody>
+                {data.rights.map((r, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="font-medium">{r.zone}</TableCell>
+                    <TableCell>{r.place}</TableCell>
+                    <TableCell>{fmtDate(r.valid_to)}</TableCell>
+                    <TableCell className="text-right">{r.mfa && <StatusBadge status="pending" label="Card + PIN" />}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Section>
+          <Section title="Your requests">
+            {data.requests.length ? (
+              <Table>
+                <TableBody>
+                  {data.requests.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell>{r.what}</TableCell><TableCell>{r.place}</TableCell>
+                      <TableCell className="text-muted-foreground">{fmtDate(r.created_at)}</TableCell>
+                      <TableCell className="text-right"><StatusBadge status={r.status} /></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : <Empty>No requests.</Empty>}
+          </Section>
+        </div>
+        <Section title="Ask for access" description="Approval is needed before anything changes.">
+          <div className="grid gap-4">
+            {msg && (msg.ok ? <p className="text-success text-sm">{msg.text}</p> : <ErrorNote message={msg.text} />)}
+            <div className="grid gap-2">
+              <Label>Zone</Label>
+              <Select value={zone} onValueChange={setZone}>
+                <SelectTrigger className="w-full"><SelectValue placeholder="Choose a zone" /></SelectTrigger>
+                <SelectContent>{catalog.data?.zones.map((z) => <SelectItem key={z} value={z}>{z}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-2">
+              <Label>Where</Label>
+              <Select value={place} onValueChange={setPlace}>
+                <SelectTrigger className="w-full"><SelectValue placeholder="Choose a place" /></SelectTrigger>
+                <SelectContent>{catalog.data?.places.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="why">Why do you need it?</Label>
+              <Textarea id="why" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+            </div>
+            <Button disabled={!zone || !place || reason.trim().length < 5} onClick={() => void submit()}>Send request</Button>
+          </div>
+        </Section>
+      </div>
+    </>
+  )
+}
+
+export function UserActivity() {
+  const { data, error, loading } = useOverview()
+  if (loading && !data) return <Loading />
+  if (!data) return <ErrorNote message={error} />
+  return (
+    <>
+      <PageHeader title="Activity" description="Your own door events. You see only your own." />
+      <Card className="py-0">
+        <Table>
+          <TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Door</TableHead><TableHead className="text-right">Result</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {data.events.map((e, i) => (
+              <TableRow key={i}>
+                <TableCell className="text-muted-foreground">{fmtTime(e.at)}</TableCell>
+                <TableCell>{e.door}</TableCell>
+                <TableCell className="text-right"><StatusBadge status={e.result} label={e.result === "allow" ? "Opened" : "Refused"} /></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+    </>
+  )
+}

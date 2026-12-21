@@ -1,0 +1,105 @@
+import { useEffect, useState, type ReactNode } from "react"
+import { NavLink, Outlet, useLocation } from "react-router"
+import { LogOut, ShieldCheck, Timer } from "lucide-react"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import { Separator } from "@/components/ui/separator"
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
+  SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
+} from "@/components/ui/sidebar"
+import { useAuth } from "@/lib/auth"
+
+export type NavItem = { to: string; label: string; icon: ReactNode }
+export type NavGroup = { label: string; items: NavItem[] }
+
+function initials(name: string) {
+  return name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()
+}
+
+function SessionTimer({ seconds }: { seconds?: number }) {
+  const [left, setLeft] = useState(seconds ?? 0)
+  const { pathname } = useLocation()
+  useEffect(() => setLeft(seconds ?? 0), [seconds, pathname])
+  useEffect(() => {
+    const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000)
+    return () => clearInterval(t)
+  }, [])
+  if (!seconds) return null
+  const m = Math.floor(left / 60)
+  return (
+    <span className="text-muted-foreground flex items-center gap-1 text-xs tabular-nums" title="Signed out after this much inactivity">
+      <Timer className="size-3.5" /> {m}:{String(left % 60).padStart(2, "0")}
+    </span>
+  )
+}
+
+export function AppShell({ product, groups, badge }: { product: string; groups: NavGroup[]; badge?: ReactNode }) {
+  const { me, logout, refresh } = useAuth()
+  const { pathname } = useLocation()
+  useEffect(() => { void refresh() }, [pathname, refresh])   // keeps the idle timer honest
+  const name = me?.account?.name ?? ""
+  return (
+    <SidebarProvider>
+      <Sidebar collapsible="icon">
+        <SidebarHeader>
+          <div className="flex items-center gap-2 px-2 py-1.5">
+            <div className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
+              <ShieldCheck className="size-4" />
+            </div>
+            <div className="grid leading-tight group-data-[collapsible=icon]:hidden">
+              <span className="font-semibold" title="Secure Identity System Authenticated Logon">SISAL</span>
+              <span className="text-muted-foreground text-xs">{product}</span>
+            </div>
+          </div>
+        </SidebarHeader>
+        <SidebarContent>
+          {groups.map((g) => (
+            <SidebarGroup key={g.label}>
+              <SidebarGroupLabel>{g.label}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {g.items.map((item) => (
+                    <SidebarMenuItem key={item.to}>
+                      <SidebarMenuButton asChild tooltip={item.label}
+                        isActive={pathname === item.to || (item.to.split("/").length > 2 && pathname.startsWith(item.to))}>
+                        <NavLink to={item.to}>{item.icon}<span>{item.label}</span></NavLink>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
+        </SidebarContent>
+        <SidebarFooter>
+          <div className="flex items-center gap-2 px-1 py-1">
+            <Avatar className="size-8 rounded-lg">
+              <AvatarFallback className="rounded-lg">{initials(name)}</AvatarFallback>
+            </Avatar>
+            <div className="grid min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
+              <span className="truncate text-sm font-medium">{name}</span>
+              <span className="text-muted-foreground truncate text-xs">{me?.account?.org ?? me?.account?.username}</span>
+            </div>
+          </div>
+        </SidebarFooter>
+      </Sidebar>
+      <SidebarInset>
+        <header className="bg-background/80 sticky top-0 z-10 flex h-14 items-center gap-2 border-b px-4 backdrop-blur">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+          {badge}
+          <div className="ml-auto flex items-center gap-3">
+            <SessionTimer seconds={me?.expires_in} />
+            <Button variant="ghost" size="sm" onClick={() => void logout()}>
+              <LogOut /> Sign out
+            </Button>
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+          <Outlet />
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}

@@ -1,0 +1,74 @@
+"""Setup/settings view: places, zones, doors, access groups, card designs, identity
+providers, admin rights, sites and security policy. Admin host, passkey, and may_setup."""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from ..deps import Caller, settings_caller
+
+router = APIRouter(prefix="/api/settings")
+
+
+@router.get("")
+def everything(request: Request, c: Caller = Depends(settings_caller)):
+    r = request.app.state.repo
+    return {"locations": r.locations, "zones": r.zones(), "doors": r.doors, "groups": r.groups,
+            "designs": r.designs, "providers": r.providers, "admin_rights": r.admin_rights,
+            "sites": [{**s, "last_sync": s["last_sync"].isoformat()} for s in r.sites],
+            "emergency_sessions": [{**s, "at": s["at"].isoformat()} for s in r.emergency_sessions],
+            "policy": r.policy}
+
+
+class DoorIn(BaseModel):
+    min_factors: int = Field(ge=1, le=3)
+    max_offline_hours: int = Field(ge=0, le=168)
+
+
+@router.post("/doors/{door_id}")
+def update_door(door_id: int, body: DoorIn, request: Request, c: Caller = Depends(settings_caller)):
+    r = request.app.state.repo
+    d = next((d for d in r.doors if d["id"] == door_id), None)
+    if not d:
+        raise HTTPException(404, "No such door")
+    if d["zone"] == "High security" and (body.min_factors < 2 or body.max_offline_hours > 1):
+        raise HTTPException(400, "High security doors need MFA and at most one hour offline")
+    d["min_factors"], d["max_offline_hours"] = body.min_factors, body.max_offline_hours
+    r.log(c.account.username, "door changed", f"{d['name']}: {body.min_factors} factors, {body.max_offline_hours} h offline")
+    return d
+
+
+@router.post("/admin-rights/{right_id}/confirm")
+def confirm(right_id: int, request: Request, c: Caller = Depends(settings_caller)):
+    try:
+        request.app.state.repo.confirm_admin_right(right_id, c.account)
+    except (PermissionError, LookupError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@router.post("/emergency/{sid}/review")
+def review(sid: int, request: Request, c: Caller = Depends(settings_caller)):
+    try:
+        request.app.state.repo.review_emergency(sid, c.account)
+    except (PermissionError, LookupError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+class PolicyIn(BaseModel):
+    user_idle: int
+    user_max: int
+    admin_idle: int
+    admin_max: int
+    offline_default_hours: int
+    offline_high_security_hours: int
+    totp_allowed_for_users: bool
+
+
+@router.post("/policy")
+def policy(body: PolicyIn, request: Request, c: Caller = Depends(settings_caller)):
+    r = request.app.state.repo
+    try:
+        r.update_policy(body.model_dump(), c.account)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return r.policy

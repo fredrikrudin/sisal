@@ -1,0 +1,75 @@
+"""Shared request dependencies: who is calling, and may they do this?"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from fastapi import Depends, HTTPException, Request
+
+from .repo import Account
+from .security import UNSAFE, csrf_ok
+from .sessions import COOKIE, Session
+
+
+@dataclass
+class Caller:
+    session: Session
+    account: Account
+    token: str
+
+
+def app_state(request: Request):
+    return request.app.state
+
+
+def current(request: Request) -> tuple[str | None, Session | None]:
+    st = request.app.state
+    token = request.cookies.get(COOKIE)
+    s = st.sessions.get(token)
+    if s and s.portal != request.state.portal:   # a cookie never crosses hosts, but check anyway
+        return None, None
+    return token, s
+
+
+def _caller(request: Request, kinds: tuple[str, ...], stages=("full",)) -> Caller:
+    token, s = current(request)
+    if not s or s.stage not in stages or s.account_id is None:
+        raise HTTPException(401, "Sign in first")
+    if request.method in UNSAFE and not csrf_ok(s.csrf, request.headers.get("x-csrf-token")):
+        raise HTTPException(403, "Missing or wrong CSRF token")
+    acc = request.app.state.repo.accounts.get(s.account_id)
+    if not acc or acc.status != "active" or acc.kind not in kinds:
+        raise HTTPException(403, "Not allowed")
+    person = request.app.state.repo.people.get(acc.person_id)
+    if person and person.blocked:
+        request.app.state.sessions.drop(token)
+        raise HTTPException(403, "The account is blocked")
+    return Caller(s, acc, token)
+
+
+def user_caller(request: Request) -> Caller:
+    return _caller(request, ("user",))
+
+
+def customer_caller(request: Request) -> Caller:
+    return _caller(request, ("customer",))
+
+
+def admin_caller(request: Request) -> Caller:
+    c = _caller(request, ("admin",))
+    if c.session.method != "passkey":
+        raise HTTPException(403, "Admin work needs a passkey sign-in")
+    return c
+
+
+def settings_caller(c: Caller = Depends(admin_caller)) -> Caller:
+    if not c.account.may_setup:
+        raise HTTPException(403, "You have no right to change settings")
+    return c
+
+
+def any_full_caller(request: Request) -> Caller:
+    return _caller(request, ("user", "customer", "admin"))
+
+
+def enroll_or_full_caller(request: Request) -> Caller:
+    return _caller(request, ("user", "customer", "admin"), stages=("full", "enroll"))

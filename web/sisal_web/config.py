@@ -1,0 +1,101 @@
+"""Settings, read once from the environment.
+
+Every security-relevant value has a safe default, and the app refuses to start in
+production mode when a value would weaken it (see Settings.check()).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _env(name: str, default: str | None = None) -> str | None:
+    return os.environ.get(name, default)
+
+
+def _bool(name: str, default: bool = False) -> bool:
+    v = os.environ.get(name)
+    return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
+
+
+@dataclass(frozen=True)
+class Settings:
+    mode: str = "demo"                      # demo = in-memory sample data, production = PostgreSQL
+    public_host: str = "localhost"          # customer and user views
+    admin_host: str = "admin.localhost"     # admin and setup/settings views, internal network only
+    rp_name: str = "SISAL Secure Identity System Authenticated Logon"
+    scheme: str = "https"                   # http only for local development on localhost
+    port: int = 443                         # the port the browser sees
+
+    # Sessions
+    user_idle_minutes: int = 15
+    user_max_hours: int = 8
+    admin_idle_minutes: int = 10
+    admin_max_hours: int = 4                # same as open_admin_session() in admin_accounts.sql
+    emergency_max_hours: int = 1
+
+    # Reverse proxy. Only these addresses may set X-Forwarded-* and the client-certificate headers.
+    trusted_proxies: tuple[str, ...] = ("127.0.0.1", "::1")
+    require_admin_client_cert: bool = False  # nginx verifies a smartcard/client certificate first
+
+    # Database (production mode). sslmode is forced to verify-full.
+    db_host: str = "localhost"
+    db_port: int = 5432
+    db_name: str = "sisal"
+    db_user_portal: str = "sisal_web_user"    # member of app_user
+    db_user_admin: str = "sisal_web_admin"    # member of app_admin
+    db_password_file: str | None = None       # optional; client certificates are preferred
+    db_ca_file: str | None = None
+    db_cert_file: str | None = None
+    db_key_file: str | None = None
+
+    # Field encryption, compatible with sisal_keys.py: the data-keys certificate and its
+    # encrypted private key unwrap the data keys stored in crypto_key.wrapped_key.
+    data_key_base: str | None = None          # e.g. /etc/sisal/keys/data-keys_central-1 (.key + .crt)
+
+    login_attempts_per_15min: int = 10
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        return cls(
+            mode=_env("SISAL_MODE", "demo"),
+            public_host=_env("SISAL_PUBLIC_HOST", cls.public_host),
+            admin_host=_env("SISAL_ADMIN_HOST", cls.admin_host),
+            scheme=_env("SISAL_SCHEME", "https"),
+            port=int(_env("SISAL_PORT", "443")),
+            trusted_proxies=tuple(p.strip() for p in _env("SISAL_TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if p.strip()),
+            require_admin_client_cert=_bool("SISAL_REQUIRE_ADMIN_CLIENT_CERT"),
+            db_host=_env("SISAL_DB_HOST", "localhost"),
+            db_port=int(_env("SISAL_DB_PORT", "5432")),
+            db_name=_env("SISAL_DB_NAME", "sisal"),
+            db_user_portal=_env("SISAL_DB_USER_PORTAL", cls.db_user_portal),
+            db_user_admin=_env("SISAL_DB_USER_ADMIN", cls.db_user_admin),
+            db_password_file=_env("SISAL_DB_PASSWORD_FILE"),
+            db_ca_file=_env("SISAL_DB_CA_FILE"),
+            db_cert_file=_env("SISAL_DB_CERT_FILE"),
+            db_key_file=_env("SISAL_DB_KEY_FILE"),
+            data_key_base=_env("SISAL_DATA_KEY_BASE"),
+        )
+
+    def origin(self, host: str) -> str:
+        default = {"https": 443, "http": 80}[self.scheme]
+        return f"{self.scheme}://{host}" + ("" if self.port == default else f":{self.port}")
+
+    def check(self) -> None:
+        """Refuse to run production with weak settings."""
+        if self.mode not in ("demo", "production"):
+            raise RuntimeError("SISAL_MODE must be demo or production")
+        if self.public_host == self.admin_host:
+            raise RuntimeError("Admin and public views must use different host names")
+        if self.scheme != "https" and not all(h == "localhost" or h.endswith(".localhost")
+                                              for h in (self.public_host, self.admin_host)):
+            raise RuntimeError("Plain http is only allowed on localhost")
+        if self.mode == "production":
+            if self.scheme != "https":
+                raise RuntimeError("Production must use https")
+            missing = [n for n, v in (("SISAL_DB_CA_FILE", self.db_ca_file),
+                                      ("SISAL_DATA_KEY_BASE", self.data_key_base)) if not v]
+            if missing:
+                raise RuntimeError("Production needs " + ", ".join(missing))
+            if not (self.db_cert_file and self.db_key_file) and not self.db_password_file:
+                raise RuntimeError("Production needs a database client certificate (preferred) or a password file")

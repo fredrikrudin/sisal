@@ -1,0 +1,329 @@
+"""Data access for the four views.
+
+DemoRepo keeps sample data in memory so the views can be shown and tested without the
+central database. Personal data is still stored encrypted (crypto.DataKey) and personnummer
+is found by blind index, exactly as the PostgreSQL schema does, so the views use the same
+calls in both modes. PgRepo (pg_repo.py) is the PostgreSQL version of the same methods.
+"""
+from __future__ import annotations
+
+import itertools
+import threading
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+from .crypto import KeyRing, normalise_pnr
+
+now = lambda: datetime.now(timezone.utc)
+
+
+# ------------------------------------------------------------------ models
+@dataclass
+class Passkey:
+    credential_id: bytes
+    public_key: bytes
+    sign_count: int
+    name: str
+    created_at: datetime = field(default_factory=now)
+    last_used: datetime | None = None
+
+
+@dataclass
+class Account:
+    """A login. Admin accounts are separate from ordinary logins, as in admin_accounts.sql."""
+    id: int
+    username: str
+    kind: str                         # 'user' | 'customer' | 'admin'
+    person_id: int
+    actor_id: int
+    password_hash: str | None = None
+    totp_enc: bytes | None = None     # TOTP secret, encrypted with the data key
+    passkeys: list[Passkey] = field(default_factory=list)
+    org_id: int | None = None         # customer accounts: their organisation
+    admin_kind: str | None = None     # 'personal' | 'emergency'
+    may_setup: bool = False           # admins: may use the setup/settings view
+    status: str = "active"
+    failed: int = 0
+    locked_until: datetime | None = None
+    ref: str = field(default_factory=lambda: str(uuid.uuid4()))
+
+    @property
+    def has_mfa(self) -> bool:
+        return bool(self.totp_enc or self.passkeys)
+
+
+@dataclass
+class Person:
+    id: int
+    ref: str
+    name_enc: bytes
+    pnr_enc: bytes | None
+    pnr_bidx: bytes | None
+    kind: str                         # 'employee' | 'external'
+    home_site: str
+    org_id: int | None = None
+    blocked: bool = False
+
+
+@dataclass
+class Card:
+    id: int
+    card_no: str
+    person_id: int
+    design: str
+    status: str                       # ordered approved produced active ended
+    valid_to: datetime
+    end_reason: str | None = None
+
+
+@dataclass
+class Right:
+    id: int
+    person_id: int
+    zone: str
+    place: str
+    valid_to: datetime
+    min_factors: int = 1
+
+
+@dataclass
+class Request:
+    id: int
+    person_id: int
+    what: str
+    place: str
+    reason: str
+    requested_by: int                 # person id
+    status: str = "pending"           # pending approved denied
+    decided_by: int | None = None
+    cost_center: str | None = None
+    created_at: datetime = field(default_factory=now)
+
+
+@dataclass
+class Event:
+    at: datetime
+    person_id: int | None
+    door: str
+    result: str                       # allow deny
+    reason: str = ""
+
+
+@dataclass
+class Org:
+    id: int
+    name: str
+    agreement_ends: datetime
+    max_people: int
+    zones: list[str]
+    cost_center: str
+    monthly_fee: int
+
+
+# --------------------------------------------------------------- the repo
+class DemoRepo:
+    def __init__(self, keys: KeyRing):
+        self.keys = keys
+        self._lock = threading.RLock()
+        self._ids = itertools.count(1000)
+        self.accounts: dict[int, Account] = {}
+        self.people: dict[int, Person] = {}
+        self.cards: list[Card] = []
+        self.rights: list[Right] = []
+        self.requests: list[Request] = []
+        self.events: list[Event] = []
+        self.orgs: dict[int, Org] = {}
+        self.sensitive_reads: list[dict] = []
+        self.audit: list[dict] = []
+        self.locations: list[dict] = []
+        self.doors: list[dict] = []
+        self.groups: list[dict] = []
+        self.designs: list[dict] = []
+        self.providers: list[dict] = []
+        self.admin_rights: list[dict] = []
+        self.sites: list[dict] = []
+        self.emergency_sessions: list[dict] = []
+        self.policy = {"user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
+                       "passkey_required_for_admin": True, "totp_allowed_for_users": True,
+                       "offline_default_hours": 24, "offline_high_security_hours": 1}
+
+    def next_id(self) -> int:
+        return next(self._ids)
+
+    # ---- personal data, always through the key ring
+    def add_person(self, name: str, pnr: str | None, kind: str, home_site: str, org_id: int | None = None) -> Person:
+        pid, ref = self.next_id(), str(uuid.uuid4())
+        k = self.keys.active
+        p = Person(pid, ref, k.encrypt(name, f"person.name_enc:{ref}"),
+                   k.encrypt(normalise_pnr(pnr), f"person.pnr_enc:{ref}") if pnr else None,
+                   k.blind_index(normalise_pnr(pnr), "person.pnr") if pnr else None,
+                   kind, home_site, org_id)
+        self.people[pid] = p
+        return p
+
+    def name(self, person_id: int) -> str:
+        p = self.people[person_id]
+        return self.keys.active.decrypt_str(p.name_enc, f"person.name_enc:{p.ref}")
+
+    def find_by_pnr(self, pnr: str) -> Person | None:
+        idx = self.keys.active.blind_index(normalise_pnr(pnr), "person.pnr")
+        return next((p for p in self.people.values() if p.pnr_bidx == idx), None)
+
+    def search_people(self, text: str) -> list[Person]:
+        text = text.strip()
+        if not text:
+            return list(self.people.values())
+        if sum(c.isdigit() for c in text) >= 10:
+            try:
+                p = self.find_by_pnr(text)
+                return [p] if p else []
+            except ValueError:
+                return []
+        t = text.lower()   # names are encrypted, so name search decrypts in memory (small sets only)
+        return [p for p in self.people.values() if t in self.name(p.id).lower()]
+
+    def read_pnr(self, reader: Account, person_id: int, reason: str) -> str:
+        """One person at a time, with a reason, always logged (read_personnummer in the SQL)."""
+        if len(reason.strip()) < 10:
+            raise PermissionError("State a reason of at least 10 characters")
+        p = self.people[person_id]
+        if not p.pnr_enc:
+            raise LookupError("No personnummer stored")
+        self.sensitive_reads.append({"at": now(), "by": reader.username, "person": person_id, "reason": reason.strip()})
+        v = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
+        return f"{v[:8]}-{v[8:]}"
+
+    # ---- accounts
+    def account_by_username(self, username: str) -> Account | None:
+        u = username.strip().lower()
+        return next((a for a in self.accounts.values() if a.username == u), None)
+
+    def account_by_credential(self, credential_id: bytes) -> tuple[Account, Passkey] | None:
+        for a in self.accounts.values():
+            for pk in a.passkeys:
+                if pk.credential_id == credential_id:
+                    return a, pk
+        return None
+
+    def log(self, who: str, what: str, detail: str = "") -> None:
+        self.audit.append({"at": now(), "who": who, "what": what, "detail": detail})
+
+    # ---- user view
+    def cards_of(self, person_id: int) -> list[Card]:
+        return [c for c in self.cards if c.person_id == person_id]
+
+    def rights_of(self, person_id: int) -> list[Right]:
+        return [r for r in self.rights if r.person_id == person_id and r.valid_to > now()]
+
+    def requests_of(self, person_id: int) -> list[Request]:
+        return [r for r in self.requests if r.person_id == person_id]
+
+    def events_of(self, person_id: int, limit: int = 50) -> list[Event]:
+        return [e for e in reversed(self.events) if e.person_id == person_id][:limit]
+
+    def report_card(self, person_id: int, card_id: int, reason: str, who: str) -> Card:
+        if reason not in ("lost", "stolen", "damaged"):
+            raise ValueError("Unknown reason")
+        c = next((c for c in self.cards if c.id == card_id and c.person_id == person_id), None)
+        if not c or c.status == "ended":
+            raise LookupError("No such active card")
+        c.status, c.end_reason = "ended", reason
+        self.log(who, "card ended", f"{c.card_no} {reason}")
+        return c
+
+    def add_request(self, person_id: int, what: str, place: str, reason: str, by: int, cost_center: str | None = None) -> Request:
+        if len(reason.strip()) < 5:
+            raise ValueError("Say briefly why the access is needed")
+        r = Request(self.next_id(), person_id, what, place, reason.strip(), by, cost_center=cost_center)
+        self.requests.append(r)
+        return r
+
+    # ---- customer view
+    def staff_of(self, org_id: int) -> list[Person]:
+        return [p for p in self.people.values() if p.org_id == org_id]
+
+    def register_staff(self, org_id: int, name: str, requested_by: int, zone: str) -> Request:
+        """A partner confirms facts but never grants access: this only creates a request."""
+        org = self.orgs[org_id]
+        if len(self.staff_of(org_id)) >= org.max_people:
+            raise PermissionError("The agreement does not allow more people")
+        if zone not in org.zones:
+            raise PermissionError("That zone is not part of the agreement")
+        if now() > org.agreement_ends:
+            raise PermissionError("The agreement has ended")
+        p = self.add_person(name, None, "external", "Site A", org_id)
+        return self.add_request(p.id, f"Access: {zone}", "Site A", "New external staff member",
+                                requested_by, org.cost_center)
+
+    def costs_of(self, org_id: int) -> list[dict]:
+        org = self.orgs[org_id]
+        staff = self.staff_of(org_id)
+        active_cards = sum(1 for c in self.cards if c.status == "active" and c.person_id in {p.id for p in staff})
+        return [{"item": "Agreement fee", "qty": 1, "unit": org.monthly_fee, "total": org.monthly_fee},
+                {"item": "Active cards", "qty": active_cards, "unit": 45, "total": 45 * active_cards}]
+
+    # ---- admin view
+    def pending_requests(self) -> list[Request]:
+        return [r for r in self.requests if r.status == "pending"]
+
+    def decide(self, request_id: int, approve: bool, admin: Account) -> Request:
+        r = next((r for r in self.requests if r.id == request_id), None)
+        if not r or r.status != "pending":
+            raise LookupError("No such pending request")
+        if admin.person_id in (r.person_id, r.requested_by):
+            raise PermissionError("You cannot decide on your own request, or one you made")
+        r.status, r.decided_by = ("approved" if approve else "denied"), admin.person_id
+        if approve:
+            zone = r.what.split(":", 1)[-1].strip()
+            self.rights.append(Right(self.next_id(), r.person_id, zone, r.place, now() + timedelta(days=180)))
+        self.log(admin.username, f"request {r.status}", f"#{r.id}")
+        return r
+
+    def set_block(self, person_id: int, blocked: bool, admin: Account, reason: str = "") -> None:
+        if admin.person_id == person_id:
+            raise PermissionError("You cannot block or unblock yourself")
+        if blocked and len(reason.strip()) < 5:
+            raise ValueError("State why the person is blocked")
+        self.people[person_id].blocked = blocked
+        self.log(admin.username, "blocked" if blocked else "block lifted", f"person {person_id} {reason}".strip())
+
+    # ---- settings view
+    def confirm_admin_right(self, right_id: int, admin: Account) -> None:
+        g = next((g for g in self.admin_rights if g["id"] == right_id), None)
+        if not g or g["confirmed_by"]:
+            raise LookupError("Nothing to confirm")
+        if admin.username in (g["account"], g["given_by"]):
+            raise PermissionError("The person who gives or receives the right cannot confirm it")
+        g["confirmed_by"] = admin.username
+        self.log(admin.username, "admin right confirmed", f"{g['account']} {g['role']} {g['place']}")
+
+    def review_emergency(self, sid: int, admin: Account) -> None:
+        s = next((s for s in self.emergency_sessions if s["id"] == sid), None)
+        if not s or s["reviewed_by"]:
+            raise LookupError("Nothing to review")
+        if s["account"] == admin.username:
+            raise PermissionError("You cannot review your own emergency use")
+        s["reviewed_by"] = admin.username
+        self.log(admin.username, "emergency use reviewed", f"session {sid}")
+
+    def update_policy(self, values: dict, admin: Account) -> None:
+        limits = {"user_idle": (5, 60), "user_max": (1, 12), "admin_idle": (5, 30), "admin_max": (1, 4),
+                  "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24)}
+        new = dict(self.policy)
+        for k, (lo, hi) in limits.items():
+            if k in values:
+                v = int(values[k])
+                if not lo <= v <= hi:
+                    raise ValueError(f"{k} must be between {lo} and {hi}")
+                new[k] = v
+        new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
+        self.policy = new
+        self.log(admin.username, "security settings changed")
+
+
+def _zones(self) -> list[dict]:
+    return self.zone_list
+
+
+DemoRepo.zones = _zones

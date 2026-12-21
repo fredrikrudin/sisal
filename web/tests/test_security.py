@@ -1,0 +1,320 @@
+import pytest
+from conftest import ADMIN, PUBLIC, client, code_for, sign_in
+from softkey import SoftKey
+
+from sisal_web.config import Settings
+from sisal_web.crypto import DataKey, normalise_pnr
+from sisal_web.db import conninfo
+from sisal_web.seed import DEMO
+
+
+# ------------------------------------------------------------- headers and hosts
+def test_security_headers(pub):
+    r = pub.get("/api/health")
+    h = r.headers
+    assert "script-src 'self'" in h["content-security-policy"] and "frame-ancestors 'none'" in h["content-security-policy"]
+    assert h["strict-transport-security"].startswith("max-age=63072000")
+    assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY"
+    assert h["cache-control"] == "no-store"
+
+
+def test_unknown_host_refused(app):
+    assert client(app, "https://evil.example").get("/api/health").status_code == 421
+
+
+def test_admin_api_not_on_public_host(pub, adm):
+    assert pub.get("/api/admin/dashboard").status_code == 404
+    assert pub.get("/api/settings").status_code == 404
+    assert adm.get("/api/user/overview").status_code == 404
+
+
+def test_cross_site_post_refused(app):
+    c = client(app, PUBLIC)
+    r = c.post("/api/auth/login", json={"username": "anna", "password": "x"}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
+    r = c.post("/api/auth/login", json={"username": "anna", "password": "x"}, headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403
+
+
+def test_form_posts_refused(pub):
+    r = pub.post("/api/auth/login", data={"username": "anna", "password": "x"})
+    assert r.status_code == 415
+
+
+def test_admin_client_cert_required_when_configured(app):
+    from sisal_web.main import create_app
+    a = create_app(Settings(require_admin_client_cert=True))
+    assert client(a, ADMIN).get("/api/health").status_code == 403
+    assert client(a, PUBLIC).get("/api/health").status_code == 200
+
+
+# ---------------------------------------------------------------------- sign-in
+def test_password_alone_is_not_enough(pub):
+    r = pub.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+    assert r.status_code == 200 and r.json()["stage"] == "mfa"
+    assert pub.get("/api/user/overview").status_code == 401
+
+
+def test_wrong_password_generic(pub):
+    r1 = pub.post("/api/auth/login", json={"username": "anna", "password": "wrong"})
+    r2 = pub.post("/api/auth/login", json={"username": "nobody", "password": "wrong"})
+    assert r1.status_code == r2.status_code == 401 and r1.json() == r2.json()
+
+
+def test_password_not_echoed_on_validation_error(pub):
+    r = pub.post("/api/auth/login", json={"username": "anna", "password": "x" * 500})
+    assert r.status_code == 422 and "xxxx" not in r.text
+
+
+def test_lockout_after_failures(pub):
+    for _ in range(5):
+        pub.post("/api/auth/login", json={"username": "anna", "password": "wrong"})
+    r = pub.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+    assert r.status_code == 401
+
+
+def test_totp_flow_and_session_rotation(pub):
+    r = pub.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+    first = pub.cookies.get("__Host-sisal")
+    csrf = r.json()["csrf"]
+    assert pub.post("/api/auth/totp", json={"code": "000000"}, headers={"X-CSRF-Token": csrf}).status_code == 401
+    r = pub.post("/api/auth/totp", json={"code": code_for("anna")}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200 and r.json()["stage"] == "full"
+    assert pub.cookies.get("__Host-sisal") != first          # new token after MFA
+    assert pub.get("/api/user/overview").status_code == 200
+
+
+def test_cookie_flags(pub):
+    r = pub.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+    sc = r.headers["set-cookie"]
+    assert sc.startswith("__Host-sisal=") and "HttpOnly" in sc and "Secure" in sc and "SameSite=strict" in sc and "Path=/" in sc
+    assert "Domain" not in sc
+
+
+def test_totp_code_works_once(app):
+    a, b = client(app, PUBLIC), client(app, PUBLIC)
+    sign_in(a, "anna")
+    r = b.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+    r = b.post("/api/auth/totp", json={"code": code_for("anna")}, headers={"X-CSRF-Token": r.json()["csrf"]})
+    assert r.status_code == 401
+
+
+def test_csrf_required_after_sign_in(pub):
+    me = sign_in(pub, "anna")
+    card = pub.get("/api/user/overview").json()["cards"][0]["id"]
+    assert pub.post("/api/user/cards/report", json={"card_id": card, "reason": "lost"}).status_code == 403
+    r = pub.post("/api/user/cards/report", json={"card_id": card, "reason": "lost"}, headers={"X-CSRF-Token": me["csrf"]})
+    assert r.status_code == 200 and r.json()["status"] == "ended"
+
+
+def test_logout_kills_session(pub):
+    me = sign_in(pub, "anna")
+    token = pub.cookies.get("__Host-sisal")
+    pub.post("/api/auth/logout", headers={"X-CSRF-Token": me["csrf"]})
+    pub.cookies.set("__Host-sisal", token)
+    assert pub.get("/api/user/overview").status_code == 401
+
+
+# ------------------------------------------------------------------ roles apart
+def test_user_cannot_use_customer_view(pub):
+    sign_in(pub, "anna")
+    assert pub.get("/api/customer/overview").status_code == 403
+
+
+def test_customer_cannot_use_user_view(pub):
+    sign_in(pub, "partner")
+    assert pub.get("/api/customer/overview").status_code == 200
+    assert pub.get("/api/user/overview").status_code == 403
+
+
+def test_admin_cannot_sign_in_on_public_site(pub):
+    r = pub.post("/api/auth/login", json={"username": "adm-erik", "password": DEMO["adm-erik"][1]})
+    assert r.status_code == 401
+
+
+def test_user_cannot_sign_in_on_admin_site(adm):
+    r = adm.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+    assert r.status_code == 401
+
+
+# ------------------------------------------------------------- passkeys, admin
+def _enroll_admin(adm, username="adm-erik"):
+    me = sign_in(adm, username)
+    assert me["stage"] == "enroll"
+    assert adm.get("/api/admin/dashboard").status_code == 401     # bootstrap cannot do admin work
+    key = SoftKey()
+    opts = adm.post("/api/auth/passkey/register/options", headers={"X-CSRF-Token": me["csrf"]}).json()["options"]
+    r = adm.post("/api/auth/passkey/register/verify", json={"credential": key.create(opts, ADMIN), "name": "YubiKey"},
+                 headers={"X-CSRF-Token": me["csrf"]})
+    assert r.status_code == 200 and r.json()["signed_out"]
+    return key
+
+
+def _passkey_sign_in(c, key, origin, rp_id=None):
+    r = c.post("/api/auth/passkey/options", json={})
+    body = r.json()
+    cred = key.get(body["options"], origin, rp_id)
+    return c.post("/api/auth/passkey/verify", json={"credential": cred}, headers={"X-CSRF-Token": body["csrf"]})
+
+
+def test_admin_bootstrap_then_passkey(adm):
+    key = _enroll_admin(adm)
+    # Password route is closed once a passkey exists
+    assert adm.post("/api/auth/login", json={"username": "adm-erik", "password": DEMO["adm-erik"][1]}).status_code == 401
+    r = _passkey_sign_in(adm, key, ADMIN)
+    assert r.status_code == 200 and r.json()["stage"] == "full"
+    assert adm.get("/api/admin/dashboard").status_code == 200
+    assert adm.get("/api/settings").status_code == 200
+
+
+def test_admin_without_setup_right_cannot_open_settings(adm):
+    key = _enroll_admin(adm, "adm-lisa")
+    _passkey_sign_in(adm, key, ADMIN)
+    assert adm.get("/api/admin/dashboard").status_code == 200
+    assert adm.get("/api/settings").status_code == 403
+
+
+def test_passkey_from_wrong_origin_refused(adm):
+    key = _enroll_admin(adm)
+    assert _passkey_sign_in(adm, key, "https://evil.example").status_code == 401
+
+
+def test_passkey_without_user_verification_refused(adm):
+    key = _enroll_admin(adm)
+    key.uv = False
+    assert _passkey_sign_in(adm, key, ADMIN).status_code == 401
+
+
+def test_passkey_challenge_single_use(adm):
+    key = _enroll_admin(adm)
+    body = adm.post("/api/auth/passkey/options", json={}).json()
+    cred = key.get(body["options"], ADMIN)
+    h = {"X-CSRF-Token": body["csrf"]}
+    assert adm.post("/api/auth/passkey/verify", json={"credential": cred}, headers=h).status_code == 200
+    assert adm.post("/api/auth/passkey/verify", json={"credential": cred}, headers=h).status_code in (400, 401, 403)
+
+
+def test_cloned_passkey_counter_refused(adm):
+    key = _enroll_admin(adm)
+    assert _passkey_sign_in(adm, key, ADMIN).status_code == 200
+    key.counter = 0                         # a copy of the key with an old counter
+    assert _passkey_sign_in(adm, key, ADMIN).status_code == 401
+
+
+def test_user_passwordless_passkey(pub):
+    me = sign_in(pub, "anna")
+    key = SoftKey()
+    opts = pub.post("/api/auth/passkey/register/options", headers={"X-CSRF-Token": me["csrf"]}).json()["options"]
+    assert pub.post("/api/auth/passkey/register/verify", json={"credential": key.create(opts, PUBLIC)},
+                    headers={"X-CSRF-Token": me["csrf"]}).status_code == 200
+    pub.post("/api/auth/logout", headers={"X-CSRF-Token": me["csrf"]})
+    assert _passkey_sign_in(pub, key, PUBLIC).json()["stage"] == "full"
+    assert pub.get("/api/user/overview").status_code == 200
+
+
+# --------------------------------------------------------------- business rules
+def _admin(app):
+    c = client(app, ADMIN)
+    key = _enroll_admin(c)
+    _passkey_sign_in(c, key, ADMIN)
+    return c, c.get("/api/auth/me").json()["csrf"]
+
+
+def test_customer_cannot_exceed_agreement(pub):
+    me = sign_in(pub, "partner")
+    r = pub.post("/api/customer/staff", json={"name": "New Person", "zone": "High security"}, headers={"X-CSRF-Token": me["csrf"]})
+    assert r.status_code == 403
+    r = pub.post("/api/customer/staff", json={"name": "New Person", "zone": "Office"}, headers={"X-CSRF-Token": me["csrf"]})
+    assert r.status_code == 200 and r.json()["status"] == "pending"    # only a request, never access
+
+
+def test_pnr_needs_reason_and_is_logged(app):
+    c, csrf = _admin(app)
+    people = c.get("/api/admin/people", params={"q": "198504122384"}).json()
+    assert len(people) == 1 and people[0]["name"] == "Anna Lindqvist"
+    pid = people[0]["id"]
+    assert c.post(f"/api/admin/people/{pid}/pnr", json={"reason": "x"}, headers={"X-CSRF-Token": csrf}).status_code == 422
+    r = c.post(f"/api/admin/people/{pid}/pnr", json={"reason": "Checking identity at reception"}, headers={"X-CSRF-Token": csrf})
+    assert r.json()["pnr"] == "19850412-2384"
+    assert c.get("/api/admin/log").json()["sensitive_reads"][0]["reason"] == "Checking identity at reception"
+
+
+def test_admin_cannot_block_self_or_confirm_own_right(app):
+    c, csrf = _admin(app)
+    erik = c.get("/api/admin/people", params={"q": "Erik"}).json()[0]["id"]
+    assert c.post(f"/api/admin/people/{erik}/block", json={"blocked": True, "reason": "testing it"},
+                  headers={"X-CSRF-Token": csrf}).status_code == 400
+    assert c.post("/api/settings/admin-rights/2/confirm", headers={"X-CSRF-Token": csrf}).status_code == 400   # Erik gave it
+    assert c.post("/api/settings/admin-rights/3/confirm", headers={"X-CSRF-Token": csrf}).status_code == 200
+
+
+def test_blocking_signs_person_out(app):
+    u = client(app, PUBLIC)
+    sign_in(u, "anna")
+    c, csrf = _admin(app)
+    anna = c.get("/api/admin/people", params={"q": "Anna"}).json()[0]["id"]
+    assert c.post(f"/api/admin/people/{anna}/block", json={"blocked": True, "reason": "Card misuse report"},
+                  headers={"X-CSRF-Token": csrf}).status_code == 200
+    assert u.get("/api/user/overview").status_code == 401
+
+
+def test_high_security_door_rules(app):
+    c, csrf = _admin(app)
+    r = c.post("/api/settings/doors/2", json={"min_factors": 1, "max_offline_hours": 1}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 400
+
+
+# -------------------------------------------------------------- crypto and db
+def test_field_encryption_bound_to_place():
+    k = DataKey(b"\x01" * 32)
+    blob = k.encrypt("Anna", "person.name_enc:row-1")
+    assert k.decrypt_str(blob, "person.name_enc:row-1") == "Anna"
+    with pytest.raises(Exception):
+        k.decrypt(blob, "person.name_enc:row-2")          # moved to another row
+    with pytest.raises(Exception):
+        k.decrypt(blob[:-1] + bytes([blob[-1] ^ 1]), "person.name_enc:row-1")   # changed
+
+
+def test_compatible_with_sisal_keys():
+    """Same secret gives the same blind index as DataKey in sisal_keys.py."""
+    import hashlib, hmac
+    secret = b"\x02" * 32
+    idx_key = hmac.new(secret, b"SISAL blind index", hashlib.sha256).digest()
+    expected = hmac.new(idx_key, b"person.pnr\x00198504122384", hashlib.sha256).digest()
+    assert DataKey(secret).blind_index("198504122384", "person.pnr") == expected
+
+
+def test_pnr_normalised():
+    assert normalise_pnr("19850412-2384") == "198504122384"
+    with pytest.raises(ValueError):
+        normalise_pnr("850412-2384")
+
+
+def test_db_connection_always_verified_tls(tmp_path):
+    s = Settings(db_ca_file="/etc/sisal/ca.crt", db_cert_file="/etc/sisal/c.crt", db_key_file="/etc/sisal/c.key")
+    info = conninfo(s, "sisal_web_user")
+    assert "sslmode=verify-full" in info and "ssl_min_protocol_version=TLSv1.3" in info and "sslcert=" in info
+    pw = tmp_path / "pw"
+    pw.write_text("secret")
+    info = conninfo(Settings(db_ca_file="/ca", db_password_file=str(pw)), "u")
+    assert "channel_binding=require" in info
+    with pytest.raises(RuntimeError):
+        conninfo(Settings(), "u")
+
+
+def test_production_refuses_weak_settings():
+    with pytest.raises(RuntimeError):
+        Settings(mode="production").check()
+    with pytest.raises(RuntimeError):
+        Settings(public_host="a.example.com", admin_host="b.example.com", scheme="http").check()
+
+
+def test_public_passkey_does_not_work_on_admin_site(app):
+    pub, adm = client(app, PUBLIC), client(app, ADMIN)
+    _enroll_admin(adm)
+    key = SoftKey()
+    # Even a valid admin credential, signed for the public site's RP ID, is refused on the admin site
+    me = sign_in(pub, "anna")
+    opts = pub.post("/api/auth/passkey/register/options", headers={"X-CSRF-Token": me["csrf"]}).json()["options"]
+    pub.post("/api/auth/passkey/register/verify", json={"credential": key.create(opts, PUBLIC)}, headers={"X-CSRF-Token": me["csrf"]})
+    assert _passkey_sign_in(adm, key, ADMIN, rp_id="localhost").status_code == 401

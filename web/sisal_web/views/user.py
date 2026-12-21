@@ -1,0 +1,59 @@
+"""User view: the card holder's own cards, access, requests and log. Only their own data."""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from ..deps import Caller, user_caller
+
+router = APIRouter(prefix="/api/user")
+
+
+def _card(c):
+    return {"id": c.id, "card_no": c.card_no, "design": c.design, "status": c.status,
+            "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason}
+
+
+@router.get("/overview")
+def overview(request: Request, c: Caller = Depends(user_caller)):
+    r, pid = request.app.state.repo, c.account.person_id
+    return {"name": r.name(pid),
+            "cards": [_card(x) for x in r.cards_of(pid)],
+            "rights": [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat(), "mfa": x.min_factors > 1}
+                       for x in r.rights_of(pid)],
+            "requests": [{"id": x.id, "what": x.what, "place": x.place, "status": x.status,
+                          "created_at": x.created_at.isoformat()} for x in r.requests_of(pid)],
+            "events": [{"at": e.at.isoformat(), "door": e.door, "result": e.result} for e in r.events_of(pid, 20)]}
+
+
+class ReportIn(BaseModel):
+    card_id: int
+    reason: str = Field(pattern="^(lost|stolen|damaged)$")
+
+
+@router.post("/cards/report")
+def report(body: ReportIn, request: Request, c: Caller = Depends(user_caller)):
+    try:
+        card = request.app.state.repo.report_card(c.account.person_id, body.card_id, body.reason, c.account.username)
+    except (LookupError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return _card(card)
+
+
+class RequestIn(BaseModel):
+    zone: str = Field(min_length=2, max_length=60)
+    place: str = Field(min_length=2, max_length=60)
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@router.post("/requests")
+def new_request(body: RequestIn, request: Request, c: Caller = Depends(user_caller)):
+    r = request.app.state.repo
+    if body.zone not in {z["name"] for z in r.zones()} or body.place not in {l["name"] for l in r.locations}:
+        raise HTTPException(400, "Unknown zone or place")
+    q = r.add_request(c.account.person_id, f"Access: {body.zone}", body.place, body.reason, c.account.person_id)
+    return {"id": q.id, "status": q.status}
+
+
+@router.get("/catalog")
+def catalog(request: Request, c: Caller = Depends(user_caller)):
+    r = request.app.state.repo
+    return {"zones": [z["name"] for z in r.zones()], "places": [l["name"] for l in r.locations if l["level"] <= 1]}

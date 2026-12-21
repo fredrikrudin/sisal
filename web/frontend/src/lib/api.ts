@@ -1,0 +1,47 @@
+// All calls go to the same origin. The session cookie is HttpOnly, so scripts can never read it.
+// Every change carries the CSRF token in a header; the server also checks Origin.
+
+let csrf: string | null = null
+export function setCsrf(token: string | null | undefined) {
+  csrf = token ?? null
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+type Listener = () => void
+const unauthorised = new Set<Listener>()
+export function onUnauthorised(fn: Listener) {
+  unauthorised.add(fn)
+  return () => { unauthorised.delete(fn) }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" }
+  if (body !== undefined) headers["Content-Type"] = "application/json"
+  if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf
+  const res = await fetch(path, {
+    method,
+    headers,
+    credentials: "same-origin",
+    cache: "no-store",
+    redirect: "error",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    if (res.status === 401 && !path.startsWith("/api/auth/")) unauthorised.forEach((fn) => fn())
+    throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : "Something went wrong")
+  }
+  return data as T
+}
+
+export const api = {
+  get: <T,>(path: string) => call<T>("GET", path),
+  post: <T,>(path: string, body: unknown = {}) => call<T>("POST", path, body),
+}

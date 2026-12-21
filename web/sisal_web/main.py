@@ -1,0 +1,84 @@
+"""The SISAL web API. Run behind nginx: uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000 --proxy-headers"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import timedelta
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from . import auth
+from .config import Settings
+from .crypto import KeyRing
+from .repo import DemoRepo
+from .security import EdgeMiddleware, RateLimiter
+from .sessions import SessionStore
+from .views import admin, customer, settings as settings_view, user
+
+log = logging.getLogger("sisal")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    s = settings or Settings.from_env()
+    s.check()
+    app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None)  # no public API docs
+    app.state.settings = s
+    app.state.sessions = SessionStore()
+    app.state.limiter = RateLimiter(s.login_attempts_per_15min, 15 * 60)
+    app.state.totp_used = {}
+    if s.mode == "production":
+        from .db import Database
+        app.state.db = Database(s)
+        raise RuntimeError("Production mode needs PgRepo (see docs/production.md); demo mode runs without a database")
+    app.state.db = None
+    app.state.keys = KeyRing.for_demo()
+    app.state.repo = DemoRepo(app.state.keys)
+    from .seed import seed
+    seed(app.state.repo)
+    app.state.repo.policy.update(user_idle=s.user_idle_minutes, user_max=s.user_max_hours,
+                                 admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
+
+    app.add_middleware(EdgeMiddleware, settings=s)
+    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router):
+        app.include_router(r)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError):
+        # Say which field is wrong, but never echo what was sent (it may be a password).
+        fields = sorted({".".join(str(p) for p in e["loc"][1:]) for e in exc.errors()})
+        return JSONResponse({"detail": "Check these fields: " + ", ".join(fields)}, status_code=422)
+
+    @app.exception_handler(Exception)
+    async def crash(request: Request, exc: Exception):
+        log.exception("Unhandled error")
+        return JSONResponse({"detail": "Something went wrong"}, status_code=500)
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    static = os.environ.get("SISAL_SERVE_STATIC")
+    if static:   # demo convenience; in production nginx serves the built files
+        _serve_static(app, static)
+
+    return app
+
+
+def _serve_static(app: FastAPI, folder: str) -> None:
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    root = Path(folder).resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def files(path: str, request: Request):
+        target = (root / path).resolve()
+        if path and target.is_file() and target.is_relative_to(root) and not path.endswith(".html"):
+            return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"}
+                                if path.startswith("assets/") else None)
+        page = "admin.html" if request.state.portal == "admin" else "index.html"
+        return FileResponse(root / page, headers={"Cache-Control": "no-store"})
+
+
+app = create_app() if os.environ.get("SISAL_NO_AUTOAPP") != "1" else None

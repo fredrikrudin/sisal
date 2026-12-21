@@ -1,0 +1,69 @@
+import { StrictMode } from "react"
+import { createRoot } from "react-dom/client"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router"
+import { Activity, CreditCard, DoorOpen, FileText, Home, KeyRound, Users, Wallet } from "lucide-react"
+import "@/index.css"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { AuthProvider, useAuth } from "@/lib/auth"
+import { AppShell } from "@/shared/app-shell"
+import { Loading } from "@/shared/bits"
+import { LoginPage } from "@/shared/login"
+import { SecurityPage } from "@/shared/security-page"
+import { CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
+import { UserAccess, UserActivity, UserCards, UserHome } from "./user"
+
+const userNav = [{ label: "My SISAL", items: [
+  { to: "/user", label: "Overview", icon: <Home /> },
+  { to: "/user/cards", label: "Cards", icon: <CreditCard /> },
+  { to: "/user/access", label: "Access", icon: <DoorOpen /> },
+  { to: "/user/activity", label: "Activity", icon: <Activity /> },
+  { to: "/user/security", label: "Sign-in and security", icon: <KeyRound /> },
+] }]
+
+const customerNav = [{ label: "Your company", items: [
+  { to: "/customer", label: "Overview", icon: <Home /> },
+  { to: "/customer/staff", label: "Staff", icon: <Users /> },
+  { to: "/customer/orders", label: "Orders", icon: <FileText /> },
+  { to: "/customer/costs", label: "Costs", icon: <Wallet /> },
+  { to: "/customer/security", label: "Sign-in and security", icon: <KeyRound /> },
+] }]
+
+function App() {
+  const { me } = useAuth()
+  if (!me) return <Loading />
+  if (me.stage !== "full") return <LoginPage portal="public" />
+  const home = me.account?.kind === "customer" ? "/customer" : "/user"
+  return (
+    <Routes>
+      {me.account?.kind === "user" && (
+        <Route path="/user" element={<AppShell product="My access" groups={userNav} />}>
+          <Route index element={<UserHome />} />
+          <Route path="cards" element={<UserCards />} />
+          <Route path="access" element={<UserAccess />} />
+          <Route path="activity" element={<UserActivity />} />
+          <Route path="security" element={<SecurityPage />} />
+        </Route>
+      )}
+      {me.account?.kind === "customer" && (
+        <Route path="/customer" element={<AppShell product="Customer portal" groups={customerNav} />}>
+          <Route index element={<CustomerHome />} />
+          <Route path="staff" element={<CustomerStaff />} />
+          <Route path="orders" element={<CustomerOrders />} />
+          <Route path="costs" element={<CustomerCosts />} />
+          <Route path="security" element={<SecurityPage />} />
+        </Route>
+      )}
+      <Route path="*" element={<Navigate to={home} replace />} />
+    </Routes>
+  )
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <AuthProvider>
+      <TooltipProvider>
+        <BrowserRouter><App /></BrowserRouter>
+      </TooltipProvider>
+    </AuthProvider>
+  </StrictMode>,
+)

@@ -1,0 +1,46 @@
+# FUTURE: Kong OSS (DB-less) for partner API access. Not used yet; nginx is the gateway today.
+#
+# Layout when this is switched on:
+#   partners  -> https://partner-api.sisal.example.com -> Kong -> FastAPI /api/partner/v1/*
+#   browsers  -> nginx (unchanged)                             -> FastAPI /api/*
+# Kong only ever forwards /api/partner/v1. The browser APIs (/api/auth, /api/user, /api/customer,
+# /api/admin, /api/settings) are never exposed through Kong.
+# The app must list Kong's address in SISAL_TRUSTED_PROXIES and only then trust X-Consumer-* headers.
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: sisal-partner-api
+    url: http://127.0.0.1:8000/api/partner/v1
+    connect_timeout: 5000
+    read_timeout: 15000
+    routes:
+      - name: partner-v1
+        hosts: [partner-api.sisal.example.com]
+        paths: [/v1]
+        protocols: [https]
+        strip_path: true
+    plugins:
+      - name: mtls-auth                 # Kong Enterprise; on OSS use key-auth plus nginx client-cert check in front
+        enabled: false
+      - name: key-auth
+        config: { key_names: [x-api-key], hide_credentials: true }
+      - name: acl
+        config: { allow: [partners], hide_groups_header: true }
+      - name: rate-limiting
+        config: { minute: 60, hour: 2000, policy: local, limit_by: consumer }
+      - name: request-size-limiting
+        config: { allowed_payload_size: 1 }
+      - name: response-transformer
+        config:
+          add:
+            headers:
+              - "Strict-Transport-Security: max-age=63072000"
+              - "Cache-Control: no-store"
+
+consumers:
+  - username: nordbygg-ab
+    custom_id: org-1                    # the SISAL organisation id; FastAPI maps it to partner_agreement
+    acls: [{ group: partners }]
+    keyauth_credentials:
+      - key: "{vault://env/NORDBYGG_API_KEY}"   # never a literal key in this file
