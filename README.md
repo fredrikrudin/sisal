@@ -4,6 +4,9 @@ SISAL issues ID cards, verifies people and decides who may enter a place or use 
 
 | Folder | Contents |
 |---|---|
-| [`web/`](web/) | Web front end: customer, user, admin and setup/settings views. Includes MFA (passkeys and TOTP), and encrypted database connections. Stack: React + shadcn/ui, nginx, FastAPI and PostgreSQL. See [web/README.md](web/README.md). |
+| [`docs/`](docs/) | Design concept (`SISAL_design_concept.docx`) and the shorter system description |
+| [`db/`](db/) | PostgreSQL scripts (PostgreSQL 15+, tested on 16). Run order: see chapter 14 of the design concept. `obsolete/external_cards_id06.sql` is replaced by `id06_data.sql` and must not be used |
+| [`tools/sisal_keys.py`](tools/sisal_keys.py) | Keys with certificates instead of an HSM: signs site packages and protects data keys |
+| [`web/`](web/) | Web front end: customer, user, admin and setup/settings views, MFA, encrypted database connections. See [web/README.md](web/README.md) |
 
-Status: prototype. Not ready for production; see "Not done yet" in the web README.
+Status: prototype. Not ready for production; see chapter 14 of the design concept and "Not done yet" in the web README.
