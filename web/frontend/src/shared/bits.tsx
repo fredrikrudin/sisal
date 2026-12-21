@@ -75,7 +75,7 @@ const tones: Record<string, string> = {
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   return (
-    <Badge variant="outline" className={cn("capitalize", tones[status])}>
+    <Badge variant="outline" className={cn(!label && "capitalize", tones[status])}>
       {label ?? status}
     </Badge>
   )

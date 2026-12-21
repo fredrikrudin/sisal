@@ -107,3 +107,65 @@ def log(request: Request, c: Caller = Depends(admin_caller)):
     return {"changes": [{**a, "at": a["at"].isoformat()} for a in reversed(r.audit)][:200],
             "sensitive_reads": [{**a, "at": a["at"].isoformat(), "person": r.name(a["person"])}
                                 for a in reversed(r.sensitive_reads)][:200]}
+
+
+# ------------------------------------------------------------------ ID cards
+def _card_out(r, c, admin):
+    blockers = r.print_blockers(c, admin)
+    return {"id": c.id, "card_no": c.card_no, "status": c.status, "person": r.name(c.person_id),
+            "person_id": c.person_id, "design": c.design, "print_count": c.print_count,
+            "layout": r.card_layout(c), "frozen": c.printed is not None,
+            "may_print": not blockers, "print_blockers": blockers,
+            "may_approve": c.status == "ordered" and admin.person_id not in (c.person_id, c.ordered_by),
+            "may_hand_over": c.status == "produced" and admin.person_id != c.person_id}
+
+
+@router.get("/cards")
+def card_queue(request: Request, c: Caller = Depends(admin_caller)):
+    """Cards on their way: ordered, approved or printed but not yet handed over."""
+    r = request.app.state.repo
+    return [_card_out(r, x, c.account) for x in r.cards if x.status in ("ordered", "approved", "produced")]
+
+
+@router.get("/cards/{card_id}")
+def card_detail(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    r = request.app.state.repo
+    try:
+        return _card_out(r, r.card(card_id), c.account)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+
+
+def _card_action(fn):
+    try:
+        return fn()
+    except LookupError as e:
+        raise HTTPException(404 if "No such" in str(e) else 400, str(e))
+    except (PermissionError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/cards/{card_id}/approve")
+def card_approve(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    r = request.app.state.repo
+    _card_action(lambda: r.approve_card(card_id, c.account))
+    return _card_out(r, r.card(card_id), c.account)
+
+
+@router.post("/cards/{card_id}/print")
+def card_print(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    """Records the print and returns the frozen layout. The browser then prints it at CR80 size."""
+    r = request.app.state.repo
+    layout = _card_action(lambda: r.print_card(card_id, c.account))
+    return {"layout": layout, "print_count": r.card(card_id).print_count}
+
+
+class HandOverIn(BaseModel):
+    id_check: str = Field(pattern="^(passport|national_id|driving_licence)$")
+
+
+@router.post("/cards/{card_id}/hand-over")
+def card_hand_over(card_id: int, body: HandOverIn, request: Request, c: Caller = Depends(admin_caller)):
+    r = request.app.state.repo
+    _card_action(lambda: r.hand_over(card_id, c.account, body.id_check))
+    return _card_out(r, r.card(card_id), c.account)

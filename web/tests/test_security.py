@@ -318,3 +318,59 @@ def test_public_passkey_does_not_work_on_admin_site(app):
     opts = pub.post("/api/auth/passkey/register/options", headers={"X-CSRF-Token": me["csrf"]}).json()["options"]
     pub.post("/api/auth/passkey/register/verify", json={"credential": key.create(opts, PUBLIC)}, headers={"X-CSRF-Token": me["csrf"]})
     assert _passkey_sign_in(adm, key, ADMIN, rp_id="localhost").status_code == 401
+
+
+# ------------------------------------------------------------------ ID cards
+def _card_id(c, card_no):
+    return next(x["id"] for x in c.get("/api/admin/cards").json() if x["card_no"] == card_no)
+
+
+def test_card_print_flow(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    sami = _card_id(c, "E20013")
+    assert c.post(f"/api/admin/cards/{sami}/print", headers=h).status_code == 400      # not approved yet
+    assert c.post(f"/api/admin/cards/{sami}/approve", headers=h).json()["status"] == "approved"
+    r = c.post(f"/api/admin/cards/{sami}/print", headers=h)
+    assert r.status_code == 200 and r.json()["layout"]["name"] == "Sami Laine" and r.json()["print_count"] == 1
+    assert c.post(f"/api/admin/cards/{sami}/print", headers=h).json()["print_count"] == 2   # reprint, logged
+    assert c.post(f"/api/admin/cards/{sami}/hand-over", json={"id_check": "passport"}, headers=h).json()["status"] == "active"
+    assert c.post(f"/api/admin/cards/{sami}/print", headers=h).status_code == 400      # in use: issue a new card
+    log = [x["what"] for x in c.get("/api/admin/log").json()["changes"]]
+    assert "card printed" in log and "card reprinted (2)" in log and "card handed over" in log
+
+
+def test_printed_card_is_frozen(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    omar = _card_id(c, "100251")
+    printed = c.post(f"/api/admin/cards/{omar}/print", headers=h).json()["layout"]
+    app.state.repo.people[app.state.repo.card(omar).person_id].home_site = "Site A"
+    assert c.get(f"/api/admin/cards/{omar}").json()["layout"] == printed
+
+
+def test_high_security_never_printed(app):
+    c, _ = _admin(app)
+    erik_card = next(x for x in app.state.repo.cards if x.card_no == "100198")
+    letters = [z["letter"] for z in app.state.repo.card_layout(erik_card)["zones"]]
+    assert letters == ["A"]          # Erik has Office and High security; only Office has a letter
+
+
+def test_cannot_approve_own_order(app):
+    c, csrf = _admin(app)
+    repo = app.state.repo
+    erik_pid = next(a.person_id for a in repo.accounts.values() if a.username == "adm-erik")
+    from sisal_web.repo import Card, now
+    from datetime import timedelta
+    repo.cards.append(Card(9999, "X1", repo.people[next(iter(repo.people))].id, "Employee", "ordered",
+                           now() + timedelta(days=10), ordered_by=erik_pid))
+    assert c.post("/api/admin/cards/9999/approve", headers={"X-CSRF-Token": csrf}).status_code == 400
+
+
+def test_user_sees_only_own_card_preview(app):
+    u = client(app, PUBLIC)
+    sign_in(u, "anna")
+    own = u.get("/api/user/overview").json()["cards"][0]["id"]
+    assert u.get(f"/api/user/cards/{own}/preview").json()["layout"]["name"] == "Anna Lindqvist"
+    other = next(x.id for x in app.state.repo.cards if x.card_no == "100198")
+    assert u.get(f"/api/user/cards/{other}/preview").status_code == 404

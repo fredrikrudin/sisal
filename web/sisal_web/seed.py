@@ -22,10 +22,11 @@ def seed(repo: DemoRepo) -> None:
     k = repo.keys.active
     t = now()
     repo.zone_list = [
-        {"name": "Office", "color": "#3b82f6", "min_factors": 1},
-        {"name": "Technical", "color": "#f59e0b", "min_factors": 1},
-        {"name": "High security", "color": "#ef4444", "min_factors": 2},
-        {"name": "Parking", "color": "#64748b", "min_factors": 1},
+        # letter/fill/ink = card_zone in card_zones.sql. High security has no letter: never printed.
+        {"name": "Office", "color": "#3b82f6", "min_factors": 1, "letter": "A", "fill": "#2563EB", "ink": "#FFFFFF"},
+        {"name": "Technical", "color": "#f59e0b", "min_factors": 1, "letter": "T", "fill": "#F59E0B", "ink": "#11181F"},
+        {"name": "High security", "color": "#ef4444", "min_factors": 2, "letter": None},
+        {"name": "Parking", "color": "#64748b", "min_factors": 1, "letter": "P", "fill": "#475569", "ink": "#FFFFFF"},
     ]
     repo.locations = [
         {"id": 1, "name": "Organisation", "parent": None, "level": 0, "kind": "organisation", "zone": None},
@@ -92,7 +93,11 @@ def seed(repo: DemoRepo) -> None:
                          (omar, "Employee", "100250"), (pia, "External", "E20011"), (jon, "External", "E20012")):
         repo.cards.append(Card(repo.next_id(), n, p.id, design, "active", t + timedelta(days=400)))
     repo.cards.append(Card(repo.next_id(), "100102", anna.id, "Employee", "ended", t - timedelta(days=30), "replaced"))
-    repo.cards.append(Card(repo.next_id(), "E20013", sam.id, "External", "ordered", t + timedelta(days=365)))
+    repo.cards.append(Card(repo.next_id(), "E20013", sam.id, "External", "ordered", t + timedelta(days=365), ordered_by=pia.id))
+    repo.cards.append(Card(repo.next_id(), "100251", omar.id, "Employee", "approved", t + timedelta(days=700),
+                           ordered_by=lisa.id, approved_by=anna.id))
+    jon_photo = repo.people[jon.id]
+    jon_photo.photo_status = "new"
 
     for p, zone, place, f in ((anna, "Office", "Site A", 1), (anna, "Parking", "Site A", 1), (erik, "Office", "Organisation", 1),
                               (erik, "High security", "Server room 102", 2), (lisa, "Office", "Site B", 1),

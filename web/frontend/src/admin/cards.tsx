@@ -1,0 +1,124 @@
+import { useCallback, useState } from "react"
+import { Check, Eye, Printer, ShieldAlert, UserCheck } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { api } from "@/lib/api"
+import { useApi } from "@/lib/use-api"
+import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bits"
+import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
+
+export type AdminCard = {
+  id: number; card_no: string; status: string; person: string; person_id: number; design: string; print_count: number
+  layout: CardLayout; frozen: boolean; may_print: boolean; print_blockers: string[]; may_approve: boolean; may_hand_over: boolean
+}
+
+const statusText: Record<string, string> = {
+  ordered: "Ordered", approved: "Ready to print", produced: "Printed", active: "In use", ended: "Ended",
+}
+
+/** Preview, approve, print and hand over one card. Opened from the queue or from a person. */
+export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | null; onClose: () => void; onChanged?: () => void }) {
+  const { data, reload } = useApi<AdminCard>(cardId ? `/api/admin/cards/${cardId}` : null)
+  const [err, setErr] = useState<string | null>(null)
+  const [printing, setPrinting] = useState<CardLayout | null>(null)
+  const [idCheck, setIdCheck] = useState("")
+  const c = data && data.id === cardId ? data : null
+  const finished = useCallback(() => { setPrinting(null); void reload(); onChanged?.() }, [reload, onChanged])
+
+  async function act(fn: () => Promise<unknown>) {
+    setErr(null)
+    try { await fn(); await reload(); onChanged?.() } catch (e) { setErr((e as Error).message) }
+  }
+  async function print() {
+    setErr(null)
+    try {
+      const r = await api.post<{ layout: CardLayout }>(`/api/admin/cards/${cardId}/print`)
+      setPrinting(r.layout)        // the server has logged the print and frozen the layout
+    } catch (e) { setErr((e as Error).message) }
+  }
+
+  return (
+    <>
+      <Dialog open={cardId !== null} onOpenChange={(o) => { if (!o) { setIdCheck(""); setErr(null); onClose() } }}>
+        <DialogContent className="sm:max-w-3xl">
+          {!c ? <Loading /> : (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">Card {c.card_no} <StatusBadge status={c.status} label={statusText[c.status]} /></DialogTitle>
+                <DialogDescription>
+                  {c.person} · {c.design}
+                  {c.frozen ? ` · printed ${c.print_count} time${c.print_count === 1 ? "" : "s"}, the layout is locked` : " · live preview from today's data"}
+                </DialogDescription>
+              </DialogHeader>
+              <ErrorNote message={err} />
+              <CardPreview layout={c.layout} />
+              {!c.may_print && c.status !== "active" && c.status !== "ended" && (
+                <Alert><ShieldAlert /><AlertDescription>Cannot print yet: {c.print_blockers.join(". ")}.</AlertDescription></Alert>
+              )}
+              {c.may_hand_over && (
+                <div className="grid gap-2 sm:max-w-xs">
+                  <Label>ID checked at hand-over</Label>
+                  <Select value={idCheck} onValueChange={setIdCheck}>
+                    <SelectTrigger className="w-full"><SelectValue placeholder="Choose the ID document" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="passport">Passport</SelectItem>
+                      <SelectItem value="national_id">National ID card</SelectItem>
+                      <SelectItem value="driving_licence">Driving licence</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <DialogFooter className="gap-2">
+                {c.may_approve && <Button variant="outline" onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/approve`))}><Check /> Approve order</Button>}
+                {c.may_print && <Button variant={c.may_hand_over ? "outline" : "default"} onClick={() => void print()}><Printer /> {c.print_count ? "Print again" : "Print card"}</Button>}
+                {c.may_hand_over && (
+                  <Button disabled={!idCheck} onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/hand-over`, { id_check: idCheck }))}>
+                    <UserCheck /> Hand over and activate
+                  </Button>
+                )}
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      <PrintJob layout={printing} onDone={finished} />
+    </>
+  )
+}
+
+export function CardQueue() {
+  const { data, error, reload } = useApi<AdminCard[]>("/api/admin/cards")
+  const [open, setOpen] = useState<number | null>(null)
+  if (!data) return error ? <ErrorNote message={error} /> : <Loading />
+  return (
+    <>
+      <PageHeader title="Card printing" description="Cards on their way: approve the order, print at card size, then hand over after an ID check. Every print is logged." />
+      <Card className="py-0">
+        <Table>
+          <TableHeader><TableRow><TableHead>Card</TableHead><TableHead>Person</TableHead><TableHead>Design</TableHead><TableHead>Status</TableHead><TableHead>Next step</TableHead><TableHead /></TableRow></TableHeader>
+          <TableBody>
+            {data.map((c) => (
+              <TableRow key={c.id} className="cursor-pointer" onClick={() => setOpen(c.id)}>
+                <TableCell className="font-mono font-medium">{c.card_no}</TableCell>
+                <TableCell>{c.person}</TableCell>
+                <TableCell>{c.design}</TableCell>
+                <TableCell><StatusBadge status={c.status} label={statusText[c.status]} /></TableCell>
+                <TableCell className="text-muted-foreground text-sm">
+                  {c.may_approve ? "Approve the order" : c.may_print && !c.print_count ? "Print" : c.may_hand_over ? "Hand over with ID check" : c.print_blockers[0] ?? "Someone else must approve"}
+                </TableCell>
+                <TableCell className="text-right"><Button variant="ghost" size="sm"><Eye /> Open</Button></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {!data.length && <Empty>No cards waiting.</Empty>}
+      </Card>
+      <CardDialog cardId={open} onClose={() => setOpen(null)} onChanged={() => void reload()} />
+    </>
+  )
+}

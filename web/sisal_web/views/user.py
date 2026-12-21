@@ -57,3 +57,13 @@ def new_request(body: RequestIn, request: Request, c: Caller = Depends(user_call
 def catalog(request: Request, c: Caller = Depends(user_caller)):
     r = request.app.state.repo
     return {"zones": [z["name"] for z in r.zones()], "places": [l["name"] for l in r.locations if l["level"] <= 1]}
+
+
+@router.get("/cards/{card_id}/preview")
+def preview(card_id: int, request: Request, c: Caller = Depends(user_caller)):
+    """Your own card only, as it looks (or will look). For viewing; it cannot be printed from here."""
+    r = request.app.state.repo
+    card = next((x for x in r.cards_of(c.account.person_id) if x.id == card_id), None)
+    if not card:
+        raise HTTPException(404, "No such card")
+    return {"layout": r.card_layout(card), "status": card.status}

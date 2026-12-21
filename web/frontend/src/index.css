@@ -107,3 +107,15 @@
   * { @apply border-border outline-ring/50; }
   body { @apply bg-background text-foreground antialiased; }
 }
+
+/* ---------------------------------------------------------------- card printing */
+.sisal-print { display: none; }
+@media print {
+  @page { size: 85.6mm 53.98mm; margin: 0; }
+  html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
+  body > *:not(.sisal-print) { display: none !important; }
+  .sisal-print { display: block; }
+  .sisal-print-page { width: 85.6mm; height: 53.98mm; overflow: hidden; break-after: page; page-break-after: always; }
+  .sisal-print-page:last-child { break-after: auto; page-break-after: auto; }
+  .sisal-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

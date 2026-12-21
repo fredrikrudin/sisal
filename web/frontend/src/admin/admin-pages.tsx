@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
+import { CardDialog } from "./cards"
 
 type Dash = {
   pending: number; blocked: number; active_cards: number; denied_today: number; unreviewed_emergency: number
@@ -65,6 +66,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
   const [reason, setReason] = useState("")
   const [pnr, setPnr] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [cardOpen, setCardOpen] = useState<number | null>(null)
   const p = id && data?.id === id ? data : null
 
   async function readPnr() {
@@ -110,7 +112,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                 <h3 className="mb-2 text-sm font-medium">Cards</h3>
                 <Table><TableBody>
                   {p.cards.map((c) => (
-                    <TableRow key={c.id}>
+                    <TableRow key={c.id} className="cursor-pointer" onClick={() => setCardOpen(c.id)} title="Preview and print">
                       <TableCell className="font-mono">{c.card_no}</TableCell><TableCell>{c.design}</TableCell>
                       <TableCell>{c.status === "ended" ? c.end_reason : fmtDate(c.valid_to)}</TableCell>
                       <TableCell className="text-right"><StatusBadge status={c.status} /></TableCell>
@@ -161,6 +163,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
             <DialogFooter><Button variant="destructive" disabled={reason.trim().length < 5} onClick={() => void block(true)}>Block</Button></DialogFooter>
           </DialogContent>
         </Dialog>
+        <CardDialog cardId={cardOpen} onClose={() => setCardOpen(null)} onChanged={() => void reload()} />
       </SheetContent>
     </Sheet>
   )

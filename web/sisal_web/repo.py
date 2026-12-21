@@ -64,6 +64,7 @@ class Person:
     home_site: str
     org_id: int | None = None
     blocked: bool = False
+    photo_status: str | None = "approved"   # None = no photo, 'new' = waiting for review
 
 
 @dataclass
@@ -75,6 +76,13 @@ class Card:
     status: str                       # ordered approved produced active ended
     valid_to: datetime
     end_reason: str | None = None
+    ordered_by: int | None = None     # person ids, as in issued_card
+    approved_by: int | None = None
+    produced_by: int | None = None
+    handed_over_by: int | None = None
+    id_check: str | None = None
+    print_count: int = 0
+    printed: dict | None = None       # exactly what was printed; never changes afterwards
 
 
 @dataclass
@@ -287,6 +295,103 @@ class DemoRepo:
             raise ValueError("State why the person is blocked")
         self.people[person_id].blocked = blocked
         self.log(admin.username, "blocked" if blocked else "block lifted", f"person {person_id} {reason}".strip())
+
+    # ---- ID cards: preview, approval, printing, hand-over (issued_cards.sql, card_zones.sql)
+    def card(self, card_id: int) -> Card:
+        c = next((c for c in self.cards if c.id == card_id), None)
+        if not c:
+            raise LookupError("No such card")
+        return c
+
+    def zone_letters(self, person_id: int, site: str, min_days: int = 90) -> list[dict]:
+        """Letters for zones the person can open at the site for at least min_days.
+        High security has no letter and is never printed."""
+        until = now() + timedelta(days=min_days)
+        places = {"Organisation"} | {l["name"] for l in self.locations if self._under(l["name"], site)}
+        names = {r.zone for r in self.rights if r.person_id == person_id and r.valid_to >= until and r.place in places}
+        return [{"letter": z["letter"], "fill": z["fill"], "ink": z["ink"]}
+                for z in self.zone_list if z["name"] in names and z.get("letter")]
+
+    def _under(self, place: str, site: str) -> bool:
+        by = {l["name"]: l for l in self.locations}
+        ids = {l["id"]: l for l in self.locations}
+        l = by.get(place)
+        while l:
+            if l["name"] == site:
+                return True
+            l = ids.get(l["parent"])
+        return False
+
+    def card_layout(self, c: Card) -> dict:
+        if c.printed:
+            return c.printed
+        p = self.people[c.person_id]
+        design = next(d for d in self.designs if d["name"] == c.design)
+        return {"card_no": c.card_no, "name": self.name(p.id), "design": design["name"], "color": design["color"],
+                "kind": p.kind, "org": self.orgs[p.org_id].name if p.org_id else None, "site": p.home_site,
+                "zones": self.zone_letters(p.id, p.home_site), "valid_to": c.valid_to.date().isoformat(),
+                "photo": None if p.photo_status != "approved" else self.photo(p.id),
+                "issuer": "SISAL · Secure Identity System Authenticated Logon",
+                "return_to": "If found, return to the reception at any site or post it to: SISAL Security, Box 100, 100 00 Stockholm"}
+
+    def photo(self, person_id: int) -> str | None:
+        return None    # demo: no photos stored; production decrypts person_photo.image_enc to a data: URL
+
+    def print_blockers(self, c: Card, admin: Account) -> list[str]:
+        p = self.people[c.person_id]
+        out = []
+        if admin.person_id == c.person_id:
+            out.append("Nobody can handle their own card")
+        if c.status not in ("approved", "produced"):
+            out.append({"ordered": "The order must be approved first",
+                        "active": "The card is already in use. Issue a new card instead",
+                        "ended": "The card has ended"}[c.status])
+        if p.blocked:
+            out.append("The person is blocked")
+        if p.photo_status != "approved":
+            out.append("An approved photo is required")
+        if c.valid_to <= now():
+            out.append("The card is no longer valid")
+        return out
+
+    def approve_card(self, card_id: int, admin: Account) -> Card:
+        c = self.card(card_id)
+        if c.status != "ordered":
+            raise LookupError("Only an ordered card can be approved")
+        if admin.person_id in (c.person_id, c.ordered_by):
+            raise PermissionError("The person who ordered the card, or gets it, cannot approve it")
+        c.status, c.approved_by = "approved", admin.person_id
+        self.log(admin.username, "card approved", c.card_no)
+        return c
+
+    def print_card(self, card_id: int, admin: Account) -> dict:
+        c = self.card(card_id)
+        blockers = self.print_blockers(c, admin)
+        if blockers:
+            raise PermissionError(blockers[0])
+        if c.printed is None:
+            c.printed = self.card_layout(c)          # freeze exactly what goes on the plastic
+        c.status, c.produced_by = "produced", c.produced_by or admin.person_id
+        c.print_count += 1
+        self.log(admin.username, "card printed" if c.print_count == 1 else f"card reprinted ({c.print_count})", c.card_no)
+        return c.printed
+
+    def hand_over(self, card_id: int, admin: Account, id_check: str) -> Card:
+        c = self.card(card_id)
+        if id_check not in ("passport", "national_id", "driving_licence"):
+            raise ValueError("Choose the ID document you checked")
+        if c.status != "produced":
+            raise LookupError("Only a printed card can be handed over")
+        if admin.person_id == c.person_id:
+            raise PermissionError("Nobody can handle their own card")
+        if self.people[c.person_id].blocked:
+            raise PermissionError("The person is blocked")
+        for o in self.cards:                          # an older card of the same kind stops
+            if o.person_id == c.person_id and o.status == "active" and o.id != c.id:
+                o.status, o.end_reason = "ended", "replaced"
+        c.status, c.handed_over_by, c.id_check = "active", admin.person_id, id_check
+        self.log(admin.username, "card handed over", f"{c.card_no}, {id_check}")
+        return c
 
     # ---- settings view
     def confirm_admin_right(self, right_id: int, admin: Account) -> None:

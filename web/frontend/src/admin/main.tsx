@@ -2,7 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users,
+  Building2, CheckCheck, CreditCard, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users,
 } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
@@ -13,6 +13,7 @@ import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
+import { CardQueue } from "./cards"
 import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
 
 function App() {
@@ -25,6 +26,7 @@ function App() {
       { to: "/admin", label: "Overview", icon: <LayoutDashboard /> },
       { to: "/admin/people", label: "People", icon: <Users /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
+      { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
       { to: "/admin/log", label: "Log", icon: <ScrollText /> },
       { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
     ] },
@@ -48,6 +50,7 @@ function App() {
         <Route path="/admin" element={<Dashboard />} />
         <Route path="/admin/people" element={<People />} />
         <Route path="/admin/approvals" element={<Approvals />} />
+        <Route path="/admin/cards" element={<CardQueue />} />
         <Route path="/admin/log" element={<AuditLog />} />
         <Route path="/admin/security" element={<SecurityPage />} />
         {setup && (

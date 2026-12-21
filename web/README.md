@@ -6,7 +6,7 @@ This is the web front end for SISAL (Secure Identity System Authenticated Logon)
 |---|---|---|
 | `sisal.example.com` | **User** | Card holders: their cards (report one lost), their access, access requests, their own door log, and their passkeys and authenticator app |
 | `sisal.example.com` | **Customer** | Partner companies: the agreement, their staff, orders and costs. They can register people and order access, but **never grant it** |
-| `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals and the log |
+| `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals, **card printing** and the log |
 | `admin.sisal.example.com` | **Setup and settings** | Places and zones, doors (factors and offline limit), access groups, card designs, identity providers, admin rights (two-person confirmation), emergency-use review, sites and the security policy |
 
 Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on Uvicorn → **PostgreSQL** over TLS 1.3 with client certificates. Kong OSS can be added later for partner APIs (see `deploy/kong/kong.yml`).
@@ -32,6 +32,15 @@ The demo keeps all data in memory, and it starts over each time the server resta
 | `adm-lisa` (admin only) | admin | `demo-lisa-2026` | `3OZJ73B4XNVWMNSDC4DN74A3D2BCR6GL` |
 
 Admins use the password and code only once, to register a passkey. After that, the password and code stop working, and the admin signs in with the passkey.
+
+## ID card preview and printing
+
+- **Preview:** front and back of any card, as it looks with today's data, marked PREVIEW. Admins see it under Card printing and on each person. Users see their own cards under Cards, and cannot print them.
+- **Steps, as in `issued_cards.sql`:** ordered → approved → printed → handed over (active). The person who ordered the card, and the person who gets it, cannot approve it. Nobody handles their own card. A blocked person, an order not yet approved, or a missing approved photo stops the print.
+- **Print:** the server first logs the print and freezes the layout, so the card says exactly what was recorded and can never be changed afterwards (`printed_enc`). The browser then prints the front and back as two pages of exactly 85.60 × 53.98 mm (CR80). Card printers such as Zebra, Evolis and HID Fargo take CR80 as the paper size; turn on duplex. A reprint, for example after a printer jam, is allowed until the hand-over and is logged with a count. An active card is never reprinted; issue a new card instead.
+- **Zone letters** come from `card_zone` (`card_zones.sql`). They are printed only for zones the person can open at their site for at least 90 days. High security is never printed.
+- **Hand-over** needs an ID check (passport, national ID card or driving licence). It activates the card and ends any older card of the same kind.
+- **Not done yet:** encoding the chip (DESFire keys from the HSM) is done by the printer's encoder or a separate station, not by the browser. The demo has no photos stored.
 
 ## Security, in short
 
@@ -61,7 +70,7 @@ Admins use the password and code only once, to register a passkey. After that, t
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 37 security and rule tests, with a software passkey
+python -m pytest -q tests                                        # 42 security, rule and card tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
