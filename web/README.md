@@ -24,14 +24,29 @@ Open http://localhost:8000 for the customer and user views, and http://admin.loc
 
 The demo keeps all data in memory, and it starts over each time the server restarts. Every sign-in needs a second factor. Add each TOTP secret below to an authenticator app.
 
-| Account | Site | Password | TOTP secret |
-|---|---|---|---|
-| `anna` (user) | public | `demo-anna-2026` | `A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6` |
-| `partner` (customer, Nordbygg AB) | public | `demo-partner-2026` | `2WDQRKUVREXN74TGXMPPHTDST7VT2KPN` |
-| `adm-erik` (admin + settings) | admin | `demo-erik-2026` | `JTHSAX67IQG4M6BBMP6W3X7F3YJPC37O` |
-| `adm-lisa` (admin only) | admin | `demo-lisa-2026` | `3OZJ73B4XNVWMNSDC4DN74A3D2BCR6GL` |
+| Account | Site | Password | TOTP secret | Enrolment code |
+|---|---|---|---|---|
+| `anna` (user) | public | `demo-anna-2026` | `A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6` | |
+| `partner` (customer, Nordbygg AB) | public | `demo-partner-2026` | `2WDQRKUVREXN74TGXMPPHTDST7VT2KPN` | |
+| `omar` (user, no second factor yet) | public | `demo-omar-2026` | | `0MAR5-N3WVS-R7KQ2-2026Q` |
+| `adm-erik` (admin + settings) | admin | none | | `E7RK2-ADM1N-S3T9P-2026Q` |
+| `adm-lisa` (admin only) | admin | none | | `B3RG4-ADM1N-K8W2R-2026Q` |
 
-Admins use the password and code only once, to register a passkey. After that, the password and code stop working, and the admin signs in with the passkey.
+Admins have no password. On the admin site, choose "Use your enrolment code", register a passkey, and sign in with it. Each code works once. Demo codes last 30 days; real codes last 30 minutes.
+
+## Registering a second factor (MFA enrolment)
+
+A password alone can never add a sign-in method. Three rules close the usual gaps:
+
+1. **The first factor, or a replacement for lost ones, needs an ID check in person.** At the service desk an admin checks a passport, national ID card or driving licence, then opens the person and chooses **Enrolment code** (or **Replace lost methods**). SISAL shows a one-time code once: 100 random bits, valid 30 minutes, for that account only. Only its hash is stored, and five wrong tries end it. Nobody can issue a code for themselves, and only an admin with the setup right can issue one for another admin. The issuer, the document type and the purpose are logged.
+2. **The code can do one thing.** It opens a session that may only register one passkey (admins) or a passkey or authenticator app (users and customers). It cannot open any view. After registering, the person is signed out and signs in with the new method. A replacement removes every older passkey and app, and ends every session on the account, for example one on a stolen phone.
+3. **Later changes need a fresh proof (step-up).** Adding or removing a passkey or the app needs a passkey or app code proven in the last 5 minutes. A stolen session cookie cannot add the thief's passkey. Removing a method signs the account out everywhere else.
+
+Every change is shown to the account holder under **Sign-in and security → Recent changes**, with who made it. The very first admin's code comes from the setup script on the server, which is the only issuer that is not a person (`issued_by = setup`).
+
+| Enrolment code | Register | Replace lost methods | Step-up |
+| --- | --- | --- | --- |
+| ![](docs/screenshots/40-enrol-code.png) | ![](docs/screenshots/41-enrol-admin.png) | ![](docs/screenshots/44-code-issued.png) | ![](docs/screenshots/46-step-up.png) |
 
 ## ID card preview and printing
 
@@ -62,7 +77,7 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 
 **Sign-in and MFA**
 - Public site: password (argon2id) plus a TOTP code or a passkey. A passkey alone also works, because a passkey with PIN or fingerprint counts as two factors.
-- Admin site: passkey with user verification only. The first sign-in is a one-time bootstrap that can do nothing except register a passkey. In production, `open_admin_session()` in `admin_accounts.sql` opens the admin session in the database, and the database itself refuses fewer than two factors.
+- Admin site: passkey with user verification only. Admins have no password; the first passkey is registered with a one-time enrolment code given after an ID check (see above). In production, `open_admin_session()` in `admin_accounts.sql` opens the admin session in the database, and the database itself refuses fewer than two factors.
 - Each site is its own WebAuthn relying party, so an admin passkey only works on the admin host. Phishing-resistant origin checks, single-use challenges, and detection of cloned keys through the signature counter.
 - Each TOTP code works only once. The TOTP secrets are stored encrypted.
 - An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. A wrong username and a wrong password get the same answer, and take the same time.
@@ -86,17 +101,18 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 46 security, rule, card and scan tests, with a software passkey
+python -m pytest -q tests                                        # 56 security, rule, card, scan and enrolment tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
 ## Not done yet (before production)
 
-1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
+1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
 2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
-3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`.
-4. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-5. **An independent penetration test before launch**, as the design concept recommends.
+3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
+4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
+5. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
+6. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 

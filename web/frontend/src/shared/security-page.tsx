@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { fmtDate, fmtTime } from "@/lib/use-api"
-import { registerPasskey } from "@/lib/webauthn"
+import { confirmWithPasskey, registerPasskey } from "@/lib/webauthn"
 import { Empty, ErrorNote, PageHeader, Section, StatusBadge } from "./bits"
 
 export function SecurityPage() {
@@ -19,6 +19,8 @@ export function SecurityPage() {
   const [name, setName] = useState("")
   const [totp, setTotp] = useState<{ secret: string; qr: string } | null>(null)
   const [code, setCode] = useState("")
+  const [confirm, setConfirm] = useState<(() => Promise<unknown>) | null>(null)
+  const [stepCode, setStepCode] = useState("")
   const isAdmin = me?.account?.kind === "admin"
 
   async function run(fn: () => Promise<unknown>) {
@@ -30,6 +32,25 @@ export function SecurityPage() {
       setError((e as Error).message)
     }
   }
+  /** Changes to sign-in methods need a fresh proof with an existing factor (step-up). */
+  async function guarded(fn: () => Promise<unknown>) {
+    const m = await refresh()
+    if (m.mfa?.fresh) return run(fn)
+    setStepCode("")
+    setConfirm(() => fn)
+  }
+  async function confirmed(proof: () => Promise<unknown>) {
+    const next = confirm
+    setError(null)
+    try {
+      await proof()
+      setConfirm(null)
+      if (next) await run(next)
+    } catch (e) {
+      setError((e as Error).message)
+      setStepCode("")
+    }
+  }
 
   return (
     <>
@@ -37,7 +58,7 @@ export function SecurityPage() {
       <ErrorNote message={error} />
       <div className="grid gap-6">
         <Section title="Passkeys" description="Phishing-resistant. A passkey with PIN or fingerprint counts as two factors."
-          action={<Button size="sm" onClick={() => { setName(""); setAdding(true) }}><Plus /> Add passkey</Button>}>
+          action={<Button size="sm" onClick={() => void guarded(async () => { setName(""); setAdding(true) })}><Plus /> Add passkey</Button>}>
           {me?.mfa?.passkeys.length ? (
             <Table>
               <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Added</TableHead><TableHead>Last used</TableHead><TableHead /></TableRow></TableHeader>
@@ -49,7 +70,7 @@ export function SecurityPage() {
                     <TableCell>{p.last_used ? fmtTime(p.last_used) : "Never"}</TableCell>
                     <TableCell className="text-right">
                       <Button variant="ghost" size="icon" aria-label={`Remove ${p.name}`}
-                        onClick={() => void run(() => api.post("/api/auth/passkey/remove", { id: p.id }))}>
+                        onClick={() => void guarded(() => api.post("/api/auth/passkey/remove", { id: p.id }))}>
                         <Trash2 />
                       </Button>
                     </TableCell>
@@ -63,15 +84,55 @@ export function SecurityPage() {
         {!isAdmin && (
           <Section title="Authenticator app" description="Six-digit codes from an app such as Microsoft Authenticator."
             action={me?.mfa?.totp
-              ? <Button variant="outline" size="sm" onClick={() => void run(() => api.post("/api/auth/totp/remove"))}><Trash2 /> Remove</Button>
-              : <Button size="sm" onClick={() => void run(async () => setTotp(await api.post("/api/auth/totp/setup")))}><Smartphone /> Set up</Button>}>
+              ? <Button variant="outline" size="sm" onClick={() => void guarded(() => api.post("/api/auth/totp/remove"))}><Trash2 /> Remove</Button>
+              : <Button size="sm" onClick={() => void guarded(async () => setTotp(await api.post("/api/auth/totp/setup")))}><Smartphone /> Set up</Button>}>
             <div className="flex items-center gap-3 text-sm">
               <StatusBadge status={me?.mfa?.totp ? "active" : "ended"} label={me?.mfa?.totp ? "On" : "Off"} />
               <span className="text-muted-foreground">Each code works once and only for 30 seconds.</span>
             </div>
           </Section>
         )}
+
+        <Section title="Recent changes" description="Every change to your sign-in methods. If you don't recognise one, report it to the service desk at once.">
+          {me?.mfa?.history.length ? (
+            <Table>
+              <TableHeader><TableRow><TableHead>When</TableHead><TableHead>What</TableHead><TableHead>By</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {me.mfa.history.map((h, i) => (
+                  <TableRow key={i}><TableCell>{fmtTime(h.at)}</TableCell><TableCell>{h.what}</TableCell><TableCell>{h.by}</TableCell></TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : <Empty>No changes yet.</Empty>}
+        </Section>
+        <p className="text-muted-foreground text-sm">
+          Lost every sign-in method? Show your ID at the service desk. You get a one-time enrolment code, and your old methods stop working.
+        </p>
       </div>
+
+      <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm it's you</DialogTitle>
+            <DialogDescription>Before you change how you sign in, prove one of your current methods again.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <ErrorNote message={error} />
+            {!!me?.mfa?.passkeys.length && (
+              <Button onClick={() => void confirmed(confirmWithPasskey)}><Fingerprint /> Use your passkey</Button>
+            )}
+            {!isAdmin && me?.mfa?.totp && (
+              <div className="grid justify-items-center gap-2">
+                <Label>Or a code from your authenticator app</Label>
+                <InputOTP maxLength={6} value={stepCode} onChange={setStepCode} inputMode="numeric"
+                  onComplete={(v: string) => void confirmed(() => api.post("/api/auth/reauth/totp", { code: v }))}>
+                  <InputOTPGroup>{[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} />)}</InputOTPGroup>
+                </InputOTP>
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent>

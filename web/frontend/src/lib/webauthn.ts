@@ -13,3 +13,10 @@ export async function registerPasskey(name: string) {
   const credential = await startRegistration({ optionsJSON: JSON.parse(options) })
   return api.post<{ ok: boolean; signed_out?: boolean }>("/api/auth/passkey/register/verify", { credential, name })
 }
+
+/** Step-up: prove one of your own passkeys again before changing your sign-in methods. */
+export async function confirmWithPasskey() {
+  const { options } = await api.post<{ options: string; csrf: string }>("/api/auth/passkey/options")
+  const credential = await startAuthentication({ optionsJSON: JSON.parse(options) })
+  return api.post<{ ok: boolean }>("/api/auth/passkey/verify", { credential })
+}

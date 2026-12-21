@@ -73,3 +73,12 @@ def any_full_caller(request: Request) -> Caller:
 
 def enroll_or_full_caller(request: Request) -> Caller:
     return _caller(request, ("user", "customer", "admin"), stages=("full", "enroll"))
+
+
+def fresh_or_enroll(request: Request) -> Caller:
+    """Changes to second factors: an enrolment session, or a full session whose holder proved a
+    factor in the last 5 minutes (step-up)."""
+    c = _caller(request, ("user", "customer", "admin"), stages=("full", "enroll"))
+    if c.session.stage == "full" and not c.session.fresh():
+        raise HTTPException(403, "Confirm it's you again before you change your sign-in methods")
+    return c

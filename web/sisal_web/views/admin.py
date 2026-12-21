@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ..deps import Caller, admin_caller
+from ..repo import now
 
 router = APIRouter(prefix="/api/admin")
 
@@ -16,6 +17,10 @@ def _person(r, p, full=False):
         out["rights"] = [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)]
         out["events"] = [{"at": e.at.isoformat(), "door": e.door, "result": e.result, "reason": e.reason}
                          for e in r.events_of(p.id, 20)]
+        out["accounts"] = [{"username": a.username, "kind": a.kind, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
+                            "code_pending": any(e.account_id == a.id and e.used_at is None and e.expires_at > now()
+                                                for e in r.enrolments)}
+                           for a in r.accounts.values() if a.person_id == p.id]
     return out
 
 
@@ -44,6 +49,31 @@ def person(pid: int, request: Request, c: Caller = Depends(admin_caller)):
     if not p:
         raise HTTPException(404, "No such person")
     return _person(r, p, full=True)
+
+
+class EnrolmentIn(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    id_check: str = Field(pattern=r"^(passport|national_id|driving_licence)$")
+    purpose: str = Field(pattern=r"^(first|recovery)$")
+
+
+@router.post("/people/{pid}/enrolment")
+def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = Depends(admin_caller)):
+    """After checking an ID document in person: a one-time code to register a second factor.
+    Shown once, valid 30 minutes, never stored in clear."""
+    r = request.app.state.repo
+    acc = r.account_by_username(body.username)
+    if not acc or acc.person_id != pid:
+        raise HTTPException(404, "No such account for this person")
+    try:
+        e, code = r.issue_enrolment(acc, c.account, body.id_check, body.purpose)
+    except PermissionError as x:
+        raise HTTPException(403, str(x))
+    except ValueError as x:
+        raise HTTPException(400, str(x))
+    host = request.app.state.settings.admin_host if acc.kind == "admin" else request.app.state.settings.public_host
+    return {"code": code, "expires_at": e.expires_at.isoformat(), "username": acc.username,
+            "where": request.app.state.settings.origin(host)}
 
 
 class ReasonIn(BaseModel):

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Ban, Check, CreditCard, Eye, Hourglass, Search, ShieldAlert, Siren, X } from "lucide-react"
+import { Ban, Check, CreditCard, Eye, Hourglass, KeyRound, Search, ShieldAlert, Siren, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -14,6 +14,7 @@ import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
 import { CardDialog } from "./cards"
+import { EnrolmentDialog, type PersonAccount } from "./enrolment"
 
 type Dash = {
   pending: number; blocked: number; active_cards: number; denied_today: number; unreviewed_emergency: number
@@ -57,6 +58,7 @@ type PersonFull = PersonRow & {
   cards: { id: number; card_no: string; status: string; design: string; valid_to: string; end_reason: string | null }[]
   rights: { zone: string; place: string; valid_to: string }[]
   events: { at: string; door: string; result: string; reason: string }[]
+  accounts: PersonAccount[]
 }
 
 function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: () => void; onChanged: () => void }) {
@@ -67,6 +69,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
   const [pnr, setPnr] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [cardOpen, setCardOpen] = useState<number | null>(null)
+  const [enrolFor, setEnrolFor] = useState<PersonAccount | null>(null)
   const p = id && data?.id === id ? data : null
 
   async function readPnr() {
@@ -122,6 +125,26 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                 {!p.cards.length && <Empty>No cards.</Empty>}
               </div>
               <div>
+                <h3 className="mb-2 text-sm font-medium">Sign-in accounts</h3>
+                <Table><TableBody>
+                  {p.accounts.map((a) => (
+                    <TableRow key={a.username}>
+                      <TableCell className="font-mono">{a.username}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {[a.passkeys ? `${a.passkeys} passkey${a.passkeys > 1 ? "s" : ""}` : null, a.totp ? "app" : null].filter(Boolean).join(", ") || "No second factor"}
+                        {a.code_pending && " · code issued"}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button variant="outline" size="sm" onClick={() => setEnrolFor(a)}>
+                          <KeyRound /> {a.passkeys || a.totp ? "Replace lost methods" : "Enrolment code"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody></Table>
+                {!p.accounts.length && <Empty>No sign-in account.</Empty>}
+              </div>
+              <div>
                 <h3 className="mb-2 text-sm font-medium">Access</h3>
                 <Table><TableBody>
                   {p.rights.map((r, i) => (
@@ -164,6 +187,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
           </DialogContent>
         </Dialog>
         <CardDialog cardId={cardOpen} onClose={() => setCardOpen(null)} onChanged={() => void reload()} />
+        {p && <EnrolmentDialog personId={p.id} name={p.name} account={enrolFor} onClose={() => setEnrolFor(null)} onIssued={() => void reload()} />}
       </SheetContent>
     </Sheet>
   )

@@ -5,7 +5,7 @@ from softkey import SoftKey
 from sisal_web.config import Settings
 from sisal_web.crypto import DataKey, normalise_pnr
 from sisal_web.db import conninfo
-from sisal_web.seed import DEMO
+from sisal_web.seed import DEMO, DEMO_ENROL
 
 
 # ------------------------------------------------------------- headers and hosts
@@ -128,7 +128,7 @@ def test_customer_cannot_use_user_view(pub):
 
 
 def test_admin_cannot_sign_in_on_public_site(pub):
-    r = pub.post("/api/auth/login", json={"username": "adm-erik", "password": DEMO["adm-erik"][1]})
+    r = pub.post("/api/auth/login", json={"username": "adm-erik", "password": "anything"})
     assert r.status_code == 401
 
 
@@ -138,8 +138,14 @@ def test_user_cannot_sign_in_on_admin_site(adm):
 
 
 # ------------------------------------------------------------- passkeys, admin
+def enrol(c, username, code=None):
+    r = c.post("/api/auth/enrol", json={"username": username, "code": code or DEMO_ENROL[username]})
+    assert r.status_code == 200, r.text
+    return c.get("/api/auth/me").json()
+
+
 def _enroll_admin(adm, username="adm-erik"):
-    me = sign_in(adm, username)
+    me = enrol(adm, username)
     assert me["stage"] == "enroll"
     assert adm.get("/api/admin/dashboard").status_code == 401     # bootstrap cannot do admin work
     key = SoftKey()
@@ -151,6 +157,7 @@ def _enroll_admin(adm, username="adm-erik"):
 
 
 def _passkey_sign_in(c, key, origin, rp_id=None):
+    c.cookies.clear()                       # a fresh browser
     r = c.post("/api/auth/passkey/options", json={})
     body = r.json()
     cred = key.get(body["options"], origin, rp_id)
@@ -159,8 +166,9 @@ def _passkey_sign_in(c, key, origin, rp_id=None):
 
 def test_admin_bootstrap_then_passkey(adm):
     key = _enroll_admin(adm)
-    # Password route is closed once a passkey exists
-    assert adm.post("/api/auth/login", json={"username": "adm-erik", "password": DEMO["adm-erik"][1]}).status_code == 401
+    # The enrolment code worked once; admins have no password at all
+    assert adm.post("/api/auth/enrol", json={"username": "adm-erik", "code": DEMO_ENROL["adm-erik"]}).status_code == 401
+    assert adm.post("/api/auth/login", json={"username": "adm-erik", "password": "anything"}).status_code == 401
     r = _passkey_sign_in(adm, key, ADMIN)
     assert r.status_code == 200 and r.json()["stage"] == "full"
     assert adm.get("/api/admin/dashboard").status_code == 200
@@ -420,3 +428,133 @@ def test_staff_scan_needs_admin_and_is_logged(app):
     assert r["card_id"] == jon.id and r["reason"] == "ok"
     assert "card checked by staff" in [x["what"] for x in c.get("/api/admin/log").json()["changes"]]
     assert client(app, ADMIN).get(f"/api/admin/scan/{jon.qr_ref}").status_code == 401
+
+
+# ------------------------------------------------------- registering a second factor
+def _register_passkey(c, origin, csrf, name="Key"):
+    key = SoftKey()
+    opts = c.post("/api/auth/passkey/register/options", headers={"X-CSRF-Token": csrf})
+    assert opts.status_code == 200, opts.text
+    r = c.post("/api/auth/passkey/register/verify", json={"credential": key.create(opts.json()["options"], origin), "name": name},
+               headers={"X-CSRF-Token": csrf})
+    return key, r
+
+
+def test_password_alone_cannot_register_a_factor(pub):
+    r = pub.post("/api/auth/login", json={"username": "omar", "password": DEMO["omar"][1]})
+    assert r.status_code == 403 and "enrolment code" in r.json()["detail"]
+    r = pub.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+    h = {"X-CSRF-Token": r.json()["csrf"]}
+    assert pub.post("/api/auth/passkey/register/options", headers=h).status_code == 401     # stage mfa
+    assert pub.post("/api/auth/totp/setup", headers=h).status_code == 401
+
+
+def test_enrolment_session_can_only_register(pub):
+    me = enrol(pub, "omar")
+    assert me["stage"] == "enroll" and me["enrol"]["totp_allowed"]
+    assert pub.get("/api/user/overview").status_code == 401
+    h = {"X-CSRF-Token": me["csrf"]}
+    setup = pub.post("/api/auth/totp/setup", headers=h).json()
+    import pyotp
+    r = pub.post("/api/auth/totp/confirm", json={"code": pyotp.TOTP(setup["secret"]).now()}, headers=h)
+    assert r.status_code == 200 and r.json()["signed_out"]
+    assert pub.get("/api/auth/me").json()["stage"] == "anon"
+    # Now a normal sign-in with password + the new app works, and the code is spent
+    r = pub.post("/api/auth/login", json={"username": "omar", "password": DEMO["omar"][1]})
+    assert r.status_code == 200 and r.json()["methods"]["totp"]
+    assert pub.post("/api/auth/enrol", json={"username": "omar", "code": DEMO_ENROL["omar"]}).status_code == 401
+
+
+def test_enrolment_code_wrong_tries_end_it(pub):
+    for _ in range(5):
+        assert pub.post("/api/auth/enrol", json={"username": "omar", "code": "AAAAA-BBBBB-CCCCC-DDDDD"}).status_code == 401
+    assert pub.post("/api/auth/enrol", json={"username": "omar", "code": DEMO_ENROL["omar"]}).status_code == 401
+
+
+def test_enrolment_code_expires(app):
+    from datetime import timedelta
+    from sisal_web.repo import now
+    for e in app.state.repo.enrolments:
+        e.expires_at = now() - timedelta(seconds=1)
+    assert client(app, PUBLIC).post("/api/auth/enrol", json={"username": "omar", "code": DEMO_ENROL["omar"]}).status_code == 401
+
+
+def test_adding_a_factor_needs_a_fresh_proof(app):
+    pub = client(app, PUBLIC)
+    me = sign_in(pub, "anna")
+    s = next(iter(app.state.sessions._s.values()))
+    from datetime import timedelta
+    s.verified_at -= timedelta(minutes=6)                 # signed in 6 minutes ago, or a stolen cookie
+    h = {"X-CSRF-Token": me["csrf"]}
+    assert pub.post("/api/auth/passkey/register/options", headers=h).status_code == 403
+    assert pub.post("/api/auth/totp/remove", headers=h).status_code == 403
+    assert pub.post("/api/auth/reauth/totp", json={"code": code_for("anna", offset=30)}, headers=h).status_code == 200
+    key, r = _register_passkey(pub, PUBLIC, h["X-CSRF-Token"], "Laptop")
+    assert r.status_code == 200
+    hist = pub.get("/api/auth/me").json()["mfa"]["history"]
+    assert hist[0]["what"] == "passkey added: Laptop"
+
+
+def test_passkey_step_up(app):
+    pub = client(app, PUBLIC)
+    me = sign_in(pub, "anna")
+    key, _ = _register_passkey(pub, PUBLIC, me["csrf"])
+    s = next(iter(app.state.sessions._s.values()))
+    from datetime import timedelta
+    s.verified_at -= timedelta(minutes=6)
+    body = pub.post("/api/auth/passkey/options", headers={"X-CSRF-Token": me["csrf"]}).json()
+    r = pub.post("/api/auth/passkey/verify", json={"credential": key.get(body["options"], PUBLIC)}, headers={"X-CSRF-Token": body["csrf"]})
+    assert r.status_code == 200 and r.json()["stage"] == "full"                  # same session, now fresh
+    assert pub.get("/api/auth/me").json()["mfa"]["fresh"]
+
+
+def test_recovery_code_replaces_old_factors(app):
+    adm, csrf = _admin(app)
+    anna_pid = next(a.person_id for a in app.state.repo.accounts.values() if a.username == "anna")
+    old = client(app, PUBLIC)
+    sign_in(old, "anna")                                  # e.g. a session on the lost phone
+    r = adm.post(f"/api/admin/people/{anna_pid}/enrolment", json={"username": "anna", "id_check": "passport", "purpose": "first"},
+                 headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 400                           # she has a factor: only a replacement is possible
+    r = adm.post(f"/api/admin/people/{anna_pid}/enrolment", json={"username": "anna", "id_check": "passport", "purpose": "recovery"},
+                 headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200
+    code = r.json()["code"]
+    assert app.state.repo.enrolments[-1].code_hash != code.encode()   # only the hash is kept
+    pub = client(app, PUBLIC)
+    me = enrol(pub, "anna", code.lower())                # typed in lower case: still fine
+    _, r = _register_passkey(pub, PUBLIC, me["csrf"], "New phone")
+    assert r.json()["signed_out"]
+    acc = app.state.repo.account_by_username("anna")
+    assert acc.totp_enc is None and [p.name for p in acc.passkeys] == ["New phone"]
+    assert old.get("/api/user/overview").status_code == 401                     # every old session ended
+    assert "enrolment code issued" in [x["what"] for x in adm.get("/api/admin/log").json()["changes"]]
+
+
+def test_nobody_issues_a_code_for_themselves(app):
+    adm, csrf = _admin(app)
+    erik = next(a for a in app.state.repo.accounts.values() if a.username == "adm-erik")
+    r = adm.post(f"/api/admin/people/{erik.person_id}/enrolment",
+                 json={"username": "adm-erik", "id_check": "passport", "purpose": "recovery"}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 403
+
+
+def test_admin_without_setup_right_cannot_issue_admin_codes(app):
+    adm = client(app, ADMIN)
+    key = _enroll_admin(adm, "adm-lisa")
+    _passkey_sign_in(adm, key, ADMIN)
+    csrf = adm.get("/api/auth/me").json()["csrf"]
+    erik = next(a for a in app.state.repo.accounts.values() if a.username == "adm-erik")
+    r = adm.post(f"/api/admin/people/{erik.person_id}/enrolment",
+                 json={"username": "adm-erik", "id_check": "passport", "purpose": "first"}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 403
+    omar = app.state.repo.account_by_username("omar")
+    r = adm.post(f"/api/admin/people/{omar.person_id}/enrolment",
+                 json={"username": "omar", "id_check": "passport", "purpose": "first"}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200 and len(r.json()["code"]) == 23
+
+
+def test_admin_enrolment_offers_no_authenticator_app(adm):
+    me = enrol(adm, "adm-erik")
+    assert me["enrol"]["totp_allowed"] is False
+    assert adm.post("/api/auth/totp/setup", headers={"X-CSRF-Token": me["csrf"]}).status_code == 400

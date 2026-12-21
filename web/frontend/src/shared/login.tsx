@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { Fingerprint, KeyRound, Loader2, ShieldCheck } from "lucide-react"
+import { Fingerprint, KeyRound, Loader2, ShieldCheck, Smartphone } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -157,34 +157,97 @@ function Divider({ text }: { text: string }) {
   )
 }
 
-function Enroll({ onDone }: { onDone: () => void }) {
-  const [name, setName] = useState("Security key")
+/** Redeem the one-time code from the service desk (given after an ID check). */
+function EnrolForm({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-  async function go() {
+  const [busy, setBusy] = useState(false)
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    setBusy(true)
     setError(null)
     try {
-      await registerPasskey(name)
-      setDone(true)
-    } catch (e) {
-      setError(passkeyError(e))
+      const r = await api.post<{ csrf: string }>("/api/auth/enrol", { username: f.get("username"), code: f.get("code") })
+      setCsrf(r.csrf)
+      onDone()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
     }
+  }
+  return (
+    <form onSubmit={submit} className="grid gap-4" autoComplete="off">
+      <ErrorNote message={error} />
+      <div className="grid gap-2">
+        <Label htmlFor="eusername">Username</Label>
+        <Input id="eusername" name="username" autoComplete="username" required maxLength={100} />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="ecode">Enrolment code</Label>
+        <Input id="ecode" name="code" required minLength={20} maxLength={40} placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+          className="font-mono uppercase" spellCheck={false} autoCapitalize="characters" />
+        <p className="text-muted-foreground text-xs">You get it at the service desk after showing your ID. It works once, for 30 minutes.</p>
+      </div>
+      <Button type="submit" disabled={busy}>{busy && <Loader2 className="animate-spin" />}Continue</Button>
+    </form>
+  )
+}
+
+/** Enrolment session: register exactly one second factor, then sign in again with it. */
+function Enroll({ onDone }: { onDone: () => void }) {
+  const { me } = useAuth()
+  const [name, setName] = useState("Security key")
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [totp, setTotp] = useState<{ secret: string; qr: string } | null>(null)
+  const [code, setCode] = useState("")
+  const admin = me?.portal === "admin"
+  const recovery = me?.enrol?.purpose === "recovery"
+  async function go(fn: () => Promise<unknown>, what: string) {
+    setError(null)
+    try { await fn(); setDone(what) } catch (e) { setError(passkeyError(e)); setCode("") }
   }
   if (done)
     return (
-      <Frame title="Passkey registered" description="Your setup code no longer works. From now on you sign in with this passkey.">
-        <Button className="w-full" onClick={onDone}><Fingerprint /> Sign in with your passkey</Button>
+      <Frame title={`${done} registered`} description={`Your enrolment code no longer works.${recovery ? " Your old sign-in methods were removed, and every old session ended." : ""} Sign in with it now.`}>
+        <Button className="w-full" onClick={onDone}><Fingerprint /> Sign in</Button>
+      </Frame>
+    )
+  if (totp)
+    return (
+      <Frame title="Set up your authenticator app" description="Scan the code, then type the six digits the app shows.">
+        <div className="grid justify-items-center gap-4">
+          <ErrorNote message={error} />
+          <img src={totp.qr} alt="QR code for the authenticator app" className="size-48 rounded-md border bg-white p-1" />
+          <code className="bg-muted rounded px-2 py-1 text-xs break-all">{totp.secret}</code>
+          <InputOTP maxLength={6} value={code} onChange={setCode} inputMode="numeric"
+            onComplete={(v: string) => void go(() => api.post("/api/auth/totp/confirm", { code: v }), "Authenticator app")}>
+            <InputOTPGroup>{[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} />)}</InputOTPGroup>
+          </InputOTP>
+        </div>
       </Frame>
     )
   return (
-    <Frame title="Register your passkey" description="Admin work needs a passkey. Use a security key, or a device with a PIN or fingerprint.">
+    <Frame title={recovery ? "Replace your sign-in method" : "Register your sign-in method"}
+      description={admin ? "Admin work needs a passkey. Use a security key, or a device with a PIN or fingerprint."
+        : "A passkey is the safest choice. You can also use an authenticator app."}>
       <div className="grid gap-4">
         <ErrorNote message={error} />
+        {recovery && <p className="text-muted-foreground text-sm">Your ID was checked. When you finish, every older passkey and app is removed.</p>}
         <div className="grid gap-2">
           <Label htmlFor="pkname">Name for this passkey</Label>
           <Input id="pkname" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         </div>
-        <Button onClick={() => void go()}><KeyRound /> Register passkey</Button>
+        <Button onClick={() => void go(() => registerPasskey(name), "Passkey")}><KeyRound /> Register passkey</Button>
+        {me?.enrol?.totp_allowed && (
+          <>
+            <Divider text="or" />
+            <Button variant="outline" onClick={() => void api.post<{ secret: string; qr: string }>("/api/auth/totp/setup").then(setTotp, (e) => setError((e as Error).message))}>
+              <Smartphone /> Use an authenticator app
+            </Button>
+          </>
+        )}
       </div>
     </Frame>
   )
@@ -192,11 +255,16 @@ function Enroll({ onDone }: { onDone: () => void }) {
 
 export function LoginPage({ portal }: { portal: "public" | "admin" }) {
   const { me, refresh } = useAuth()
-  const [bootstrap, setBootstrap] = useState(false)
+  const [withCode, setWithCode] = useState(false)
   const [reason, setReason] = useState("")
   const done = () => void refresh()
+  const codeLink = (
+    <Button variant="link" size="sm" onClick={() => setWithCode((b) => !b)}>
+      {withCode ? "Back to sign-in" : "New here, or lost your sign-in method? Use your enrolment code"}
+    </Button>
+  )
 
-  if (me?.stage === "enroll") return <Enroll onDone={() => { setBootstrap(false); void refresh() }} />
+  if (me?.stage === "enroll") return <Enroll onDone={() => { setWithCode(false); void refresh() }} />
 
   if (me?.stage === "mfa")
     return (
@@ -209,30 +277,28 @@ export function LoginPage({ portal }: { portal: "public" | "admin" }) {
       </Frame>
     )
 
+  if (withCode)
+    return (
+      <Frame title="Use your enrolment code" description="Register a passkey or app with the one-time code from the service desk." footer={codeLink}>
+        <EnrolForm onDone={done} />
+      </Frame>
+    )
+
   if (portal === "admin")
     return (
-      <Frame title="Administration" description="Sign in with your passkey."
-        footer={
-          <Button variant="link" size="sm" onClick={() => setBootstrap((b) => !b)}>
-            {bootstrap ? "Back to passkey sign-in" : "First time? Use your setup code"}
-          </Button>
-        }>
-        {bootstrap ? (
-          <PasswordForm onDone={done} withReason />
-        ) : (
-          <div className="grid gap-4">
-            <PasskeyButton label="Sign in with passkey" onDone={done} variant="default" reason={reason || undefined} />
-            <div className="grid gap-2">
-              <Label htmlFor="ereason" className="text-muted-foreground text-xs">Reason (emergency accounts only)</Label>
-              <Input id="ereason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-            </div>
+      <Frame title="Administration" description="Sign in with your passkey." footer={codeLink}>
+        <div className="grid gap-4">
+          <PasskeyButton label="Sign in with passkey" onDone={done} variant="default" reason={reason || undefined} />
+          <div className="grid gap-2">
+            <Label htmlFor="ereason" className="text-muted-foreground text-xs">Reason (emergency accounts only)</Label>
+            <Input id="ereason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
           </div>
-        )}
+        </div>
       </Frame>
     )
 
   return (
-    <Frame title="Welcome back" description="Sign in to see your cards and access.">
+    <Frame title="Welcome back" description="Sign in to see your cards and access." footer={codeLink}>
       <div className="grid gap-5">
         <PasskeyButton label="Sign in with a passkey" onDone={done} />
         <Divider text="or use your password" />

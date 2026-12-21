@@ -12,8 +12,16 @@ from .repo import Account, Card, DemoRepo, Event, Org, Request, Right, now
 DEMO = {
     "anna":     ("user",     "demo-anna-2026",     "A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6"),
     "partner":  ("customer", "demo-partner-2026",  "2WDQRKUVREXN74TGXMPPHTDST7VT2KPN"),
-    "adm-erik": ("admin",    "demo-erik-2026",     "JTHSAX67IQG4M6BBMP6W3X7F3YJPC37O"),   # bootstrap: then register a passkey
-    "adm-lisa": ("admin",    "demo-lisa-2026",     "3OZJ73B4XNVWMNSDC4DN74A3D2BCR6GL"),
+    "omar":     ("user",     "demo-omar-2026",     None),     # no second factor yet: enrols with a code
+    "adm-erik": ("admin",    None,                 None),     # admins have no password: enrol a passkey
+    "adm-lisa": ("admin",    None,                 None),
+}
+# One-time enrolment codes, as the service desk would hand over after an ID check. In production a
+# code lives 30 minutes; the demo ones last 30 days. adm-erik's comes from the setup script.
+DEMO_ENROL = {
+    "adm-erik": "E7RK2-ADM1N-S3T9P-2026Q",
+    "adm-lisa": "B3RG4-ADM1N-K8W2R-2026Q",
+    "omar":     "0MAR5-N3WVS-R7KQ2-2026Q",
 }
 
 
@@ -94,16 +102,22 @@ def seed(repo: DemoRepo) -> None:
 
     def acct(username, person, org_id=None, admin_kind=None, may_setup=False):
         kind, pw, secret = DEMO[username]
-        a = Account(repo.next_id(), username, kind, person.id, repo.next_id(), ph.hash(pw),
+        a = Account(repo.next_id(), username, kind, person.id, repo.next_id(), ph.hash(pw) if pw else None,
                     org_id=org_id, admin_kind=admin_kind, may_setup=may_setup)
-        a.totp_enc = k.encrypt(secret, f"account.totp_enc:{a.ref}")
+        if secret:
+            a.totp_enc = k.encrypt(secret, f"account.totp_enc:{a.ref}")
         repo.accounts[a.id] = a
         return a
 
     acct("anna", anna)
     acct("partner", pia, org_id=org.id)
     acct("adm-erik", erik, admin_kind="personal", may_setup=True)
-    acct("adm-lisa", lisa, admin_kind="personal")
+    lisa_adm = acct("adm-lisa", lisa, admin_kind="personal")
+    erik_adm = repo.account_by_username("adm-erik")
+    omar_acc = acct("omar", omar)
+    repo.issue_enrolment(erik_adm, None, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-erik"])
+    repo.issue_enrolment(lisa_adm, erik_adm, "national_id", "first", timedelta(days=30), DEMO_ENROL["adm-lisa"])
+    repo.issue_enrolment(omar_acc, erik_adm, "driving_licence", "first", timedelta(days=30), DEMO_ENROL["omar"])
 
     # Card numbers: 8 characters without look-alikes (0/O, 1/I), printed as XXXX-XXXX
     for p, design, n in ((anna, "Employee", "7K4M-92QX"), (erik, "Employee", "3HV8-PT6W"), (lisa, "Employee", "9RZD-4KM2"),

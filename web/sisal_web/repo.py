@@ -70,6 +70,22 @@ class Person:
 
 
 @dataclass
+class Enrolment:
+    """A one-time code to register a second factor, given after an in-person ID check.
+    Only the SHA-256 of the code is kept (100 random bits, so a hash is enough)."""
+    id: int
+    account_id: int
+    code_hash: bytes
+    issued_by: str                    # admin username, or 'setup' for the first admin
+    id_check: str
+    purpose: str                      # 'first' | 'recovery' (replaces every old factor)
+    expires_at: datetime
+    created_at: datetime = field(default_factory=now)
+    used_at: datetime | None = None
+    tries: int = 0
+
+
+@dataclass
 class Card:
     id: int
     card_no: str
@@ -157,6 +173,8 @@ class DemoRepo:
         self.scan_base = ""                 # https://public-host, where the QR code points
         self.staff_base = ""                # https://admin-host, where staff see the photo
         self.scans: list[dict] = []         # card_scan: no IP or anything else about who scanned
+        self.enrolments: list[Enrolment] = []
+        self.factor_events: list[dict] = [] # per account: second factors added, removed, replaced
         self.providers: list[dict] = []
         self.admin_rights: list[dict] = []
         self.sites: list[dict] = []
@@ -225,6 +243,72 @@ class DemoRepo:
 
     def log(self, who: str, what: str, detail: str = "") -> None:
         self.audit.append({"at": now(), "who": who, "what": what, "detail": detail})
+
+    # ---- registering second factors (MFA enrolment)
+    ID_CHECKS = ("passport", "national_id", "driving_licence")
+    _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"     # Crockford base32: no I, L, O, U
+
+    @staticmethod
+    def _code_hash(code: str) -> bytes:
+        import hashlib
+        clean = code.upper().replace("-", "").replace(" ", "").replace("O", "0").replace("I", "1").replace("L", "1")
+        return hashlib.sha256(b"sisal-enrol:" + clean.encode()).digest()
+
+    def factor_event(self, acc: Account, what: str, by: str | None = None) -> None:
+        self.factor_events.append({"account_id": acc.id, "at": now(), "what": what, "by": by or acc.username})
+        self.log(by or acc.username, what, acc.username)
+
+    def issue_enrolment(self, acc: Account, issuer: Account | None, id_check: str, purpose: str,
+                        valid: timedelta = timedelta(minutes=30), code: str | None = None) -> tuple[Enrolment, str]:
+        """issuer None = the setup script on the server, for the very first admin only."""
+        if id_check not in self.ID_CHECKS:
+            raise ValueError("Choose the ID document you checked")
+        if purpose not in ("first", "recovery"):
+            raise ValueError("Choose first factor or replace lost factors")
+        if acc.status != "active" or self.people[acc.person_id].blocked:
+            raise PermissionError("The account is blocked or not active")
+        if issuer is not None:
+            if issuer.person_id == acc.person_id:
+                raise PermissionError("Nobody can issue a code for themselves")
+            if acc.kind == "admin" and not issuer.may_setup:
+                raise PermissionError("Only an admin with the setup right can issue a code for another admin")
+        if purpose == "first" and acc.has_mfa:
+            raise ValueError("The account already has a second factor. Use replace lost factors")
+        for e in self.enrolments:                     # one live code per account
+            if e.account_id == acc.id and e.used_at is None:
+                e.used_at = now()
+        code = code or "-".join("".join(secrets.choice(self._ALPHABET) for _ in range(5)) for _ in range(4))
+        e = Enrolment(self.next_id(), acc.id, self._code_hash(code), issuer.username if issuer else "setup",
+                      id_check, purpose, now() + valid)
+        self.enrolments.append(e)
+        self.log(e.issued_by, "enrolment code issued", f"{acc.username}, {purpose}, ID checked: {id_check}")
+        return e, code
+
+    def redeem_enrolment(self, acc: Account | None, code: str) -> Enrolment | None:
+        """Single use. Wrong codes count against the live code; five wrong ones end it."""
+        live = [e for e in self.enrolments if acc and e.account_id == acc.id and e.used_at is None and e.expires_at > now()]
+        h = self._code_hash(code)
+        hit = next((e for e in live if secrets.compare_digest(e.code_hash, h)), None)
+        if not hit:
+            for e in live:
+                e.tries += 1
+                if e.tries >= 5:
+                    e.used_at = now()
+                    self.log(acc.username, "enrolment code ended", "five wrong tries")
+            return None
+        hit.used_at = now()
+        self.log(acc.username, "enrolment code used", hit.purpose)
+        return hit
+
+    def finish_enrolment(self, acc: Account, e: Enrolment, keep: bytes | None) -> None:
+        """After the new factor is registered. Recovery removes every older factor."""
+        if e.purpose == "recovery":
+            acc.passkeys = [p for p in acc.passkeys if p.credential_id == keep]
+            if keep is not None:
+                acc.totp_enc = None
+            self.factor_event(acc, "all older second factors removed (recovery)", e.issued_by)
+        if acc.kind == "admin":
+            acc.password_hash = acc.totp_enc = None   # admins: passkey only from now on
 
     # ---- user view
     def cards_of(self, person_id: int) -> list[Card]:
