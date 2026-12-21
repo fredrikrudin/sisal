@@ -5,6 +5,7 @@ import { Activity, CreditCard, DoorOpen, FileText, Home, KeyRound, Users, Wallet
 import "@/index.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
+import { BrandingProvider } from "@/lib/branding"
 import { AppShell } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
@@ -65,9 +66,11 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
+      <BrandingProvider>
       <TooltipProvider>
         <BrowserRouter><App /></BrowserRouter>
       </TooltipProvider>
+      </BrandingProvider>
     </AuthProvider>
   </StrictMode>,
 )

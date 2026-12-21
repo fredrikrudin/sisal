@@ -7,6 +7,7 @@ import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/comp
 import { Label } from "@/components/ui/label"
 import { api, setCsrf } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { CompanyLogo } from "@/lib/branding"
 import { registerPasskey, signInWithPasskey } from "@/lib/webauthn"
 import { ErrorNote } from "./bits"
 
@@ -23,6 +24,7 @@ function Frame({ title, description, children, footer }: {
     <div className="bg-muted/40 flex min-h-svh items-center justify-center p-6">
       <div className="w-full max-w-sm">
         <div className="mb-6 grid justify-items-center gap-1">
+          <CompanyLogo className="mb-4" />
           <div className="flex items-center gap-2">
             <div className="bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-lg">
               <ShieldCheck className="size-5" />

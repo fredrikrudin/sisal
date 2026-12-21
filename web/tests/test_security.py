@@ -558,3 +558,66 @@ def test_admin_enrolment_offers_no_authenticator_app(adm):
     me = enrol(adm, "adm-erik")
     assert me["enrol"]["totp_allowed"] is False
     assert adm.post("/api/auth/totp/setup", headers={"X-CSRF-Token": me["csrf"]}).status_code == 400
+
+
+# ------------------------------------------------------------------ company logo
+def _png_b64(w=400, h=100, fmt="PNG"):
+    import base64, io
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA" if fmt == "PNG" else "RGB", (w, h), (255, 255, 255, 0) if fmt == "PNG" else "white")
+    ImageDraw.Draw(im).rectangle((40, 20, w - 40, h - 20), fill=(18, 64, 127, 255) if fmt == "PNG" else (18, 64, 127))
+    out = io.BytesIO(); im.save(out, fmt)
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def test_logo_upload_scale_and_delete(app):
+    adm, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    r = adm.post("/api/settings/branding/logo", json={"image": _png_b64()}, headers=h)
+    assert r.status_code == 200, r.text
+    v = r.json()["logo"]["version"]
+    assert (r.json()["logo"]["width"], r.json()["logo"]["height"]) == (321, 61)     # empty margins trimmed
+    pub = client(app, PUBLIC)
+    img = pub.get(f"/api/branding/logo/web.png?v={v}")
+    assert img.status_code == 200 and img.headers["content-type"] == "image/png" and "immutable" in img.headers["cache-control"]
+    assert img.headers["x-content-type-options"] == "nosniff"
+    from PIL import Image
+    import io
+    assert max(Image.open(io.BytesIO(img.content)).size) <= 512
+    assert Image.open(io.BytesIO(pub.get("/api/branding/logo/card.png").content)).size[1] <= 80
+    r = adm.post("/api/settings/branding", json={"company": "Nordvik AB", "scale": 80, "card_style": "colour"}, headers=h)
+    assert r.json()["scale"] == 80
+    card = next(x for x in app.state.repo.cards if x.card_no == "7K4M-92QX")
+    l = app.state.repo.card_layout(card)
+    assert l["company"] == "Nordvik AB" and l["logo"].startswith("data:image/png;base64,") and l["logo_scale"] == 80
+    assert adm.post("/api/settings/branding/logo/delete", headers=h).json()["logo"] is None
+    assert pub.get("/api/branding/logo/web.png").status_code == 404
+
+
+def test_logo_refuses_svg_and_junk(app):
+    import base64
+    adm, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    svg = base64.b64encode(b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').decode()
+    assert adm.post("/api/settings/branding/logo", json={"image": svg}, headers=h).status_code == 400
+    assert adm.post("/api/settings/branding/logo", json={"image": "not base64!"}, headers=h).status_code == 400
+    gif = base64.b64encode(b"GIF89a" + b"\0" * 20).decode()
+    assert adm.post("/api/settings/branding/logo", json={"image": gif}, headers=h).status_code == 400
+    assert adm.post("/api/settings/branding/logo", json={"image": _png_b64(4100, 60)}, headers=h).status_code == 400
+    assert adm.post("/api/settings/branding/logo", json={"image": _png_b64(fmt="JPEG")}, headers=h).status_code == 200
+
+
+def test_logo_change_needs_setup_right(app):
+    adm = client(app, ADMIN)
+    key = _enroll_admin(adm, "adm-lisa")
+    _passkey_sign_in(adm, key, ADMIN)
+    csrf = adm.get("/api/auth/me").json()["csrf"]
+    assert adm.post("/api/settings/branding/logo", json={"image": _png_b64()}, headers={"X-CSRF-Token": csrf}).status_code == 403
+    pub = client(app, PUBLIC)
+    assert pub.post("/api/settings/branding/logo", json={"image": _png_b64()}).status_code == 404   # not on the public host
+
+
+def test_large_bodies_refused(app):
+    pub = client(app, PUBLIC)
+    r = pub.post("/api/auth/login", content=b"{" + b" " * 70000 + b"}", headers={"Content-Type": "application/json"})
+    assert r.status_code == 413

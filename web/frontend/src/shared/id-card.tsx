@@ -28,6 +28,8 @@ export type CardLayout = {
   zones: ZoneTile[]
   qr: { size: number; d: string }
   photo: string | null
+  logo: string | null                 // card version of the company logo, embedded when printed
+  logo_scale: number
   company: string
   check_host: string
   lost_phone: string
@@ -96,6 +98,14 @@ export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]
   )
 }
 
+/** Company in the band: the logo when there is one (same scale as on the web pages), else the name. */
+export function BandLogo({ layout: l }: { layout: Pick<CardLayout, "logo" | "logo_scale" | "company"> }) {
+  if (!l.logo)
+    return <div style={{ fontSize: 14, lineHeight: "16px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden" }}>{l.company}</div>
+  const h = (20 * (l.logo_scale ?? 100)) / 100
+  return <img src={l.logo} alt={l.company} style={{ display: "block", height: h, width: "auto", maxWidth: 120, objectFit: "contain", objectPosition: "left" }} />
+}
+
 export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
   return (
     <div style={face(zoom, rounded)} data-card-face="front">
@@ -106,7 +116,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
       <div style={{ position: "relative", height: 44, boxSizing: "border-box", padding: "0 12px", background: l.band, color: "#ffffff",
         display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14, lineHeight: "16px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden" }}>{l.company}</div>
+          <BandLogo layout={l} />
           <div style={{ fontSize: 9, lineHeight: "12px", fontWeight: 600 }}>{l.site}</div>
         </div>
         <div style={{ fontFamily: cond, fontSize: 28, lineHeight: "28px", fontWeight: 700, letterSpacing: 1 }}>{l.site_code}</div>

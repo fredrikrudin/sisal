@@ -88,13 +88,17 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
             if has_body and not ctype.startswith("application/json"):
                 return _deny(415, "Send JSON")
+            size = request.headers.get("content-length")
+            limit = 3 * 1024 * 1024 if path == "/api/settings/branding/logo" else 64 * 1024
+            if "transfer-encoding" in request.headers or (size and (not size.isdigit() or int(size) > limit)):
+                return _deny(413, "Too large")
         request.state.portal = portal
         request.state.ip = client_ip(request, s)
         response = await call_next(request)
         for k, v in HEADERS.items():
             response.headers.setdefault(k, v)
         if path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-store"
+            response.headers.setdefault("Cache-Control", "no-store")   # only the logo sets its own
         return response
 
 

@@ -170,6 +170,8 @@ class DemoRepo:
         self.designs: list[dict] = []
         self.card_zones: list[dict] = []    # the five printed letters (card_zone in card_zones.sql)
         self.card_text: dict = {}           # issuer texts on the card; set in setup
+        self.branding = {"scale": 100, "card_style": "white"}   # company name lives in card_text
+        self.logo = None                    # branding.Logo, or None
         self.scan_base = ""                 # https://public-host, where the QR code points
         self.staff_base = ""                # https://admin-host, where staff see the photo
         self.scans: list[dict] = []         # card_scan: no IP or anything else about who scanned
@@ -438,7 +440,15 @@ class DemoRepo:
                 "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site)),
                 "qr": qr_path(self.scan_url(c)),
                 "photo": None if p.photo_status != "approved" else self.photo(p.id),
+                "logo": self.card_logo(), "logo_scale": self.branding["scale"],
                 **self.card_text}
+
+    def card_logo(self) -> str | None:
+        """The card version of the logo, embedded so a printed layout never changes afterwards."""
+        from .branding import data_url
+        if not self.logo:
+            return None
+        return data_url(self.logo.card_white if self.branding["card_style"] == "white" else self.logo.card)
 
     def scan(self, qr_ref: str) -> dict:
         """scan_card(): active or not, card number and zones right now. Never name, photo or reason."""

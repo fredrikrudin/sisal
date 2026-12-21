@@ -15,7 +15,7 @@ from .crypto import KeyRing
 from .repo import DemoRepo
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, customer, scan, settings as settings_view, user
+from .views import admin, branding, customer, scan, settings as settings_view, user
 
 log = logging.getLogger("sisal")
 
@@ -45,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                  admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router, scan.router):
+    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router, scan.router, branding.public, branding.setup):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)

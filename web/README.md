@@ -73,6 +73,20 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 | --- | --- | --- | --- | --- |
 | ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
 
+## Company name and logo
+
+Under **Setup and settings → Company and logo**, an admin with the setup right uploads, replaces or deletes the logo and sets the company name.
+
+- **Upload:** PNG, JPEG or WebP, up to 2 MB and 4000 px. SVG is refused, because it can carry scripts. The server decodes the picture and writes fresh PNGs, which drops metadata and anything hidden in the file. Empty margins are trimmed, so every logo scales the same way.
+- **Two versions from one picture:** web (fits 512 × 128, shown at most 32 px high in the menu and on the sign-in pages) and card (fits the band's 120 × 20 design px, rendered 4× for a 300 dpi card printer). The card version can be white in one colour, which reads well on every band colour, or in the logo's own colours.
+- **One scale (50–100 %)** sets the size on the pages and on the card together, with a live preview of the menu and of the three card bands at actual size.
+- Without a logo, the band shows the company name, as in the agreed design. A printed card keeps the logo it was printed with, because the logo is embedded in the frozen layout.
+- Anyone can read the logo (`/api/branding/logo/web.png?v=<version>`, cached for a year because the version is in the URL). Changes are logged.
+
+| Settings | Card with logo | Sign-in page |
+| --- | --- | --- |
+| ![](docs/screenshots/50-branding.png) | ![](docs/screenshots/33-card-front-logo.png) | ![](docs/screenshots/52-login-logo.png) |
+
 ## Security, in short
 
 **Sign-in and MFA**
@@ -101,7 +115,7 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 56 security, rule, card, scan and enrolment tests, with a software passkey
+python -m pytest -q tests                                        # 60 security, rule, card, scan, enrolment and logo tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 

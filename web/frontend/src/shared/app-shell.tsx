@@ -9,6 +9,7 @@ import {
   SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { useAuth } from "@/lib/auth"
+import { CompanyLogo } from "@/lib/branding"
 
 export type NavItem = { to: string; label: string; icon: ReactNode }
 export type NavGroup = { label: string; items: NavItem[] }
@@ -43,6 +44,7 @@ export function AppShell({ product, groups, badge }: { product: string; groups: 
     <SidebarProvider>
       <Sidebar collapsible="icon">
         <SidebarHeader>
+          <CompanyLogo className="mx-2 mt-1 mb-1 object-contain object-left group-data-[collapsible=icon]:hidden" />
           <div className="flex items-center gap-2 px-2 py-1.5">
             <div className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
               <ShieldCheck className="size-4" />
