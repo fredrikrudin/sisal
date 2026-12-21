@@ -35,12 +35,28 @@ Admins use the password and code only once, to register a passkey. After that, t
 
 ## ID card preview and printing
 
-- **Preview:** front and back of any card, as it looks with today's data, marked PREVIEW. Admins see it under Card printing and on each person. Users see their own cards under Cards, and cannot print them.
+The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85.60 mm), Barlow and Barlow Condensed (self-hosted, so the strict CSP stays), and three card types.
+
+| Type | Band | Label under the name | Under the name |
+| --- | --- | --- | --- |
+| Employee | blue `#12407F` | EMPLOYEE | role |
+| Contractor | rust `#A33B00` | CONTRACTOR | company |
+| Visitor | grey `#3A3F45` | ESCORT ONLY | Visitor |
+
+- **Front:** the company and site in the band, with the site code (NTH) on the right; a faded ghost photo with guilloche waves in the type's tint as a copy guard; the photo; "Valid to" day and year; the QR code; the name, the role or company, and the label; then "Access zones" with the card number and five fixed tiles.
+- **Zone tiles A–E**, always in this order and colour (`card_zone` in `card_zones.sql`): A Common areas (yellow), B Offices (light blue), C Operations (green), D Technical (magenta), E Vehicles (purple). A zone the person does not hold shows a dash. A letter is printed only for zones the person can open at their site for at least 90 days. High security has no letter and is never printed.
+- **Back:** how to check the card, how to wear it, the 24-hour number for a lost card, and where to send a found card. The company, check address, phone number and post box are issuer settings (`card_text`); the demo uses placeholders.
+- **QR code:** a link to `https://<public host>/scan/<code>`. The code is 96 random bits (`qr_ref`, as `new_qr_ref()` in `card_scan.sql`), not the card number, so cards cannot be guessed. It is drawn as a single SVG path from the server, with no markup to inject.
+- **Scan page (no sign-in):** green **Active** with the card number and the zones right now, or red **Not active** with a button to call security. Ended, blocked and unknown cards look the same, and the page never shows the name, the photo or the reason. Checks are rate limited and logged without the IP address.
+- **Staff: show photo** opens the same card on the admin host (passkey sign-in), with the photo and the reason. That check is logged.
+- **Preview:** admins see the front and back under Card printing and on each person. Users see their own cards under Cards, and cannot print them.
 - **Steps, as in `issued_cards.sql`:** ordered → approved → printed → handed over (active). The person who ordered the card, and the person who gets it, cannot approve it. Nobody handles their own card. A blocked person, an order not yet approved, or a missing approved photo stops the print.
-- **Print:** the server first logs the print and freezes the layout, so the card says exactly what was recorded and can never be changed afterwards (`printed_enc`). The browser then prints the front and back as two pages of exactly 85.60 × 53.98 mm (CR80). Card printers such as Zebra, Evolis and HID Fargo take CR80 as the paper size; turn on duplex. A reprint, for example after a printer jam, is allowed until the hand-over and is logged with a count. An active card is never reprinted; issue a new card instead.
-- **Zone letters** come from `card_zone` (`card_zones.sql`). They are printed only for zones the person can open at their site for at least 90 days. High security is never printed.
+- **Print:** the server first logs the print and freezes the layout, so the card says exactly what was recorded and can never be changed afterwards (`printed_enc`). The browser then prints the front and back as two portrait CR80 pages. Card printers such as Zebra, Evolis and HID Fargo take CR80 as the paper size; turn on duplex. A reprint, for example after a printer jam, is allowed until the hand-over and is logged with a count. An active card is never reprinted; issue a new card instead. See [docs/sample-card-print-CR80.pdf](docs/sample-card-print-CR80.pdf).
 - **Hand-over** needs an ID check (passport, national ID card or driving licence). It activates the card and ends any older card of the same kind.
-- **Not done yet:** encoding the chip (DESFire keys from the HSM) is done by the printer's encoder or a separate station, not by the browser. The demo has no photos stored.
+
+| Front, employee | Front, contractor | Back | Scan: active | Scan: not active |
+| --- | --- | --- | --- | --- |
+| ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
 
 ## Security, in short
 
@@ -70,7 +86,7 @@ Admins use the password and code only once, to register a passkey. After that, t
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 42 security, rule and card tests, with a software passkey
+python -m pytest -q tests                                        # 46 security, rule, card and scan tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 

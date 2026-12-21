@@ -127,6 +127,15 @@ def card_queue(request: Request, c: Caller = Depends(admin_caller)):
     return [_card_out(r, x, c.account) for x in r.cards if x.status in ("ordered", "approved", "produced")]
 
 
+@router.get("/scan/{qr_ref}")
+def staff_scan(qr_ref: str, request: Request, c: Caller = Depends(admin_caller)):
+    """Staff opened the QR link on the admin host: the card with photo and the reason. Logged."""
+    try:
+        return request.app.state.repo.scan_staff(qr_ref, c.account)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+
+
 @router.get("/cards/{card_id}")
 def card_detail(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
     r = request.app.state.repo

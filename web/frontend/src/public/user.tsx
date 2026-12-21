@@ -21,13 +21,16 @@ export type UserOverview = {
   events: { at: string; door: string; result: string }[]
 }
 
+// Band colours of the agreed card design
+const BAND: Record<string, string> = { Employee: "#12407F", Contractor: "#A33B00", Visitor: "#3A3F45" }
+
 const useOverview = () => useApi<UserOverview>("/api/user/overview")
 
 function IdCard({ card, onReport, onPreview }: { card: UserCard; onReport?: () => void; onPreview?: () => void }) {
   const ended = card.status === "ended"
   return (
     <Card className={`relative overflow-hidden py-0 ${ended ? "opacity-60" : ""}`}>
-      <div className={`h-2 ${card.design === "External" ? "bg-amber-600" : "bg-primary"}`} />
+      <div className="h-2" style={{ background: BAND[card.design] ?? BAND.Employee }} />
       <CardContent className="grid gap-4 p-5">
         <div className="flex items-start justify-between">
           <div>

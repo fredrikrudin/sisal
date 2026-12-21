@@ -8,6 +8,7 @@ calls in both modes. PgRepo (pg_repo.py) is the PostgreSQL version of the same m
 from __future__ import annotations
 
 import itertools
+import secrets
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -65,6 +66,7 @@ class Person:
     org_id: int | None = None
     blocked: bool = False
     photo_status: str | None = "approved"   # None = no photo, 'new' = waiting for review
+    role: str | None = None           # printed under the name on employee cards
 
 
 @dataclass
@@ -83,6 +85,8 @@ class Card:
     id_check: str | None = None
     print_count: int = 0
     printed: dict | None = None       # exactly what was printed; never changes afterwards
+    # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
+    qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
 
 
 @dataclass
@@ -148,6 +152,11 @@ class DemoRepo:
         self.doors: list[dict] = []
         self.groups: list[dict] = []
         self.designs: list[dict] = []
+        self.card_zones: list[dict] = []    # the five printed letters (card_zone in card_zones.sql)
+        self.card_text: dict = {}           # issuer texts on the card; set in setup
+        self.scan_base = ""                 # https://public-host, where the QR code points
+        self.staff_base = ""                # https://admin-host, where staff see the photo
+        self.scans: list[dict] = []         # card_scan: no IP or anything else about who scanned
         self.providers: list[dict] = []
         self.admin_rights: list[dict] = []
         self.sites: list[dict] = []
@@ -260,8 +269,8 @@ class DemoRepo:
             raise PermissionError("That zone is not part of the agreement")
         if now() > org.agreement_ends:
             raise PermissionError("The agreement has ended")
-        p = self.add_person(name, None, "external", "Site A", org_id)
-        return self.add_request(p.id, f"Access: {zone}", "Site A", "New external staff member",
+        p = self.add_person(name, None, "external", "Site North", org_id)
+        return self.add_request(p.id, f"Access: {zone}", "Site North", "New external staff member",
                                 requested_by, org.cost_center)
 
     def costs_of(self, org_id: int) -> list[dict]:
@@ -303,14 +312,18 @@ class DemoRepo:
             raise LookupError("No such card")
         return c
 
-    def zone_letters(self, person_id: int, site: str, min_days: int = 90) -> list[dict]:
-        """Letters for zones the person can open at the site for at least min_days.
-        High security has no letter and is never printed."""
+    def zone_letters(self, person_id: int, site: str, min_days: int = 90) -> str:
+        """Card letters for zones the person can open at the site for at least min_days.
+        High security has no card letter and is never printed."""
         until = now() + timedelta(days=min_days)
         places = {"Organisation"} | {l["name"] for l in self.locations if self._under(l["name"], site)}
         names = {r.zone for r in self.rights if r.person_id == person_id and r.valid_to >= until and r.place in places}
-        return [{"letter": z["letter"], "fill": z["fill"], "ink": z["ink"]}
-                for z in self.zone_list if z["name"] in names and z.get("letter")]
+        return "".join(sorted({z["card"] for z in self.zone_list if z["name"] in names and z.get("card")}))
+
+    def zone_tiles(self, letters: str) -> list[dict]:
+        """The five tiles in card order, as card_print_data() returns them: held = letter, else a dash."""
+        return [{"mark": z["letter"], "fill": z["fill"], "ink": z["ink"], "held": True} if z["letter"] in letters
+                else {"mark": "\u2013", "fill": "#FFFFFF", "ink": "#6A747D", "held": False} for z in self.card_zones]
 
     def _under(self, place: str, site: str) -> bool:
         by = {l["name"]: l for l in self.locations}
@@ -322,17 +335,51 @@ class DemoRepo:
             l = ids.get(l["parent"])
         return False
 
+    def scan_url(self, c: Card) -> str:
+        return f"{self.scan_base}/scan/{c.qr_ref}"
+
     def card_layout(self, c: Card) -> dict:
+        """Everything printed on the card, as the agreed SISAL ID card design needs it."""
         if c.printed:
             return c.printed
         p = self.people[c.person_id]
         design = next(d for d in self.designs if d["name"] == c.design)
-        return {"card_no": c.card_no, "name": self.name(p.id), "design": design["name"], "color": design["color"],
-                "kind": p.kind, "org": self.orgs[p.org_id].name if p.org_id else None, "site": p.home_site,
-                "zones": self.zone_letters(p.id, p.home_site), "valid_to": c.valid_to.date().isoformat(),
+        site = next(l for l in self.locations if l["name"] == p.home_site)
+        valid = c.valid_to.date()
+        role = self.orgs[p.org_id].name if p.org_id else (p.role or "")
+        return {"card_no": c.card_no, "name": self.name(p.id), "type": design["type"], "design": design["name"],
+                "band": design["band"], "tint": design["tint"], "label": design["label"], "role": role,
+                "site": site["name"], "site_code": site["code"],
+                "valid_to": valid.isoformat(), "valid_day": f"{valid.day} {valid.strftime('%b')}", "valid_year": str(valid.year),
+                "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site)),
+                "qr": qr_path(self.scan_url(c)),
                 "photo": None if p.photo_status != "approved" else self.photo(p.id),
-                "issuer": "SISAL · Secure Identity System Authenticated Logon",
-                "return_to": "If found, return to the reception at any site or post it to: SISAL Security, Box 100, 100 00 Stockholm"}
+                **self.card_text}
+
+    def scan(self, qr_ref: str) -> dict:
+        """scan_card(): active or not, card number and zones right now. Never name, photo or reason."""
+        c = next((c for c in self.cards if c.qr_ref == qr_ref.upper()), None)
+        ok = bool(c and c.status == "active" and c.valid_to > now() and not self.people[c.person_id].blocked)
+        self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now()})
+        out = {"active": ok, "card_no": c.card_no if c else None, "checked_at": now().isoformat(),
+               "security_phone": self.card_text.get("lost_phone", "")}
+        if ok:
+            p = self.people[c.person_id]
+            out |= {"site": p.home_site, "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site, 0)),
+                    "staff_url": f"{self.staff_base}/admin/scan/{c.qr_ref}"}
+        return out
+
+    def scan_staff(self, qr_ref: str, admin: Account) -> dict:
+        """scan_card_staff(): for signed-in staff, the card itself and why it is not active."""
+        c = next((c for c in self.cards if c.qr_ref == qr_ref.upper()), None)
+        if not c:
+            raise LookupError("Unknown card code")
+        p = self.people[c.person_id]
+        reason = ("ok" if c.status == "active" and c.valid_to > now() and not p.blocked else
+                  "blocked" if p.blocked else "expired" if c.valid_to <= now() else c.end_reason or c.status)
+        self.scans.append({"card_id": c.id, "active": reason == "ok", "at": now(), "by_staff": admin.person_id})
+        self.log(admin.username, "card checked by staff", c.card_no)
+        return {"card_id": c.id, "active": reason == "ok", "reason": reason, "card_no": c.card_no}
 
     def photo(self, person_id: int) -> str | None:
         return None    # demo: no photos stored; production decrypts person_photo.image_enc to a data: URL
@@ -432,3 +479,12 @@ def _zones(self) -> list[dict]:
 
 
 DemoRepo.zones = _zones
+
+
+def qr_path(text: str) -> dict:
+    """QR code as one SVG path (no markup, nothing to inject). Medium error correction survives wear."""
+    import segno
+    q = segno.make(text, error="m", micro=False)
+    rows = list(q.matrix)
+    d = "".join(f"M{x} {y}h1v1h-1z" for y, row in enumerate(rows) for x, v in enumerate(row) if v)
+    return {"size": len(rows), "d": d}

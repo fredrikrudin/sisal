@@ -1,109 +1,189 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
-import { UserRound } from "lucide-react"
-import { cn } from "@/lib/utils"
+import "@fontsource/barlow/500.css"
+import "@fontsource/barlow/600.css"
+import "@fontsource/barlow/700.css"
+import "@fontsource/barlow-condensed/600.css"
+import "@fontsource/barlow-condensed/700.css"
 
-// Mirrors what issued_card stores: the exact printed text, the site and the zone letters.
+/* The agreed SISAL ID card ("SISAL ID card" design: Main, Contractor, Back).
+ * Portrait CR80, drawn at 204 × 324 px, which at 96 dpi is 53.98 × 85.6 mm: the same
+ * component is the preview on screen (zoomed) and exact size on the card printer. */
+
+export type ZoneTile = { mark: string; fill: string; ink: string; held: boolean }
 export type CardLayout = {
   card_no: string
   name: string
+  type: "employee" | "contractor" | "visitor"
   design: string
-  color: string
-  kind: string
-  org: string | null
+  band: string
+  tint: string
+  label: string
+  role: string
   site: string
-  zones: { letter: string; fill: string; ink: string }[]
+  site_code: string
   valid_to: string
+  valid_day: string
+  valid_year: string
+  zones: ZoneTile[]
+  qr: { size: number; d: string }
   photo: string | null
-  issuer: string
+  company: string
+  check_host: string
+  lost_phone: string
   return_to: string
 }
 
-// ISO/IEC 7810 ID-1 (CR80): 85.60 × 53.98 mm. Everything inside scales with the card's width (cqw),
-// so the same component is a small preview on screen and exact size on the card printer.
-const face = "relative aspect-[85.6/53.98] w-full overflow-hidden rounded-[3.7%/5.9%] bg-white text-[#11181F] shadow-sm ring-1 ring-black/10 [container-type:inline-size] print:rounded-none print:shadow-none print:ring-0"
+export const W = 204
+export const H = 324
+const INK = "#11181f"
+const GREY = "#8A949C"
+const body = "Barlow, Arial, sans-serif"
+const cond = "'Barlow Condensed', Arial, sans-serif"
+const SILHOUETTE = "M0 250C2 206 26 184 78 176L78 152C62 138 54 116 54 88C54 48 72 26 102 26C132 26 150 48 150 88C150 116 142 138 126 152L126 176C178 184 202 206 204 250Z"
 
-function Watermark() {
+// Guilloche: 26 waves across the card, the same curve as in the design
+const WAVES = (() => {
+  let d = ""
+  for (let k = 0; k < 26; k++)
+    for (let x = 0; x <= 204; x += 6) {
+      const y = 140 + (k - 12.5) * 10 * Math.cos(x / 65 + 0.6) + 12 * Math.sin(x / 24 + k / 5)
+      d += (x ? "L" : "M") + x + " " + y.toFixed(1)
+    }
+  return d
+})()
+
+const face = (zoom: number, rounded: boolean): CSSProperties => ({
+  position: "relative", width: W, height: H, boxSizing: "border-box", overflow: "hidden", flex: "none",
+  background: "#ffffff", color: INK, fontFamily: body, zoom,
+  borderRadius: rounded ? 12 : 0, boxShadow: rounded ? "0 1px 3px rgb(0 0 0 / .12), 0 0 0 1px rgb(0 0 0 / .08)" : undefined,
+})
+
+function Ghost({ top, height, photo }: { top: number; height: number; photo: string | null }) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center print:hidden">
-      <span className="-rotate-[18deg] text-[11cqw] font-black tracking-[0.2em] text-black/[0.07]">PREVIEW</span>
+    <div style={{ position: "absolute", left: 0, top, width: W, height, opacity: 0.14, filter: "grayscale(1) contrast(1.15)" }}>
+      <svg aria-hidden="true" width={W} height={height} viewBox="0 0 204 250" preserveAspectRatio="xMidYMax slice" style={{ position: "absolute", left: 0, top: 0 }}>
+        <path fill={INK} d={SILHOUETTE} />
+      </svg>
+      {photo && <img src={photo} alt="" style={{ position: "absolute", left: 0, top: 0, width: W, height, objectFit: "cover" }} />}
     </div>
   )
 }
 
-export function CardFront({ layout, preview = true, className }: { layout: CardLayout; preview?: boolean; className?: string }) {
+function Qr({ qr }: { qr: CardLayout["qr"] }) {
   return (
-    <div className={cn(face, className)}>
-      <div className="flex h-[17%] items-center justify-between px-[4.5cqw] text-white" style={{ background: layout.color }}>
-        <span className="text-[4.4cqw] font-bold tracking-[0.12em]">SISAL</span>
-        <span className="text-[3.2cqw] font-semibold tracking-[0.18em] uppercase">{layout.design}</span>
-      </div>
-      <div className="flex gap-[4cqw] px-[4.5cqw] pt-[4cqw]">
-        <div className="flex aspect-[3/4] w-[25cqw] shrink-0 items-center justify-center overflow-hidden rounded-[1.2cqw] bg-slate-100 ring-1 ring-black/10">
-          {layout.photo
-            ? <img src={layout.photo} alt="" className="size-full object-cover" />
-            : <div className="grid justify-items-center gap-[1cqw] text-slate-400">
-                <UserRound className="size-[12cqw]" strokeWidth={1.25} />
-                {preview && <span className="px-[1cqw] text-center text-[2.2cqw] leading-tight">No photo on file</span>}
-              </div>}
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <p className="text-[5.6cqw] leading-[1.1] font-bold break-words">{layout.name}</p>
-          {layout.org && <p className="mt-[0.8cqw] truncate text-[3.3cqw] font-medium" style={{ color: layout.color }}>{layout.org}</p>}
-          <dl className="mt-auto grid grid-cols-[auto_1fr] gap-x-[2.5cqw] gap-y-[0.6cqw] text-[2.9cqw]">
-            <dt className="text-slate-500">Site</dt><dd className="font-medium">{layout.site}</dd>
-            <dt className="text-slate-500">Card no</dt><dd className="font-mono font-semibold">{layout.card_no}</dd>
-            <dt className="text-slate-500">Valid to</dt><dd className="font-semibold">{layout.valid_to}</dd>
-          </dl>
-        </div>
-      </div>
-      <div className="absolute right-[4.5cqw] bottom-[3.5cqw] left-[4.5cqw] flex items-end justify-between">
-        <div className="flex gap-[1.2cqw]">
-          {layout.zones.map((z) => (
-            <span key={z.letter} className="flex size-[6.5cqw] items-center justify-center rounded-[1cqw] text-[4cqw] font-bold"
-              style={{ background: z.fill, color: z.ink }}>{z.letter}</span>
-          ))}
-        </div>
-        {layout.kind === "external" && (
-          <span className="rounded-[1cqw] px-[1.8cqw] py-[0.6cqw] text-[2.6cqw] font-bold tracking-wider text-white uppercase" style={{ background: layout.color }}>
-            External
-          </span>
-        )}
-      </div>
-      {preview && <Watermark />}
+    <div style={{ width: 72, height: 72, boxSizing: "border-box", padding: 4, background: "#ffffff" }}>
+      <svg role="img" aria-label="QR code for checking the card" width={64} height={64} viewBox={`0 0 ${qr.size} ${qr.size}`}
+        shapeRendering="crispEdges" style={{ display: "block" }}>
+        <path fill="#000000" d={qr.d} />
+      </svg>
     </div>
   )
 }
 
-export function CardBack({ layout, preview = true, className }: { layout: CardLayout; preview?: boolean; className?: string }) {
+/** The five tiles A–E. A dash where the zone is not held; a divider only between two dashes. */
+export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]; height?: number; size?: number }) {
   return (
-    <div className={cn(face, className)}>
-      <div className="h-[3cqw]" style={{ background: layout.color }} />
-      <div className="flex h-[calc(100%-3cqw)] flex-col px-[5cqw] py-[4cqw] text-[2.8cqw] leading-snug">
-        <p className="font-semibold">This card is personal and the property of the issuer.</p>
-        <p className="mt-[1.5cqw] text-slate-600">Always carry it visibly on site. Do not lend it to anyone or let anyone in behind you.</p>
-        <p className="mt-[1.5cqw] text-slate-600">Report a lost or stolen card at once in My SISAL, under Cards.</p>
-        <p className="mt-[1.5cqw] text-slate-600">{layout.return_to}</p>
-        <div className="mt-auto flex items-end justify-between border-t border-slate-200 pt-[1.5cqw]">
-          <span className="text-[2.3cqw] text-slate-500">{layout.issuer}</span>
-          <span className="font-mono text-[3cqw] font-semibold">{layout.card_no}</span>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 0, border: `1px solid ${GREY}` }}>
+      {zones.map((z, i) => (
+        <div key={i} style={{
+          height, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center",
+          borderLeft: i && !z.held && !zones[i - 1].held ? `1px solid ${GREY}` : 0,
+          background: z.fill, color: z.ink, fontFamily: cond, fontSize: size, lineHeight: `${size}px`, fontWeight: 700,
+        }}>{z.mark}</div>
+      ))}
+    </div>
+  )
+}
+
+export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
+  return (
+    <div style={face(zoom, rounded)} data-card-face="front">
+      <Ghost top={44} height={280} photo={l.photo} />
+      <svg aria-hidden="true" width={W} height={280} viewBox="0 0 204 280" style={{ position: "absolute", left: 0, top: 44 }}>
+        <path d={WAVES} fill="none" stroke={l.tint} strokeWidth={0.5} />
+      </svg>
+      <div style={{ position: "relative", height: 44, boxSizing: "border-box", padding: "0 12px", background: l.band, color: "#ffffff",
+        display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, lineHeight: "16px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden" }}>{l.company}</div>
+          <div style={{ fontSize: 9, lineHeight: "12px", fontWeight: 600 }}>{l.site}</div>
+        </div>
+        <div style={{ fontFamily: cond, fontSize: 28, lineHeight: "28px", fontWeight: 700, letterSpacing: 1 }}>{l.site_code}</div>
+      </div>
+      <div style={{ position: "relative", display: "flex", gap: 10, padding: "10px 12px 0" }}>
+        <div style={{ width: 98, height: 130, flex: "none", background: "#d5dde3", color: "#34424e", display: "flex",
+          alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight: 600, overflow: "hidden" }}>
+          {l.photo ? <img src={l.photo} alt="" style={{ width: 98, height: 130, objectFit: "cover" }} /> : "Photo"}
+        </div>
+        <div style={{ width: 72, height: 130, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <div>
+            <div style={{ fontSize: 8, lineHeight: "10px", fontWeight: 600 }}>Valid to {l.valid_day}</div>
+            <div style={{ fontFamily: cond, fontSize: 36, lineHeight: "36px", fontWeight: 700 }}>{l.valid_year}</div>
+          </div>
+          <Qr qr={l.qr} />
         </div>
       </div>
-      {preview && <Watermark />}
+      <div style={{ position: "relative", padding: "9px 12px 0" }}>
+        <h1 style={{ margin: 0, fontSize: 22, lineHeight: "25px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</h1>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6, fontSize: 10, lineHeight: "14px", fontWeight: 600 }}>
+          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.role}</span>
+          <span style={{ fontWeight: 700, color: l.band, whiteSpace: "nowrap" }}>{l.label}</span>
+        </div>
+      </div>
+      <div style={{ position: "absolute", left: 12, right: 12, bottom: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingBottom: 3 }}>
+          <span style={{ fontSize: 9, lineHeight: "14px", fontWeight: 600 }}>Access zones</span>
+          <span style={{ fontFamily: cond, fontSize: 14, lineHeight: "14px", fontWeight: 700, letterSpacing: 0.5 }}>{l.card_no}</span>
+        </div>
+        <ZoneTiles zones={l.zones} />
+      </div>
     </div>
   )
 }
 
-export function CardPreview({ layout, preview = true }: { layout: CardLayout; preview?: boolean }) {
+const p11: CSSProperties = { fontSize: 11, lineHeight: "15px", fontWeight: 500 }
+const block: CSSProperties = { display: "flex", flexDirection: "column", gap: 3 }
+
+export function CardBack({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <figure className="grid gap-1.5"><CardFront layout={layout} preview={preview} /><figcaption className="text-muted-foreground text-center text-xs">Front</figcaption></figure>
-      <figure className="grid gap-1.5"><CardBack layout={layout} preview={preview} /><figcaption className="text-muted-foreground text-center text-xs">Back</figcaption></figure>
+    <div style={face(zoom, rounded)} data-card-face="back">
+      <Ghost top={0} height={H} photo={l.photo} />
+      <div style={{ position: "relative", width: W, height: H, boxSizing: "border-box", padding: "18px 14px 14px",
+        display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+        <div style={block}>
+          <h1 style={{ margin: 0, fontSize: 15, lineHeight: "18px", fontWeight: 700 }}>Check this card</h1>
+          <div style={p11}>Scan the code on the front. The page must say Active and show the same card number. It must open at {l.check_host}.</div>
+        </div>
+        <div style={block}>
+          <div style={{ ...p11, fontWeight: 700 }}>When you wear it</div>
+          <div style={p11}>Keep it visible on site and out of sight elsewhere. Never lend it.</div>
+        </div>
+        <div style={{ ...block, padding: "9px 10px", background: INK, color: "#ffffff" }}>
+          <div style={{ fontSize: 10, lineHeight: "13px", fontWeight: 600 }}>Lost card? Report it now</div>
+          <div style={{ fontFamily: cond, fontSize: 20, lineHeight: "23px", fontWeight: 700 }}>{l.lost_phone}</div>
+        </div>
+        <div style={block}>
+          <div style={{ ...p11, fontWeight: 700 }}>Found it?</div>
+          <div style={p11}>Send it to {l.return_to}. The card belongs to {l.company}.</div>
+        </div>
+      </div>
     </div>
   )
 }
 
-/** Renders front and back as two CR80 pages and opens the print dialog once. Card printers
+export function CardPreview({ layout, zoom = 1.15 }: { layout: CardLayout; zoom?: number }) {
+  return (
+    <div className="flex flex-wrap justify-center gap-6">
+      <figure className="grid justify-items-center gap-1.5"><CardFront layout={layout} zoom={zoom} />
+        <figcaption className="text-muted-foreground text-xs">Front, preview</figcaption></figure>
+      <figure className="grid justify-items-center gap-1.5"><CardBack layout={layout} zoom={zoom} />
+        <figcaption className="text-muted-foreground text-xs">Back</figcaption></figure>
+    </div>
+  )
+}
+
+/** Renders front and back as two CR80 portrait pages and opens the print dialog once. Card printers
  *  (Zebra, Evolis, HID Fargo) take CR80 as the paper size; turn on duplex for both sides. */
 export function PrintJob({ layout, onDone }: { layout: CardLayout | null; onDone: () => void }) {
   const [ready, setReady] = useState(false)
@@ -113,7 +193,7 @@ export function PrintJob({ layout, onDone }: { layout: CardLayout | null; onDone
     const done = () => { onDone(); window.removeEventListener("afterprint", done) }
     window.addEventListener("afterprint", done)
     const imgs = Array.from(document.querySelectorAll<HTMLImageElement>(".sisal-print img"))
-    Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r })))).then(() => {
+    Promise.all([document.fonts.ready, ...imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r })))]).then(() => {
       setReady(true)
       requestAnimationFrame(() => window.print())
     })
@@ -122,8 +202,8 @@ export function PrintJob({ layout, onDone }: { layout: CardLayout | null; onDone
   if (!layout) return null
   return createPortal(
     <div className="sisal-print" data-ready={ready}>
-      <div className="sisal-print-page"><CardFront layout={layout} preview={false} /></div>
-      <div className="sisal-print-page"><CardBack layout={layout} preview={false} /></div>
+      <div className="sisal-print-page"><CardFront layout={layout} rounded={false} /></div>
+      <div className="sisal-print-page"><CardBack layout={layout} rounded={false} /></div>
     </div>,
     document.body,
   )

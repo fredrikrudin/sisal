@@ -15,7 +15,7 @@ from .crypto import KeyRing
 from .repo import DemoRepo
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, customer, settings as settings_view, user
+from .views import admin, customer, scan, settings as settings_view, user
 
 log = logging.getLogger("sisal")
 
@@ -27,6 +27,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = s
     app.state.sessions = SessionStore()
     app.state.limiter = RateLimiter(s.login_attempts_per_15min, 15 * 60)
+    app.state.scan_limiter = RateLimiter(30, 60)        # card checks per IP and minute
     app.state.totp_used = {}
     if s.mode == "production":
         from .db import Database
@@ -37,11 +38,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.repo = DemoRepo(app.state.keys)
     from .seed import seed
     seed(app.state.repo)
+    app.state.repo.scan_base = s.origin(s.public_host)
+    app.state.repo.staff_base = s.origin(s.admin_host)
+    app.state.repo.card_text["check_host"] = s.public_host.upper()
     app.state.repo.policy.update(user_idle=s.user_idle_minutes, user_max=s.user_max_hours,
                                  admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router):
+    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router, scan.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)

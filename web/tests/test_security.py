@@ -328,7 +328,7 @@ def _card_id(c, card_no):
 def test_card_print_flow(app):
     c, csrf = _admin(app)
     h = {"X-CSRF-Token": csrf}
-    sami = _card_id(c, "E20013")
+    sami = _card_id(c, "C8KS-2VQ5")
     assert c.post(f"/api/admin/cards/{sami}/print", headers=h).status_code == 400      # not approved yet
     assert c.post(f"/api/admin/cards/{sami}/approve", headers=h).json()["status"] == "approved"
     r = c.post(f"/api/admin/cards/{sami}/print", headers=h)
@@ -343,17 +343,19 @@ def test_card_print_flow(app):
 def test_printed_card_is_frozen(app):
     c, csrf = _admin(app)
     h = {"X-CSRF-Token": csrf}
-    omar = _card_id(c, "100251")
+    omar = _card_id(c, "8MRW-5JH7")
     printed = c.post(f"/api/admin/cards/{omar}/print", headers=h).json()["layout"]
-    app.state.repo.people[app.state.repo.card(omar).person_id].home_site = "Site A"
+    app.state.repo.people[app.state.repo.card(omar).person_id].home_site = "Site North"
     assert c.get(f"/api/admin/cards/{omar}").json()["layout"] == printed
 
 
 def test_high_security_never_printed(app):
     c, _ = _admin(app)
-    erik_card = next(x for x in app.state.repo.cards if x.card_no == "100198")
-    letters = [z["letter"] for z in app.state.repo.card_layout(erik_card)["zones"]]
-    assert letters == ["A"]          # Erik has Office and High security; only Office has a letter
+    erik_card = next(x for x in app.state.repo.cards if x.card_no == "3HV8-PT6W")
+    tiles = app.state.repo.card_layout(erik_card)["zones"]
+    # Erik has Common areas, Office and High security. The card always has the five tiles A-E;
+    # High security has no letter, so it is never printed.
+    assert [z["mark"] for z in tiles] == ["A", "B", "\u2013", "\u2013", "\u2013"]
 
 
 def test_cannot_approve_own_order(app):
@@ -372,5 +374,49 @@ def test_user_sees_only_own_card_preview(app):
     sign_in(u, "anna")
     own = u.get("/api/user/overview").json()["cards"][0]["id"]
     assert u.get(f"/api/user/cards/{own}/preview").json()["layout"]["name"] == "Anna Lindqvist"
-    other = next(x.id for x in app.state.repo.cards if x.card_no == "100198")
+    other = next(x.id for x in app.state.repo.cards if x.card_no == "3HV8-PT6W")
     assert u.get(f"/api/user/cards/{other}/preview").status_code == 404
+
+
+# ------------------------------------------------------------------ QR code on the card
+def test_card_layout_matches_agreed_design(app):
+    repo = app.state.repo
+    anna = next(x for x in repo.cards if x.card_no == "7K4M-92QX")
+    l = repo.card_layout(anna)
+    assert (l["type"], l["band"], l["label"], l["site_code"]) == ("employee", "#12407F", "EMPLOYEE", "NTH")
+    assert l["role"] == "Security coordinator" and l["valid_year"] == str(anna.valid_to.year)
+    assert [z["fill"] for z in l["zones"]][:2] == ["#F7C600", "#7CC8F2"]
+    assert l["qr"]["size"] >= 21 and l["qr"]["d"].startswith("M")
+    pia = next(x for x in repo.cards if x.card_no == "C2WF-7HR9")
+    assert repo.card_layout(pia)["label"] == "CONTRACTOR" and repo.card_layout(pia)["role"] == "Nordbygg AB"
+
+
+def test_scan_shows_only_status_number_and_zones(app):
+    repo = app.state.repo
+    anna = next(x for x in repo.cards if x.card_no == "7K4M-92QX")
+    pub = client(app, PUBLIC)
+    r = pub.get(f"/api/scan/{anna.qr_ref}").json()
+    assert r["active"] and r["card_no"] == "7K4M-92QX" and len(r["zones"]) == 5
+    assert "name" not in r and "photo" not in r and "Anna" not in str(r)
+    ended = next(x for x in repo.cards if x.card_no == "4DXP-6NB8")
+    assert pub.get(f"/api/scan/{ended.qr_ref}").json()["active"] is False
+    assert set(pub.get(f"/api/scan/{ended.qr_ref}").json()) == {"active", "card_no", "checked_at", "security_phone"}
+    assert pub.get("/api/scan/" + "0" * 24).json()["active"] is False      # unknown: same shape, no hint
+    assert pub.get("/api/scan/7K4M-92QX").status_code == 404                # the card number is not the code
+    assert client(app, ADMIN).get(f"/api/scan/{anna.qr_ref}").status_code == 404
+
+
+def test_scan_is_rate_limited(app):
+    pub = client(app, PUBLIC)
+    codes = [pub.get("/api/scan/" + "A" * 24).status_code for _ in range(32)]
+    assert 429 in codes
+
+
+def test_staff_scan_needs_admin_and_is_logged(app):
+    repo = app.state.repo
+    jon = next(x for x in repo.cards if x.card_no == "C6TB-3MZ4")
+    c, _ = _admin(app)
+    r = c.get(f"/api/admin/scan/{jon.qr_ref}").json()
+    assert r["card_id"] == jon.id and r["reason"] == "ok"
+    assert "card checked by staff" in [x["what"] for x in c.get("/api/admin/log").json()["changes"]]
+    assert client(app, ADMIN).get(f"/api/admin/scan/{jon.qr_ref}").status_code == 401

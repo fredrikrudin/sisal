@@ -14,6 +14,7 @@ import { LoginPage } from "@/shared/login"
 import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
+import { StaffScan } from "./scan"
 import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
 
 function App() {
@@ -51,6 +52,7 @@ function App() {
         <Route path="/admin/people" element={<People />} />
         <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/cards" element={<CardQueue />} />
+        <Route path="/admin/scan/:ref" element={<StaffScan />} />
         <Route path="/admin/log" element={<AuditLog />} />
         <Route path="/admin/security" element={<SecurityPage />} />
         {setup && (
