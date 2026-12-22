@@ -1,0 +1,14 @@
+# Only what the Dockerfile needs. Keys, env files and local builds never reach the image.
+*
+!requirements.txt
+!requirements-dev.txt
+!sisal_web/
+!tests/
+!frontend/
+frontend/node_modules/
+frontend/dist/
+**/__pycache__/
+**/*.key
+**/*.env
+**/.env*
+**/*.local
