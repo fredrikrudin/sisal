@@ -95,10 +95,10 @@ def seed(repo: DemoRepo) -> None:
         {"id": 2, "name": "Site South", "node": "south-1", "last_sync": t - timedelta(hours=3), "pending": 14, "status": "late"},
     ]
 
-    anna = repo.add_person("Anna Lindqvist", "19850412-2384", "employee", "Site North")
+    anna = repo.add_person("Anna Lindqvist", "19850412-2386", "employee", "Site North")
     erik = repo.add_person("Erik Holm", "19790101-1234", "employee", "Site North")
-    lisa = repo.add_person("Lisa Berg", "19900215-5678", "employee", "Site South")
-    omar = repo.add_person("Omar Haddad", "19920330-4321", "employee", "Site South")
+    lisa = repo.add_person("Lisa Berg", "19900215-5670", "employee", "Site South")
+    omar = repo.add_person("Omar Haddad", "19920330-4325", "employee", "Site South")
     for p, role in ((anna, "Security coordinator"), (erik, "Facilities manager"), (lisa, "Site manager"), (omar, "Technician")):
         p.role = role
     org = Org(1, "Nordbygg AB", t + timedelta(days=200), 12, ["Office", "Technical"], "CC-4410", 2500)
@@ -122,7 +122,7 @@ def seed(repo: DemoRepo) -> None:
     lisa_adm = acct("adm-lisa", lisa, admin_kind="personal")
     erik_adm = repo.account_by_username("adm-erik")
     omar_acc = acct("omar", omar)
-    sara = repo.add_person("Sara Lund", "19880707-1122", "employee", "Site North")
+    sara = repo.add_person("Sara Lund", "19880707-1124", "employee", "Site North")
     sara.role = "Security guard"
     sara_adm = acct("adm-sara", sara, admin_kind="personal", admin_role="issuer", scope_site="Site North")
     repo.issue_enrolment(sara_adm, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-sara"])

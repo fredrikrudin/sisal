@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from .crypto import KeyRing, normalise_pnr
+from .personnummer import parse as parse_pnr
 
 now = lambda: datetime.now(timezone.utc)
 
@@ -235,12 +236,9 @@ class DemoRepo:
         text = text.strip()
         if not text:
             return list(self.people.values())
-        if sum(c.isdigit() for c in text) >= 10:
-            try:
-                p = self.find_by_pnr(text)
-                return [p] if p else []
-            except ValueError:
-                return []
+        if sum(c.isdigit() for c in text) >= 10:      # a personnummer: must be valid, then exact match only
+            p = self.find_by_pnr(text)                  # PersonnummerError says what is wrong
+            return [p] if p else []
         t = text.lower()   # names are encrypted, so name search decrypts in memory (small sets only)
         return [p for p in self.people.values() if t in self.name(p.id).lower()]
 
@@ -582,7 +580,7 @@ class DemoRepo:
         if not p.pnr_enc:
             return None
         v = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
-        return f"{v[:8]}-{v[8]}**{v[11]}"
+        return parse_pnr(v).masked
 
     def identity_check(self, admin: Account, person_id: int) -> dict:
         """What the person at the desk can be checked against: the photo on file, their latest card as printed,

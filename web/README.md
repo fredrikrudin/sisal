@@ -148,6 +148,20 @@ Before an issuer (or admin) issues a card or an enrolment code, the dialog shows
 
 ![Check who this is, when reissuing](docs/screenshots/75-identity-check-reissue.png)
 
+## Personnummer validation
+
+One validator, `sisal_web/personnummer.py`, is used wherever a personnummer is entered or stored (person records, search, masking). The browser has the same rules in `frontend/src/lib/personnummer.ts` for instant feedback, and the server always has the final say. Both are tested against the same vectors in `tests/personnummer_vectors.json` (`pytest` and `npm run test:pnr`).
+
+Rules, from folkbokföringslagen 18 and 18 a §§ and Skatteverket SKV 704:
+
+- `YYYYMMDD-NNNC` or `YYMMDD-NNNC`, with or without the separator. In the ten-digit form, `+` means the person is 100 or older. That decides the century.
+- The check digit C is the Luhn (mod 10) sum over `YYMMDDNNN`.
+- The birth date must exist and not be in the future.
+- A **samordningsnummer** (coordination number) has 60 added to the day, so the day is 61 to 91. It is accepted the same way.
+- Everything is stored in one form, `YYYYMMDDNNNC`, so a search finds the same person whichever form is typed.
+
+![Invalid personnummer in the search box](docs/screenshots/77-pnr-invalid.png)
+
 ## Company name and logo
 
 Under **Setup and settings → Company and logo**, an admin with the setup right uploads, replaces or deletes the logo and sets the company name.

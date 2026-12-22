@@ -1,3 +1,4 @@
+import { looksLikePersonnummer, parsePersonnummer } from "@/lib/personnummer"
 import { useState } from "react"
 import { Ban, Check, CreditCard, Eye, Hourglass, KeyRound, Search, ShieldAlert, Siren, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -207,12 +208,19 @@ export function People() {
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<number | null>(null)
   const { data, error, reload } = useApi<PersonRow[]>(`/api/admin/people?q=${encodeURIComponent(query)}`)
+  const pnr = looksLikePersonnummer(q) ? parsePersonnummer(q) : null      // same rules as the server, for quick feedback
+  const pnrError = pnr && !pnr.ok ? pnr.error : null
   return (
     <>
       <PageHeader title="People" description="Search by name, or by the full personnummer (exact match only)." />
-      <form className="mb-4 flex max-w-md gap-2" onSubmit={(e) => { e.preventDefault(); setQuery(q) }}>
-        <Input placeholder="Name or YYYYMMDD-NNNN" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
-        <Button type="submit" variant="secondary"><Search /> Search</Button>
+      <form className="mb-4 grid max-w-md gap-1.5" onSubmit={(e) => { e.preventDefault(); if (!pnrError) setQuery(pnr?.ok ? pnr.value.formatted : q) }}>
+        <div className="flex gap-2">
+          <Input placeholder="Name or YYYYMMDD-NNNN" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)}
+            aria-invalid={!!pnrError} aria-describedby={pnrError ? "pnr-error" : undefined} />
+          <Button type="submit" variant="secondary" disabled={!!pnrError}><Search /> Search</Button>
+        </div>
+        {pnrError && <p id="pnr-error" role="alert" className="text-destructive text-sm">Not a valid personnummer or samordningsnummer: {pnrError}</p>}
+        {pnr?.ok && pnr.value.coordination && <p className="text-muted-foreground text-sm">Samordningsnummer</p>}
       </form>
       <ErrorNote message={error} />
       <Card className="py-0">

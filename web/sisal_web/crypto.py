@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
-import unicodedata
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
@@ -40,13 +39,10 @@ class DataKey:
 
 
 def normalise_pnr(value: str) -> str:
-    """Personnummer in one form (YYYYMMDDNNNN) before blind indexing, so search is exact."""
-    digits = "".join(c for c in unicodedata.normalize("NFKC", value) if c.isdigit())
-    if len(digits) == 10:     # YYMMDDNNNN: century cannot be guessed safely
-        raise ValueError("Write the personnummer with 12 digits")
-    if len(digits) != 12:
-        raise ValueError("A personnummer has 12 digits")
-    return digits
+    """Personnummer or samordningsnummer in one form (YYYYMMDDNNNN) before blind indexing, so search is exact.
+    Validated in full (check digit, real birth date, century from - or +); raises PersonnummerError (a ValueError)."""
+    from .personnummer import parse
+    return parse(value).digits
 
 
 class KeyRing:

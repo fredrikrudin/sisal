@@ -239,12 +239,12 @@ def test_customer_cannot_exceed_agreement(pub):
 
 def test_pnr_needs_reason_and_is_logged(app):
     c, csrf = _admin(app)
-    people = c.get("/api/admin/people", params={"q": "198504122384"}).json()
+    people = c.get("/api/admin/people", params={"q": "198504122386"}).json()
     assert len(people) == 1 and people[0]["name"] == "Anna Lindqvist"
     pid = people[0]["id"]
     assert c.post(f"/api/admin/people/{pid}/pnr", json={"reason": "x"}, headers={"X-CSRF-Token": csrf}).status_code == 422
     r = c.post(f"/api/admin/people/{pid}/pnr", json={"reason": "Checking identity at reception"}, headers={"X-CSRF-Token": csrf})
-    assert r.json()["pnr"] == "19850412-2384"
+    assert r.json()["pnr"] == "19850412-2386"
     assert c.get("/api/admin/log").json()["sensitive_reads"][0]["reason"] == "Checking identity at reception"
 
 
@@ -294,9 +294,33 @@ def test_compatible_with_sisal_keys():
 
 
 def test_pnr_normalised():
-    assert normalise_pnr("19850412-2384") == "198504122384"
+    assert normalise_pnr("19850412-2386") == "198504122386"
+    assert normalise_pnr("850412-2386") == "198504122386"       # ten digits: century from "-"
     with pytest.raises(ValueError):
-        normalise_pnr("850412-2384")
+        normalise_pnr("19850412-2384")                          # wrong check digit
+
+
+def test_personnummer_vectors():
+    """The same vectors are run against frontend/src/lib/personnummer.ts (npm run test:pnr)."""
+    import json, pathlib
+    from datetime import date
+    from sisal_web.personnummer import parse, PersonnummerError
+    v = json.loads((pathlib.Path(__file__).parent / "personnummer_vectors.json").read_text())
+    today = date.fromisoformat(v["today"])
+    for x in v["valid"]:
+        p = parse(x["in"], today)
+        assert (p.digits, p.masked, p.coordination, p.sex) == (x["digits"], x["masked"], x["coordination"], x["sex"]), x
+    for x in v["invalid"]:
+        with pytest.raises(PersonnummerError, match=x["why"]):
+            parse(x["in"], today)
+
+
+def test_invalid_personnummer_search_says_why(app):
+    c, _ = _admin(app)
+    r = c.get("/api/admin/people", params={"q": "19850412-2384"})
+    assert r.status_code == 400 and "check digit" in r.json()["detail"]
+    with pytest.raises(ValueError):
+        app.state.repo.add_person("Test Person", "19900230-0003", "employee", "Site North")
 
 
 def test_db_connection_always_verified_tls(tmp_path):

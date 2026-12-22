@@ -44,7 +44,11 @@ def dashboard(request: Request, c: Caller = Depends(full_admin_caller)):
 @router.get("/people")
 def people(request: Request, q: str = Query("", max_length=100), c: Caller = Depends(admin_caller)):
     r = request.app.state.repo
-    return [_person(r, p) for p in r.search_people(q) if r.in_scope(c.account, p.id)][:100]
+    try:
+        found = r.search_people(q)
+    except ValueError as e:                             # not a valid personnummer or samordningsnummer
+        raise HTTPException(400, str(e))
+    return [_person(r, p) for p in found if r.in_scope(c.account, p.id)][:100]
 
 
 @router.get("/people/{pid}")
