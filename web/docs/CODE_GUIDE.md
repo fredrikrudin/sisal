@@ -51,6 +51,7 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/settings/…` | admin | `settings_caller` | Admins with the setup right |
 | `/api/branding` | both | none | Anyone: the sign-in page shows the logo |
 | `/api/verify/v1/…` | both | `verify_client` | Systems with a key |
+| `/api/verify/v1/guests`, `/vehicle` | both | `guest_client` | Systems whose key has the scope `guests` |
 
 ### Session stages
 
@@ -76,6 +77,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `branding.py` | Turns an uploaded logo into safe PNGs |
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
+| `mailer.py` | The ticket to a guest and the notice to the person they visit |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
@@ -87,7 +89,9 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Errors:** the repo raises `LookupError` (does not exist), `PermissionError` (a rule forbids it) or `ValueError` (wrong input). The message is shown to the user, so write it for them. Views turn them into 404, 403 or 400; some older views use 400 for all three.
 - **Nobody acts for themselves.** Every approval, hand-over and grant compares `admin.person_id` with the person and with whoever asked.
 - **Issuers** are admins with a narrower role. A new admin function must either use `full_admin_caller` or check `in_scope()`.
-- **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names or personnummer.
+- **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
+- **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
+- **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
 - **Log** every change with `repo.log()`. A full personnummer is read only through `read_pnr()`, which needs a reason.
 - **Secrets shown once** (enrolment codes, verification keys) are stored only as hashes.
 - **Documentation:** a docstring on every module, class and function, and a comment where the reason is not obvious. Every `.sql` file has a `.md` with the same name.

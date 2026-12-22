@@ -1,8 +1,12 @@
 """User view: the card holder's own cards, access, requests and log. Only their own data."""
-from fastapi import APIRouter, Depends, HTTPException, Request
+from datetime import date
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .. import mailer
 from ..deps import Caller, user_caller
+from ..repo import last_day, today
 
 router = APIRouter(prefix="/api/user")
 
@@ -74,3 +78,94 @@ def preview(card_id: int, request: Request, c: Caller = Depends(user_caller)):
     if not card:
         raise HTTPException(404, "No such card")
     return {"layout": r.card_layout(card), "status": card.status}
+
+
+# ------------------------------------------------------------------ my guests
+def _hosted(r, v):
+    """A visit for the person visited: their guest, the days, and whether a card has been issued."""
+    card = next((c for c in reversed(r.cards_of(v.person_id)) if c.status != "ended"), None) if v is r.last_visit(v.person_id) else None
+    return {"id": v.id, "person_id": v.person_id, "guest": r.name(v.person_id), "company": v.company, "site": v.site,
+            "first_day": v.first_day.isoformat(), "last_day": last_day(v).isoformat(), "status": r.visit_status(v),
+            "plate": r.visit_plate(v), "preregistered": v.preregistered, "host_answer": v.host_answer,
+            "needs_answer": bool(v.arrived_at and not v.ended_at and v.host_answer is None),
+            "guest_phone": r.visit_contacts(v)["guest_phone"], "guest_email": r.visit_contacts(v)["guest_email"],
+            "ticket": v.mails.get("ticket"), "card_no": card.card_no if card else None}
+
+
+@router.get("/guests")
+def my_guests(request: Request, c: Caller = Depends(user_caller)):
+    """The people who visit me, the latest 50, and what the form needs."""
+    r = request.app.state.repo
+    mine = r.hosted(c.account.person_id)
+    last = next((v for v in mine if v.preregistered), None)      # my own details, as I gave them last
+    return {"visits": [_hosted(r, v) for v in mine[:50]], "may_preregister": r.may_preregister(c.account),
+            "sites": [l["name"] for l in r.locations if l.get("code")], "home_site": r.people[c.account.person_id].home_site,
+            "today": today().isoformat(), "max_days": r.policy["guest_max_days"],
+            "phone": r.visit_host(last)["phone"] if last else "", "email": r.visit_contacts(last)["host_email"] if last else ""}
+
+
+class PreregisterIn(BaseModel):
+    """name for a new guest, or person_id for one of my earlier guests. plate when they need parking."""
+    name: str | None = Field(default=None, max_length=100)
+    person_id: int | None = None
+    company: str | None = Field(default=None, max_length=100)
+    site: str = Field(max_length=100)
+    phone: str = Field(max_length=30)             # mine
+    email: str = Field(max_length=254)
+    guest_phone: str = Field(max_length=30)
+    guest_email: str = Field(max_length=254)      # the ticket goes here
+    first_day: date
+    last_day: date
+    plate: str | None = Field(default=None, max_length=15)
+
+
+def _guest_action(r, fn):
+    """Run a guest action, and turn its errors into HTTP answers."""
+    try:
+        return _hosted(r, fn())
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/guests")
+def preregister(body: PreregisterIn, request: Request, tasks: BackgroundTasks, c: Caller = Depends(user_caller)):
+    """Register a guest before they come, and send them a ticket. The rules are in DemoRepo.preregister_guest()."""
+    r = request.app.state.repo
+
+    def add():
+        """Save the visit, then send the ticket after the answer."""
+        v = r.preregister_guest(c.account, body.site, body.phone, body.email, body.guest_phone, body.guest_email, body.first_day,
+                                body.last_day, body.name, body.company, body.plate, body.person_id)
+        tasks.add_task(mailer.send, r, v, "ticket")
+        return v
+    return _guest_action(r, add)
+
+
+class AnswerIn(BaseModel):
+    """False means: I do not know this guest."""
+    known: bool
+
+
+@router.post("/guests/{vid}/answer")
+def answer(vid: int, body: AnswerIn, request: Request, c: Caller = Depends(user_caller)):
+    """Acknowledge that my guest has a card and how long it lasts, or say that I do not know them."""
+    r = request.app.state.repo
+    return _guest_action(r, lambda: r.host_answers(c.account, vid, body.known))
+
+
+@router.post("/guests/{vid}/cancel")
+def cancel(vid: int, request: Request, tasks: BackgroundTasks, c: Caller = Depends(user_caller)):
+    """Cancel a guest who has not come yet. They are told, if they had a ticket."""
+    r = request.app.state.repo
+
+    def end():
+        """Cancel, then send the mail after the answer."""
+        v = r.cancel_visit(c.account, vid)
+        if v.mails.get("ticket") == "sent":
+            tasks.add_task(mailer.send, r, v, "cancelled")
+        return v
+    return _guest_action(r, end)

@@ -18,7 +18,8 @@ import { VerifyClients } from "./verify-clients"
 type Zone = { name: string; color: string; min_factors: number }
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
 type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean
-  second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean }
+  second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean
+  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean }
 type All = {
   locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null }[]
   zones: Zone[]
@@ -302,6 +303,30 @@ export function SecurityPolicy() {
             <Label htmlFor="saa" className="font-normal">Access given by an issuer (public areas, parking) needs a second person</Label>
             <Switch id="saa" checked={p.second_approver_access} onCheckedChange={(v) => setP({ ...p, second_approver_access: v })} />
           </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="sag" className="font-normal">A guest's card and access need a second person</Label>
+            <Switch id="sag" checked={p.second_approver_guests} onCheckedChange={(v) => setP({ ...p, second_approver_guests: v })} />
+          </div>
+        </div>
+      </Section>
+      <Section title="Guests" description="A guest gets a temporary card and access that end with the visit.">
+        <div className="grid max-w-2xl gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="igu" className="font-normal">Issuers may register guests at their own site</Label>
+            <Switch id="igu" checked={p.issuer_guests} onCheckedChange={(v) => setP({ ...p, issuer_guests: v })} />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="hpr" className="font-normal">Employees may pre-register their own guests</Label>
+            <Switch id="hpr" checked={p.host_preregister} onCheckedChange={(v) => setP({ ...p, host_preregister: v })} />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="gmd" className="font-normal">Longest visit</Label>
+            <div className="flex items-center gap-2">
+              <Input id="gmd" type="number" className="w-24" min={1} max={365} value={p.guest_max_days} onChange={(e) => setP({ ...p, guest_max_days: Number(e.target.value) })} />
+              <span className="text-muted-foreground w-8 text-sm">days</span>
+            </div>
+          </div>
+          <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>
       </Section>
       <Section title="Issuers and sign-in" description="Guards and helpdesk can be allowed to check an ID document and hand out an enrolment code, so a user can register or replace their second factor. Never for admin accounts, and only at the issuer's own site.">

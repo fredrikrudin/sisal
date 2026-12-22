@@ -30,10 +30,11 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 18 | [directory_links](directory_links.md) | AD, Entra ID and other accounts |
 | 19 | [security_reports](security_reports.md) | Notes, reports and held cards |
 | 20 | [forarbevis](forarbevis.md) | Driving permits |
+| 21 | [guests](guests.md) | Guests, temporary cards, vehicles, e-mail per site |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql` inserts rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql` and `guests.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql
@@ -94,6 +95,7 @@ It must also have the trigger function `stamp_row()`, which fills in the common 
 | `app_admin` | Admin and settings views, issuers included. Also has everything `app_user` has | [admin_accounts](admin_accounts.md) |
 | `app_sync` | Sync to the sites, nightly jobs | [data_access_rights](data_access_rights.md) |
 | `app_scan` | The public scan page | [card_scan](card_scan.md) |
+| `app_api` | Other systems that ask about guests and vehicles | [guests](guests.md) |
 
 ## Objects that later scripts replace
 
@@ -109,7 +111,9 @@ Read the **last** version. The first one is no longer in use.
 | `prepare_site()` | 8 | 13 cards_to_doors |
 | `fetch_package()` | 8 | 9 sync_roles_and_priorities |
 | `order_card()` | 11 | 12 card_zones |
-| `approve_card()` | 11 | 17 issuer_role, 19 security_reports |
+| `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests |
+| `work_ends()`, `protect_card()` | 11 | 21 guests |
+| `fill_card_zones()` | 12 | 21 guests |
 | `card_print_data()` | 12 | 15 card_scan |
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
 
@@ -122,6 +126,7 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 | Issuers can read and change förarbevis clearances | [forarbevis](forarbevis.md#known-gaps) |
 | Nothing checks the clearance when an issuer orders a förarbevis | [forarbevis](forarbevis.md#known-gaps) |
 | A scan of a förarbevis shows zones instead of levels | [forarbevis](forarbevis.md#known-gaps) |
+| Nothing deletes old guest visits | [guests](guests.md#known-gaps) |
 | No application role can block a person or manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
 
 ## Adding or changing a script

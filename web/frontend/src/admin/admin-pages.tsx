@@ -15,7 +15,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
-import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
+import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge, PERSON_KIND } from "@/shared/bits"
+import { VisitFacts, type Visit } from "./visit"
 import { CardDialog } from "./cards"
 import { DirectoryLinks, type DirectoryDefaults, type DirectoryLink } from "./directory-links"
 import { PermitActions } from "./permits"
@@ -67,6 +68,7 @@ type PersonFull = PersonRow & {
   cards: { id: number; card_no: string; status: string; design: string; kind: "id" | "permit"; valid_to: string; end_reason: string | null }[]
   rights: { zone: string; place: string; valid_to: string }[]
   events?: { at: string; door: string; result: string; reason: string }[]   // not for issuers
+  visit: Visit | null                        // guests only: the latest visit
   accounts?: PersonAccount[]
   directory_links?: DirectoryLink[]          // full admins only
   directory_defaults?: DirectoryDefaults
@@ -113,7 +115,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
           <>
             <SheetHeader>
               <SheetTitle className="flex items-center gap-2">{p.name} {p.blocked && <StatusBadge status="blocked" />}</SheetTitle>
-              <SheetDescription>{p.kind === "external" ? "External" : "Employee"}{p.org ? ` · ${p.org}` : ""} · home site {p.home_site}</SheetDescription>
+              <SheetDescription>{PERSON_KIND[p.kind] ?? p.kind}{p.org ? ` · ${p.org}` : ""} · home site {p.home_site}</SheetDescription>
             </SheetHeader>
             <div className="grid gap-6 px-4 pb-6">
               <ErrorNote message={err} />
@@ -126,12 +128,13 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   ? <Button variant="outline" size="sm" onClick={() => void block(false)}><Check /> Lift block</Button>
                   : <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockOpen(true) }}><Ban /> Block</Button>)}
               </div>
-              {!p.blocked && (
+              {p.visit && <VisitFacts visit={p.visit} />}
+              {!p.blocked && (!p.visit || !["ended", "overdue"].includes(p.visit.status)) && (
                 <IssueActions personId={p.id} name={p.name} kind={p.kind} hasActiveCard={p.cards.some((c) => c.kind === "id" && c.status === "active")}
                   cardOnWay={p.cards.some((c) => c.kind === "id" && ["ordered", "approved", "produced"].includes(c.status))}
                   onDone={(cardId) => { void reload(); onChanged(); if (cardId) setCardOpen(cardId) }} />
               )}
-              {!p.blocked && p.cards.some((c) => c.kind === "id" && c.status !== "ended") && (
+              {!p.blocked && p.kind !== "guest" && p.cards.some((c) => c.kind === "id" && c.status !== "ended") && (
                 <PermitActions personId={p.id} name={p.name} onDone={(cardId) => { void reload(); if (cardId) setCardOpen(cardId) }} />
               )}
               <div>

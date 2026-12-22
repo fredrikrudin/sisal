@@ -4,7 +4,7 @@ Separate accounts for administration. After this script, ordinary people have no
 
 | | |
 |---|---|
-| Runs in | Central database, script 10 of 20. Run as the owner of the tables |
+| Runs in | Central database, script 10 of 21. Run as the owner of the tables |
 | Needs | [sync_roles_and_priorities](sync_roles_and_priorities.md). `data_grant` must be **empty** |
 | Creates role | `app_admin` (`NOLOGIN`, member of `app_user`) |
 | Next | [issued_cards](issued_cards.md) |

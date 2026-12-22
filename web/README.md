@@ -4,7 +4,7 @@ This is the web front end for SISAL (Secure Identity System Authenticated Logon)
 
 | Site | View | For |
 |---|---|---|
-| `sisal.example.com` | **User** | Card holders: their cards (report one lost), their access, access requests, their own door log, and their passkeys and authenticator app |
+| `sisal.example.com` | **User** | Card holders: their cards (report one lost), their access, access requests, their own door log, their guests, and their passkeys and authenticator app |
 | `sisal.example.com` | **Customer** | Partner companies: the agreement, their staff, orders and costs. They can register people and order access, but **never grant it** |
 | `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals, **card printing** and the log |
 | `admin.sisal.example.com` | **Setup and settings** | Places and zones, doors (factors and offline limit), access groups, card designs, identity providers, admin rights (two-person confirmation), emergency-use review, sites and the security policy |
@@ -92,7 +92,7 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 
 | An issuer can | An issuer cannot |
 | --- | --- |
-| Find people at their own site, and see their cards and access | Create a person (no `basic/create` right) |
+| Find people at their own site, and see their cards and access | Create a person, other than a guest |
 | Issue a first card, and reissue one that is lost, stolen, damaged or due for renewal | See a personnummer, block anyone, or read the log |
 | Approve, print and hand over cards, with an ID check | Give any zone other than public areas and parking |
 | Give access to **public areas and parking** at their site, for 1 to 365 days | Handle their own card or access, or use the settings |
@@ -193,6 +193,79 @@ The person is found only through a linked directory account, never by name or pe
 ![Förarbevis next to the ID card](docs/screenshots/92-forarbevis-card.png)
 ![Issuer issuing a cleared level](docs/screenshots/90-permit-issuer.png)
 
+## Guests
+
+A guest gets a **temporary card** and access that both end with the visit, at midnight after the last day. SISAL keeps who they visit and a phone number to that person, which the desk sees in the guest list, on the visit and next to the card.
+
+| Step | Who | What happens |
+|---|---|---|
+| Pre-register (optional) | The host, under **My guests** | The guest gets a ticket by e-mail. No card and no access yet |
+| Arrival | The desk, under **Guests** | *Arrived* for an expected guest, or *Register guest* for one who just came. The card is ordered and the access is asked for |
+| Approval | Someone else at the site | Approves card and access in one step. **Not needed for a pre-registered guest**: the host and the desk are already two people |
+| Hand-over | The desk | ID check. The host gets an e-mail that the card is issued and for how long |
+| Acknowledge | The host | "Yes, my guest", or "I don't know this guest", which stops the card from being printed or handed over and shows in red at the desk |
+| Check-out | The desk | Card and access stop at once. A card that is not given back counts as lost |
+
+- **The card** says GUEST where the photo is, since no photo is taken. A guest who needs parking has a car symbol and the number plate there too. The host's phone number is not printed.
+- **Parking** needs a number plate. On arrival the desk can correct it, if the guest came in another car.
+- **Guest status** shows who is here, who is expected, every vehicle and whether it may park now. It is for signed-in admins and issuers and updates every 30 seconds.
+- **Settings**, under Security policy: issuers may register guests (on), employees may pre-register (on), a guest's card and access need a second person (on), and the longest visit (30 days).
+- The acknowledgement is a record. It does not replace the approval.
+- A guest has no personnummer in SISAL, and gets no förarbevis.
+
+Demo: sign in as `adm-sara`. Maria Sandell (DEM 01A) is on site and Peter Hallberg (XYZ 98A) is expected. `anna` is their host.
+
+| Guest card with parking | Guests | Guest status |
+| --- | --- | --- |
+| ![](docs/screenshots/93-guest-card.png) | ![](docs/screenshots/94-guests.png) | ![](docs/screenshots/95-guest-status.png) |
+
+| Register at the desk | Pre-register, as the host | My guests |
+| --- | --- | --- |
+| ![](docs/screenshots/96-guest-register.png) | ![](docs/screenshots/97-guest-preregister.png) | ![](docs/screenshots/98-my-guests.png) |
+
+### E-mail to guest and host
+
+| Mail | To | When |
+|---|---|---|
+| Ticket, with a QR code | Guest | At pre-registration, otherwise when the card is handed over |
+| Card issued, and until when | Host | When the card is handed over |
+| Cancelled | Guest | When the host cancels a visit that had a ticket |
+
+The ticket helps the desk find the visit. It opens no doors. At the desk the e-mail addresses are optional, and without one no mail is sent. A mail that fails never stops the visit; the visit shows what happened. The texts are in English.
+
+- **Settings > E-mail (SMTP):** one default server, and for each site either *Use the default* or a server of its own. A site never uses the default server's password. **Test connection** and **Send** test the one you are looking at, and the installation check tests all of them.
+- **Settings > Sent e-mail:** time, kind, site, server and outcome for the latest mails. It holds **no personal data**: no names, addresses or text.
+
+![SMTP per site](docs/screenshots/99-smtp-site.png)
+
+### API for guests and vehicles
+
+The key needs the scope **guests** (Settings > Cards and sign-in). Give it to few systems, because the guest list holds names and phone numbers.
+
+```
+GET /api/verify/v1/guests?site=Site%20North        (site is optional)
+Authorization: Bearer svk_...
+```
+
+```json
+{"checked_at": "...", "guests": [{"ref": "<uuid>", "guest": "Maria Sandell", "company": "Exempel AB", "site": "Site North",
+  "host": {"name": "Anna Lindqvist", "phone": "+46 ..."}, "status": "on_site", "first_day": "2026-12-22", "last_day": "2026-12-22",
+  "vehicle": {"plate": "DEM 01A", "parking_allowed": true}}]}
+```
+
+`status` is `expected`, `missed`, `waiting` (for approval), `ready` (card to hand over), `on_site` or `overdue` (not checked out).
+
+```
+POST /api/verify/v1/vehicle
+{"plate": "dem-01a", "site": "Site North"}
+```
+
+```json
+{"checked_at": "...", "known": true, "parking_allowed": true, "expected_today": false, "site": "Site North", "last_day": "2026-12-22"}
+```
+
+The vehicle answer has no names, so it suits a parking barrier. An unknown car gets `false`. Spaces, dashes and case do not matter. Demo key: `svk_demo-parking-barrier-2026`. Database: [`db/guests.sql`](../db/guests.sql).
+
 ## Directory accounts (AD, Entra ID, other)
 
 A person can be linked to their accounts in other directories. These links are used for matching and sync only. They never let anyone sign in: sign-in identities are a separate thing (`person_identity` in `db/holder_identities.sql`).
@@ -211,7 +284,7 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 ## Database, e-mail and installation check (Settings)
 
 - **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
-- **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
+- **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
 - **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
 ![Installation check](docs/screenshots/86-install-check.png)
@@ -289,7 +362,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 84 security, rule, card, scan, enrolment, logo, verification and issuer tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, guest, scan, enrolment, logo, verification and issuer tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
@@ -298,9 +371,10 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
 2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
-4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
-5. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-6. **An independent penetration test before launch**, as the design concept recommends.
+4. **Automatic deletion of old guest visits.** Decide how long to keep them.
+5. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
+6. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
+7. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 

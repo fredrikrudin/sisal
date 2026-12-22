@@ -2,6 +2,7 @@
 
 import { Badge } from "@/components/ui/badge"
 import { fmtDate, useApi } from "@/lib/use-api"
+import { PERSON_KIND } from "@/shared/bits"
 import { CardFront, type CardLayout } from "@/shared/id-card"
 
 type Identity = {
@@ -56,7 +57,7 @@ export function IdentityCheck({ personId }: { personId: number }) {
           <Fact k="Name" v={f.name} />
           <Fact k="Personnummer" v={<span className="font-mono">{f.pnr_masked ?? "Not stored"}</span>} />
           <Fact k={f.org ? "Company" : "Title"} v={f.org ?? f.role ?? "–"} />
-          <Fact k="Type" v={f.kind === "external" ? "External" : "Employee"} />
+          <Fact k="Type" v={PERSON_KIND[f.kind] ?? f.kind} />
           <Fact k="Home site" v={f.home_site} />
           {d.old_card && <Fact k="Card number" v={<span className="font-mono">{d.old_card.card_no}</span>} />}
           {d.old_card?.handed_over_by && <Fact k="Handed over by" v={`${d.old_card.handed_over_by}${d.old_card.id_check ? `, after ${ID_DOC[d.old_card.id_check] ?? d.old_card.id_check}` : ""}`} />}

@@ -4,7 +4,7 @@ The issuer role for a guard or helpdesk, and the settings for when a second pers
 
 | | |
 |---|---|
-| Runs in | Central database, script 17 of 20 |
+| Runs in | Central database, script 17 of 21 |
 | Needs | [keys_and_certificates](keys_and_certificates.md). **Set `app.actor_id` first**, or the script fails |
 | Next | [directory_links](directory_links.md) |
 
@@ -27,7 +27,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sq
 
 It also removes the constraint `card_two_person` from `issued_card`, so that the setting `card_order` decides, and replaces `approve_card()` and the two row rules for writing `access_right`.
 
-**What an issuer cannot do:** create people, see a personnummer, block anyone, read the log, or handle their own card or access.
+**What an issuer cannot do:** create people other than [guests](guests.md), see a personnummer, block anyone, read the log, or handle their own card or access.
 
 ## After running it
 
@@ -48,4 +48,4 @@ Then give the role per site with `admin_right`, and let a second person confirm 
 
 ## Changed later by
 
-`approve_card()` is replaced again in [security_reports](security_reports.md), which adds held cards.
+`approve_card()` is replaced again in [security_reports](security_reports.md), which adds held cards, and in [guests](guests.md), which adds guests. The role also gets the right `guest` there.

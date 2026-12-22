@@ -4,7 +4,7 @@ Decides who may see and change which data, by role and by place, with row-level 
 
 | | |
 |---|---|
-| Runs in | Central database, script 7 of 20. Run as the owner of the tables |
+| Runs in | Central database, script 7 of 21. Run as the owner of the tables |
 | Needs | [id06_data](id06_data.md), PostgreSQL 15 or later |
 | Creates roles | `app_user`, `app_sync` (both `NOLOGIN`) |
 | Next | [access_groups_and_site_sync](access_groups_and_site_sync.md) |

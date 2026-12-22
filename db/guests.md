@@ -1,0 +1,90 @@
+# guests.sql
+
+Guests and their visits: who they visit, a phone number to that person, a temporary card, parking, and the e-mail settings per site.
+
+| | |
+|---|---|
+| Runs in | Central database, script 21 of 21 |
+| Needs | [forarbevis](forarbevis.md). **Set `app.actor_id` first**, or the script fails |
+| Data class added | `guest` |
+| Role added | `app_api`, for other systems that ask about guests and vehicles |
+
+```bash
+PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f guests.sql
+```
+
+## What it creates
+
+| Object | Purpose |
+|---|---|
+| `guest_visit` | One visit: guest, site, host, contact details, days, number plate and ticket code. |
+| `guest_visit_zone` | The access asked for. It is given when the card is approved. |
+| `guest_policy` | One row: may issuers register guests, may employees pre-register, and the longest visit. |
+| `approval_policy` row `guest` | Does a guest's card need a second person? On from the start. |
+| `zone.guest_default`, `zone.is_parking` | Which zones a pre-registered guest gets, and which one needs a number plate. |
+| `issued_card.visit_id` | Marks a guest's card. Only such a card may lack a photo. |
+| `smtp_server` | The default mail server, and one of its own for each site that needs it. |
+| `mail_log`, `guest_visit_mail` | Sent e-mail, and whether the ticket and notice of a visit went out. |
+
+## The life of a visit
+
+```
+host:  preregister_guest() ─► expected ─► guest_arrived() ─┐
+desk:  register_guest() ───────────────────────────────────┴► order_guest_card() ─► approve_card() ─► card_produced()
+                                                                 ─► hand_over_card() ─► on_site ─► check_out_guest()
+```
+
+`visit_status(visit)` answers `expected`, `missed`, `waiting`, `ready`, `on_site`, `overdue` or `ended`.
+
+| Function | Who |
+|---|---|
+| `register_guest(...)`, `guest_arrived(visit, plate)`, `order_guest_card(...)`, `check_out_guest(visit, returned)` | Right `guest` at the site. Issuers only while `issuer_guests` is on |
+| `preregister_guest(...)`, `answer_visit(visit, known)`, `cancel_visit(visit)` | The host. Only employees can pre-register |
+| `guests_now(site)`, `find_vehicle(plate_bidx, site)` | `app_api` |
+| `smtp_for(site)`, `log_mail(...)` | The application, when it sends mail |
+
+## Rules worth knowing
+
+- **Card and access end with the visit**, at midnight Swedish time after the last day. `limit_guest_access()` shortens anything longer, whoever gives it, and refuses access without a visit going on.
+- **Two people.** A guest registered at the desk needs a second person to approve. When the host pre-registered the guest, the host counts as the one who ordered the card, so the desk can approve it alone. If the desk admin *is* the host, someone else must approve.
+- The host's acknowledgement is a record. It does not replace the approval. A host who answers that they do not know the guest stops the card from being printed and handed over.
+- Parking needs a number plate, and a number plate needs parking.
+- At check-out, a card that is not given back is ended as `lost`, which sends it first in the queue to the doors.
+- A guest has one open visit at a time. A visit cannot be rewritten or extended: end it and register a new one.
+- The ticket code only helps the desk find the visit. It opens nothing.
+
+## E-mail
+
+- A site with no row in `smtp_server` uses the default, the row where `location_id` is empty. Set `retired_at` on a site's row to go back to the default.
+- A site never uses the default server's password. Changing `host` clears the stored password unless a new one is given in the same `UPDATE`.
+- **`mail_log` holds no personal data:** no name, address, text, person or visit. `error` takes only SISAL's own texts, since a server's answer often repeats the address.
+
+## Encryption
+
+The application encrypts these with the place `guest_visit.<column>:<public_ref>`: `host_name_enc`, `host_phone_enc`, `host_email_enc`, `guest_phone_enc`, `guest_email_enc`, `company_enc` and `plate_enc`. That is why the functions take `p_ref` from the application. `plate_bidx` is the blind index of the plate without spaces and dashes.
+
+## After running it
+
+```sql
+UPDATE zone SET guest_default = true WHERE name = 'Common areas';
+UPDATE zone SET is_parking    = true WHERE name = 'Parking';
+```
+
+1. Add a card design for guests in `card_design`, with its own `credential_type_id`.
+2. The issuer role gets the right `guest`. Give it to your admin roles too, in `data_role_permission`.
+3. Create a login that is a member of `app_api` for the API.
+
+## Replaces
+
+`work_ends()`, `protect_card()`, `fill_card_zones()` and `approve_card()`. Employee and contractor cards follow the same rules as before.
+
+## Good to know
+
+- Call `order_guest_card()` in the same transaction as `register_guest()` or `guest_arrived()`. If no second person is needed, call `approve_card()` there too.
+- `register_guest()` creates the `person` with `id`, `name_enc` and `key_id` only. If your base schema requires more columns, such as a personnummer, adjust the `INSERT` in `add_visit()`.
+
+## Known gaps
+
+- **Nothing deletes old visits.** Decide how long to keep them, and add a nightly job. The guest's name stays in `person`.
+- `mail_log` is not trimmed. The demo keeps the latest 1,000 rows.
+- A site that has had guests keeps seeing them in search, since `person_location` keeps the row.

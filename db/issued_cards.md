@@ -4,7 +4,7 @@ Photos, card designs and the ID cards themselves, from order to destruction.
 
 | | |
 |---|---|
-| Runs in | Central database, script 11 of 20 |
+| Runs in | Central database, script 11 of 21 |
 | Needs | [admin_accounts](admin_accounts.md) |
 | Data classes added | `photo`, `card` |
 | Next | [card_zones](card_zones.md) |
@@ -67,5 +67,6 @@ ordered ──► approved ──► produced ──► active ──► ended �
 | Object | Replaced in |
 |---|---|
 | `order_card()` | [card_zones](card_zones.md) adds the site |
-| `approve_card()` | [issuer_role](issuer_role.md) follows the second-approver setting and removes the constraint `card_two_person`; [security_reports](security_reports.md) adds held cards |
+| `approve_card()` | [issuer_role](issuer_role.md) follows the second-approver setting and removes the constraint `card_two_person`; [security_reports](security_reports.md) adds held cards; [guests](guests.md) adds guests |
+| `work_ends()`, `protect_card()` | [guests](guests.md): a visit counts as work, and a guest's card has no photo |
 | `issued_card` | [card_zones](card_zones.md), [card_scan](card_scan.md) and [security_reports](security_reports.md) add columns. The last one also limits which columns `app_user` may read |

@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from argon2 import PasswordHasher
 
-from .repo import Account, Card, DemoRepo, Event, Org, Request, Right, now
+from .repo import Account, Card, DemoRepo, Event, Org, Request, Right, now, today
 
 # Demo sign-ins (demo mode only; see README). The TOTP secrets go into any authenticator app.
 DEMO = {
@@ -28,6 +28,7 @@ DEMO_ENROL = {
 # Demo key for the card verification API (demo only; real keys are random and shown once)
 DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
 DEMO_TRAINING_KEY = "svk_demo-training-system-2026"     # may set förarbevis clearances
+DEMO_GUEST_KEY = "svk_demo-parking-barrier-2026"        # may read guests and their vehicles
 
 
 def seed(repo: DemoRepo) -> None:
@@ -189,6 +190,18 @@ def seed(repo: DemoRepo) -> None:
                               (omar, "Office", "Site South", 1), (pia, "Office", "Site North", 1), (pia, "Technical", "Site North", 1),
                               (jon, "Office", "Site North", 1)):
         repo.rights.append(Right(repo.next_id(), p.id, zone, place, t + timedelta(days=365 if zone == "Common areas" else random.Random(f"{p.id}{zone}").randint(100, 300)), f))
+
+    # Guests: Maria is here now and visits Anna, who has not acknowledged it yet. Peter is pre-registered by Anna.
+    # Phone numbers are from the range reserved for fiction; the plates and people are made up.
+    _, guest_card = repo.register_guest(erik_adm, "Site North", "", "+46 70 174 06 05", "+46 70 174 06 08", today(), ["Common areas", "Parking"],
+                                        name="Maria Sandell", company="Exempel AB", host_person_id=anna.id, plate="DEM 01A",
+                                        host_email="anna.lindqvist@example.com", guest_email="maria.sandell@example.com")
+    guest_card.status, guest_card.approved_by, guest_card.id_check = "active", lisa.id, "driving_licence"
+    guest_card.handed_over_by = lisa.id
+    repo.preregister_guest(repo.account_by_username("anna"), "Site North", "+46 70 174 06 05", "anna.lindqvist@example.com",
+                           "+46 70 174 06 09", "peter.hallberg@example.com", today(), today() + timedelta(days=2),
+                           "Peter Hallberg", "Provkonsult AB", "XYZ 98A")
+    repo.add_verify_client("Parking barrier (demo)", ["guests"], "setup", DEMO_GUEST_KEY)
 
     repo.requests += [
         Request(repo.next_id(), anna.id, "Access: Technical", "Site North", "Maintenance of the ventilation project", anna.id, created_at=t - timedelta(hours=5)),

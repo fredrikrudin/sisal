@@ -40,7 +40,7 @@ These direct dependencies are not stored in this repository. `pip` and `npm` dow
 | MIT | FastAPI, Pydantic, argon2-cffi, PyOTP | React, React Router, Radix UI, Tailwind CSS, @simplewebauthn/browser, clsx, input-otp, tailwind-merge, tw-animate-css |
 | BSD-3-Clause | Starlette, Uvicorn, webauthn | |
 | BSD | segno | |
-| Apache-2.0 | | class-variance-authority |
+| Apache-2.0 | tzdata | class-variance-authority |
 | Apache-2.0 or BSD-3-Clause | cryptography | |
 | MIT-CMU | Pillow | |
 | ISC | | lucide-react |

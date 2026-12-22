@@ -1,9 +1,12 @@
 """Admin view: people, cards, approvals, blocks and logs. Admin host only, passkey only."""
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from datetime import date
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from .. import mailer
 from ..deps import Caller, admin_caller, full_admin_caller
-from ..repo import now
+from ..repo import last_day, now, today
 
 router = APIRouter(prefix="/api/admin")
 
@@ -14,6 +17,8 @@ def _person(r, p, full=False, issuer=False):
     out = {"id": p.id, "name": r.name(p.id), "kind": p.kind, "home_site": p.home_site, "blocked": p.blocked,
            "org": r.orgs[p.org_id].name if p.org_id else None, "has_pnr": p.pnr_enc is not None}
     if full:
+        v = r.last_visit(p.id)
+        out["visit"] = _visit(r, v) if v else None
         out["cards"] = [{"id": c.id, "card_no": c.card_no, "status": c.status, "design": c.design, "kind": c.kind,
                          "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason} for c in r.cards_of(p.id)]
         out["rights"] = [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)]
@@ -32,6 +37,22 @@ def _person(r, p, full=False, issuer=False):
                                                 for e in r.enrolments)}
                            for a in r.accounts.values() if a.person_id == p.id and not (issuer and a.kind == "admin")]
     return out
+
+
+def _visit(r, v):
+    """A guest's visit for JSON, with the host's phone number and the car."""
+    card = next((c for c in reversed(r.cards_of(v.person_id)) if c.status != "ended"), None) if v is r.last_visit(v.person_id) else None
+    plate = r.visit_plate(v)
+    return {"id": v.id, "person_id": v.person_id, "guest": r.name(v.person_id), "company": v.company, "site": v.site,
+            "host": r.visit_host(v), **r.visit_contacts(v), "code": v.code, "mails": v.mails, "host_in_sisal": v.host_person_id is not None, "host_answer": v.host_answer,
+            "preregistered": v.preregistered, "first_day": v.first_day.isoformat(), "last_day": last_day(v).isoformat(),
+            "arrived_at": v.arrived_at.isoformat() if v.arrived_at else None, "ended_at": v.ended_at.isoformat() if v.ended_at else None,
+            "status": r.visit_status(v), "card_returned": v.card_returned, "registered_by": r.name(v.registered_by),
+            "vehicle": {"plate": plate, "parking_allowed": r.parking_allowed(v)} if plate else None,
+            "card": {"id": card.id, "card_no": card.card_no, "status": card.status} if card else None,
+            "zones": [] if v.ended_at else sorted({x.zone for x in r.rights_of(v.person_id)}) if v.arrived_at else [],
+            "zones_waiting": v.zones if not v.arrived_at else [] if v.ended_at
+                             else sorted({q.what.split(":", 1)[-1].strip() for q in r.guest_requests(v.person_id)})}
 
 
 @router.get("/dashboard")
@@ -348,10 +369,11 @@ def _card_out(r, c, admin):
             "layout": r.card_layout(c), "frozen": c.printed is not None,
             "may_print": not blockers, "print_blockers": blockers,
             "note": c.note, "held": c.held,
+            "visit": _visit(r, r.last_visit(c.person_id)) if r.last_visit(c.person_id) else None,
             "report": next(({"id": x["id"], "status": x["status"]} for x in r.security_reports if x["card_id"] == c.id), None),
             "may_approve": c.status == "ordered" and admin.person_id != c.person_id
                            and (not c.held or (not r.is_issuer(admin) and admin.person_id != c.ordered_by))
-                           and (admin.person_id != c.ordered_by or (not r.policy["second_approver_cards"] and not c.held)),
+                           and (admin.person_id != c.ordered_by or (not r.needs_second_for_card(c.person_id) and not c.held)),
             "may_hand_over": c.status == "produced" and admin.person_id != c.person_id}
 
 
@@ -371,6 +393,7 @@ def grant_options(request: Request, c: Caller = Depends(admin_caller)):
     return {"role": c.account.admin_role, "zones": r.grantable_zones(c.account), "places": r.grantable_places(c.account),
             "designs": r.issuable_designs(c.account),
             "second_approver_cards": r.policy["second_approver_cards"], "issuer_enrolment": r.policy["issuer_enrolment"],
+            "second_approver_guests": r.policy["second_approver_guests"],
             "second_approver_access": r.is_issuer(c.account) and r.policy["second_approver_access"]}
 
 
@@ -415,6 +438,91 @@ def give_access(pid: int, body: AccessIn, request: Request, c: Caller = Depends(
         raise HTTPException(403, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ------------------------------------------------------------------ guests
+@router.get("/guests")
+def guests(request: Request, c: Caller = Depends(admin_caller)):
+    """Open visits, and the 100 latest ended ones. Issuers see their own site."""
+    r = request.app.state.repo
+    vs = r.visits_for(c.account)
+    return {"open": [_visit(r, v) for v in vs if not v.ended_at],
+            "ended": [_visit(r, v) for v in vs if v.ended_at][:100],
+            "may_register": r.may_register_guests(c.account), "max_days": r.policy["guest_max_days"],
+            "today": today().isoformat(),
+            "second_approver": r.policy["second_approver_guests"], "zones": r.grantable_zones(c.account),
+            "sites": [l["name"] for l in r.locations if l.get("code") and r.place_in_scope(c.account, l["name"])]}
+
+
+class GuestIn(BaseModel):
+    """name for a new guest, or person_id for one who has been here before. host_person_id when the host was picked
+    from SISAL; then the name comes from there."""
+    name: str | None = Field(default=None, max_length=100)
+    person_id: int | None = None
+    company: str | None = Field(default=None, max_length=100)
+    site: str = Field(max_length=100)
+    host_name: str = Field(default="", max_length=100)
+    host_person_id: int | None = None
+    host_phone: str = Field(max_length=30)
+    host_email: str | None = Field(default=None, max_length=254)    # for the notice that the card is issued
+    guest_phone: str = Field(max_length=30)
+    guest_email: str | None = Field(default=None, max_length=254)   # for the ticket
+    last_day: date
+    zones: list[str] = Field(default_factory=list, max_length=20)
+    plate: str | None = Field(default=None, max_length=15)      # needed with parking, and only then
+
+
+@router.post("/guests")
+def register_guest(body: GuestIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Register a guest with a temporary card and access. The rules are in DemoRepo.register_guest()."""
+    r = request.app.state.repo
+    try:
+        v, _ = r.register_guest(c.account, body.site, body.host_name, body.host_phone, body.guest_phone, body.last_day, body.zones,
+                                body.name, body.company, body.host_person_id, body.person_id, body.plate, body.host_email, body.guest_email)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _visit(r, v)
+
+
+class ArrivedIn(BaseModel):
+    """plate only when it differs from the pre-registered one."""
+    plate: str | None = Field(default=None, max_length=15)
+
+
+@router.post("/guests/{vid}/arrived")
+def guest_arrived(vid: int, body: ArrivedIn, request: Request, c: Caller = Depends(admin_caller)):
+    """A pre-registered guest is at the desk: order the card and give the access."""
+    r = request.app.state.repo
+    try:
+        r.guest_arrived(vid, c.account, body.plate)
+        return _visit(r, r.visit(vid, c.account))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class CheckOutIn(BaseModel):
+    """False when the guest left without giving the card back."""
+    card_returned: bool
+
+
+@router.post("/guests/{vid}/check-out")
+def check_out(vid: int, body: CheckOutIn, request: Request, c: Caller = Depends(admin_caller)):
+    """End the visit. The card and the access stop at once."""
+    r = request.app.state.repo
+    try:
+        return _visit(r, r.end_visit(vid, c.account, body.card_returned))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
 
 
 @router.get("/scan/{qr_ref}")
@@ -471,8 +579,9 @@ class HandOverIn(BaseModel):
 
 
 @router.post("/cards/{card_id}/hand-over")
-def card_hand_over(card_id: int, body: HandOverIn, request: Request, c: Caller = Depends(admin_caller)):
-    """Hand over a printed card. It starts to work now."""
+def card_hand_over(card_id: int, body: HandOverIn, request: Request, tasks: BackgroundTasks, c: Caller = Depends(admin_caller)):
+    """Hand over a printed card. It starts to work now. For a guest, the person visited gets an e-mail."""
     r = request.app.state.repo
-    _card_action(lambda: r.hand_over(card_id, c.account, body.id_check))
+    card = _card_action(lambda: r.hand_over(card_id, c.account, body.id_check))
+    tasks.add_task(mailer.card_handed_over, r, card.person_id)
     return _card_out(r, r.card(card_id), c.account)
