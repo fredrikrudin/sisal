@@ -1,7 +1,7 @@
 name: Demo image
 
-# Pull requests: run the tests, build the image and check it.
-# main: the same, then publish to ghcr.io/fredrikrudin/sisal-demo. A new package starts as private.
+# Runs the tests, builds the image and checks it. Nothing is published: a package created by a
+# workflow takes the repository's visibility, and a public package can't be made private again.
 on:
   pull_request:
     paths: ["web/**", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
@@ -18,7 +18,6 @@ concurrency:
 
 jobs:
   check:
-    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -28,27 +27,3 @@ jobs:
       - run: docker build -f web/Dockerfile --target test .
       - run: docker build -f web/Dockerfile --target demo -t sisal-demo .
       - run: web/deploy/demo-smoke-test.sh sisal-demo
-
-  publish:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: write
-    env:
-      IMAGE: ghcr.io/fredrikrudin/sisal-demo
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: docker build -f web/Dockerfile --target test .
-      - run: docker build -f web/Dockerfile --target demo -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
-      - run: web/deploy/demo-smoke-test.sh "$IMAGE:$GITHUB_SHA"
-      - name: Publish the image that was just checked
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$GITHUB_SHA"
-          docker push "$IMAGE:latest"

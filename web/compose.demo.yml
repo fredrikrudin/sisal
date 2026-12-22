@@ -3,7 +3,7 @@ name: sisal-demo
 
 services:
   demo:
-    image: ghcr.io/fredrikrudin/sisal-demo:latest
+    image: sisal-demo
     build:
       context: ..
       dockerfile: web/Dockerfile
