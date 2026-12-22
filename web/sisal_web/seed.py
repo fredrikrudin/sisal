@@ -27,6 +27,7 @@ DEMO_ENROL = {
 }
 # Demo key for the card verification API (demo only; real keys are random and shown once)
 DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
+DEMO_TRAINING_KEY = "svk_demo-training-system-2026"     # may set förarbevis clearances
 
 
 def seed(repo: DemoRepo) -> None:
@@ -84,6 +85,9 @@ def seed(repo: DemoRepo) -> None:
         # Proposal (Pezon 2026-12-22: "temporary cards, yet to be designed"): 1 to 365 days, chosen at issue
         {"id": 4, "name": "Temporary", "type": "temporary", "color": "#006D77", "band": "#006D77", "tint": "#CDE6E8", "label": "TEMPORARY",
          "valid_years": 0, "max_days": 365},
+        # Proposal (Pezon 2026-12-22): förarbevis, its own card; the zone area shows the permit levels instead
+        {"id": 5, "name": "Förarbevis", "type": "permit", "color": "#F2B705", "band": "#F2B705", "band_text": "#14171A", "label_color": "#7A5900",
+         "tint": "#FBEBB5", "label": "FÖRARBEVIS", "valid_years": 2},
     ]
     repo.providers = [
         {"id": 1, "name": "Entra ID", "kind": "oidc", "use": "Employees", "status": "active"},
@@ -147,6 +151,7 @@ def seed(repo: DemoRepo) -> None:
     repo.issue_enrolment(erik_adm, None, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-erik"])
     repo.issue_enrolment(lisa_adm, erik_adm, "national_id", "first", timedelta(days=30), DEMO_ENROL["adm-lisa"])
     repo.add_verify_client("Reception tablet, Site North", ["reason"], "setup", DEMO_VERIFY_KEY)
+    repo.add_verify_client("Training system (demo)", ["permit_clearance"], "setup", DEMO_TRAINING_KEY)
     repo.issue_enrolment(omar_acc, erik_adm, "driving_licence", "first", timedelta(days=30), DEMO_ENROL["omar"])
 
     # Card numbers: 8 characters without look-alikes (0/O, 1/I), printed as XXXX-XXXX
@@ -157,6 +162,19 @@ def seed(repo: DemoRepo) -> None:
     repo.cards.append(Card(repo.next_id(), "C8KS-2VQ5", sam.id, "Contractor", "ordered", t + timedelta(days=365), ordered_by=pia.id))
     repo.cards.append(Card(repo.next_id(), "8MRW-5JH7", omar.id, "Employee", "approved", t + timedelta(days=700),
                            ordered_by=lisa.id, approved_by=anna.id))
+    # Förarbevis levels: EXAMPLE values until Pezon names the real levels and vehicle types
+    ex = lambda *lv: {"levels": [{"code": c, "name": n, "description": ""} for c, n in lv], "example": True}
+    repo.permit_schemes = {
+        "site:Site North": ex(("A", "Pallyftare, låglyftande"), ("B", "Motviktstruck"), ("C", "Skjutstativtruck"),
+                             ("D", "Hjullastare"), ("E", "Personbil inom området")),
+        "site:Site South": ex(("A", "Pallyftare, låglyftande"), ("B", "Motviktstruck"), ("S", "Saxlift")),
+        f"org:{org.id}": ex(("M", "Mobilkran"), ("T", "Teleskoplastare")),
+    }
+    jon_permit = Card(repo.next_id(), "F4RB-7KQ2", jon.id, "Förarbevis", "active", t + timedelta(days=500), kind="permit",
+                      permit={"owner": "site:Site North", "owner_name": "Site North",
+                              "levels": [{"code": "A", "name": "Pallyftare, låglyftande"}, {"code": "B", "name": "Motviktstruck"}]})
+    repo.cards.append(jon_permit)
+    repo.set_clearance(pia.id, "site:Site North", "B", True, "api:Training system (demo)")      # Pia passed counterbalance training
     jon_photo = repo.people[jon.id]
     jon_photo.photo_status = "new"
 

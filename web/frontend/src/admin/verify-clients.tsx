@@ -18,6 +18,7 @@ export function VerifyClients() {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
   const [reason, setReason] = useState(false)
+  const [permits, setPermits] = useState(false)
   const [key, setKey] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   async function act(fn: () => Promise<unknown>) {
@@ -30,12 +31,12 @@ export function VerifyClients() {
       <ErrorNote message={err} />
       {data?.length ? (
         <Table>
-          <TableHeader><TableRow><TableHead>System</TableHead><TableHead>Sees reason</TableHead><TableHead>Checks</TableHead><TableHead>Last used</TableHead><TableHead /></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>System</TableHead><TableHead>Rights</TableHead><TableHead>Checks</TableHead><TableHead>Last used</TableHead><TableHead /></TableRow></TableHeader>
           <TableBody>
             {data.map((c) => (
               <TableRow key={c.id} className={c.revoked ? "opacity-50" : ""}>
                 <TableCell className="font-medium">{c.name}</TableCell>
-                <TableCell>{c.scopes.includes("reason") ? "Yes" : "No"}</TableCell>
+                <TableCell className="text-sm">{["Verify", c.scopes.includes("reason") && "sees reason", c.scopes.includes("permit_clearance") && "förarbevis clearances"].filter(Boolean).join(", ")}</TableCell>
                 <TableCell>{c.checks}</TableCell>
                 <TableCell>{c.last_used ? fmtTime(c.last_used) : "Never"}</TableCell>
                 <TableCell className="text-right">
@@ -64,8 +65,9 @@ export function VerifyClients() {
               <ErrorNote message={err} />
               <div className="grid gap-2"><Label htmlFor="vcname">Name</Label><Input id="vcname" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
               <label className="flex items-center gap-3 text-sm"><Switch checked={reason} onCheckedChange={setReason} /> May see why a card is not active (staff systems only)</label>
+              <label className="flex items-center gap-3 text-sm"><Switch checked={permits} onCheckedChange={setPermits} /> May clear people for förarbevis levels (a training system)</label>
               <DialogFooter>
-                <Button disabled={name.trim().length < 3} onClick={() => void act(async () => setKey((await api.post<{ key: string }>("/api/settings/verify-clients", { name, reason })).key))}>Create key</Button>
+                <Button disabled={name.trim().length < 3} onClick={() => void act(async () => setKey((await api.post<{ key: string }>("/api/settings/verify-clients", { name, reason, permit_clearance: permits })).key))}>Create key</Button>
               </DialogFooter>
             </div>
           )}

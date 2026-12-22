@@ -1031,3 +1031,48 @@ def test_security_dashboard_is_role_based_and_flexible(app):
     assert ic.get("/api/admin/secdash").json()["shown"] == ["lost", "held"]
     assert ic.post("/api/admin/secdash/prefs", headers=ih, json={"panels": None}).status_code == 200
     assert ic.get("/api/admin/secdash").json()["shown"] == ["held"]
+
+
+def test_forarbevis_card_clearance_and_api(app):
+    from sisal_web.seed import DEMO_TRAINING_KEY, DEMO_VERIFY_KEY
+    repo = app.state.repo
+    a, csrf = _admin(app)
+    ah = {"X-CSRF-Token": csrf}
+    ic, ih = _issuer(app)
+    pia, jon, anna = _pid(app, "Pia Nordin"), _pid(app, "Jonas Ek"), _pid(app, "Anna Lindqvist")
+    # options: Site North levels, Pia cleared for B by the training system
+    o = ic.get(f"/api/admin/people/{pia}/permit-options").json()
+    north = next(x for x in o["options"] if x["owner"] == "site:Site North")
+    assert north["example"] and {l["code"]: bool(l["clearance"]) for l in north["levels"]}["B"]
+    assert not o["may_clear"]
+    # issuer: only cleared levels
+    r = ic.post(f"/api/admin/people/{pia}/permits", headers=ih, json={"owner": "site:Site North", "levels": ["B", "C"]})
+    assert r.status_code == 403 and "C" in r.json()["detail"]
+    r = ic.post(f"/api/admin/people/{pia}/permits", headers=ih, json={"owner": "site:Site North", "levels": ["B"], "years": 2})
+    assert r.status_code == 200
+    card = r.json()
+    assert card["layout"]["type"] == "permit" and card["layout"]["zones"] == [] and card["layout"]["permit"]["levels"][0]["code"] == "B"
+    assert repo.card(card["id"]).valid_to <= repo.card_until(pia)       # never longer than the ID card
+    # issuer cannot clear; admin can
+    assert ic.post(f"/api/admin/people/{anna}/permit-clearances", headers=ih, json={"owner": "site:Site North", "code": "C", "cleared": True}).status_code == 403
+    assert a.post(f"/api/admin/people/{anna}/permit-clearances", headers=ah, json={"owner": "site:Site North", "code": "C", "cleared": True}).status_code == 200
+    # API: only a key with the scope, person by directory account
+    api = client(app, PUBLIC)
+    body = {"person": {"ad_sid": "S-1-5-21-1004336348-1177238915-682003330-1105"}, "owner": "site:Site North", "level": "D"}
+    assert api.post("/api/verify/v1/permit-clearance", json=body, headers={"Authorization": f"Bearer {DEMO_VERIFY_KEY}"}).status_code == 403
+    r = api.post("/api/verify/v1/permit-clearance", json=body, headers={"Authorization": f"Bearer {DEMO_TRAINING_KEY}"})
+    assert r.status_code == 200 and r.json()["cleared"]
+    assert repo.clearance(anna, "site:Site North", "D")["source"] == "api:Training system (demo)"
+    assert any(e["who"] == "api:Training system (demo)" for e in repo.audit)
+    body["level"] = "Z"
+    assert api.post("/api/verify/v1/permit-clearance", json=body, headers={"Authorization": f"Bearer {DEMO_TRAINING_KEY}"}).status_code == 400
+    body["person"] = {"entra_object_id": "99999999-9999-4999-8999-999999999999"}; body["level"] = "D"
+    assert api.post("/api/verify/v1/permit-clearance", json=body, headers={"Authorization": f"Bearer {DEMO_TRAINING_KEY}"}).status_code == 404
+    # a förarbevis never opens a door, and its scan shows levels, not zones
+    jp = next(c for c in repo.cards if c.card_no == "F4RB-7KQ2")
+    v = api.post("/api/verify/v1/card", json={"qr": jp.qr_ref, "door": repo.doors[0]["id"]}, headers={"Authorization": f"Bearer {DEMO_VERIFY_KEY}"}).json()
+    assert v["active"] and v["kind"] == "permit" and v["door"]["allowed"] is False and "zones" not in v
+    s = api.get(f"/api/scan/{jp.qr_ref}").json()
+    assert s["kind"] == "permit" and [l["code"] for l in s["permit"]["levels"]] == ["A", "B"]
+    # issuing a förarbevis does not touch the ID card
+    assert any(c.person_id == jon and c.kind == "id" and c.status == "active" for c in repo.cards)

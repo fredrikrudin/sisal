@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useParams } from "react-router"
 import { api } from "@/lib/api"
-import { ZoneTiles, type ZoneTile } from "@/shared/id-card"
+import { permitTiles, ZoneTiles, type Permit, type ZoneTile } from "@/shared/id-card"
 
 /* What anyone sees after scanning the QR code on a card ("ScanActive" and "ScanInactive" in the
  * agreed design). No sign-in. Never the name, the photo or why a card is not active. */
@@ -9,6 +9,7 @@ import { ZoneTiles, type ZoneTile } from "@/shared/id-card"
 type Scan = {
   active: boolean; card_no: string | null; checked_at: string; security_phone: string
   site?: string; zones?: ZoneTile[]; staff_url?: string
+  kind?: "id" | "permit"; permit?: Pick<Permit, "owner_name" | "levels">
 }
 
 const cond = "'Barlow Condensed', Arial, sans-serif"
@@ -41,7 +42,21 @@ export function ScanPage() {
           <div className="text-[17px] leading-6 font-semibold">Card number</div>
           <div className="text-[48px] leading-[50px] font-bold tracking-[1px]" style={{ fontFamily: cond }}>{scan?.card_no ?? "Unknown"}</div>
         </div>
-        {ok && scan?.zones ? (
+        {ok && scan?.permit ? (
+          <>
+            <div className="flex flex-col gap-2.5">
+              <div className="text-[17px] leading-6 font-semibold">Förarbevis, {scan.permit.owner_name}</div>
+              <ZoneTiles zones={permitTiles({ owner: "", ...scan.permit })} height={76} size={46} />
+              <ul className="text-[15px] leading-6">{scan.permit.levels.map((x) => <li key={x.code}><b style={{ fontFamily: cond }}>{x.code}</b> {x.name}</li>)}</ul>
+            </div>
+            <div className="text-[17px] leading-[25px] font-medium">Valid only together with the person's ID card. It opens no doors.</div>
+            {scan.staff_url && (
+              <a href={scan.staff_url} className="mt-auto flex min-h-[52px] items-center justify-center border-2 border-[#11181f] text-lg font-bold text-[#11181f] no-underline hover:text-[#12407f]">
+                Staff: show photo
+              </a>
+            )}
+          </>
+        ) : ok && scan?.zones ? (
           <>
             <div className="flex flex-col gap-2.5">
               <div className="text-[17px] leading-6 font-semibold">Zones right now, {scan.site}</div>

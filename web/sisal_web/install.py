@@ -228,8 +228,9 @@ def run_checks(s: Settings, repo, live: bool = False, smtp_password: str | None 
     open_em = [x for x in repo.emergency_sessions if not x["reviewed_by"]]
     c.append(_check("emergency", "Admins", "Emergency sign-ins not reviewed", WARN if open_em else PASS, str(len(open_em)),
                     "Review them under Settings > Admin rights" if open_em else ""))
-    from .seed import DEMO_ENROL, DEMO_VERIFY_KEY
-    demo_left = any(e.used_at is None for e in repo.enrolments if e.issued_by == "setup") or repo.verify_client(DEMO_VERIFY_KEY)
+    from .seed import DEMO_TRAINING_KEY, DEMO_VERIFY_KEY
+    demo_left = any(e.used_at is None for e in repo.enrolments if e.issued_by == "setup") \
+        or repo.verify_client(DEMO_VERIFY_KEY) or repo.verify_client(DEMO_TRAINING_KEY)
     c.append(_check("demo-secrets", "Installation", "Demo codes and keys", (WARN if demo else FAIL) if demo_left else PASS,
                     "Demo enrolment codes or the demo verification key still work" if demo_left else "None left",
                     "Revoke the demo verification key and let demo codes expire" if demo_left else ""))
@@ -243,6 +244,10 @@ def run_checks(s: Settings, repo, live: bool = False, smtp_password: str | None 
     c.append(_check("card-text", "Cards", "Company details on the card", WARN if placeholders else PASS,
                     "Still the sample " + " and ".join(placeholders) if placeholders else "Set",
                     "Set them under Settings > Company and logo" if placeholders else ""))
+    ex = [o["name"] for o in repo.permit_owners() if o.get("example")]
+    if ex:
+        c.append(_check("permit-levels", "Cards", "Förarbevis levels", WARN, "Example levels still in use: " + ", ".join(ex),
+                        "Set the real levels under Settings > Förarbevis"))
     reps = sum(x["status"] == "open" for x in repo.security_reports)
     c.append(_check("reports", "Security", "Open security reports", WARN if reps else PASS, str(reps),
                     "Follow them up on the security dashboard" if reps else ""))

@@ -24,6 +24,32 @@ class DirectoryIn(BaseModel):
     ad_domain: str | None = Field(default=None, max_length=253)
 
 
+@router.get("/permits")
+def permits(request: Request, c: Caller = Depends(settings_caller)):
+    """Förarbevis levels per site and company."""
+    return request.app.state.repo.permit_owners()
+
+
+class LevelIn(BaseModel):
+    code: str = Field(max_length=3)
+    name: str = Field(max_length=40)
+    description: str = Field(default="", max_length=200)
+
+
+class LevelsIn(BaseModel):
+    levels: list[LevelIn] = Field(max_length=12)
+
+
+@router.post("/permits/{owner}")
+def set_permits(owner: str, body: LevelsIn, request: Request, c: Caller = Depends(settings_caller)):
+    try:
+        return request.app.state.repo.set_permit_levels(c.account, owner, [l.model_dump() for l in body.levels])
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.get("/directories")
 def directories(request: Request, c: Caller = Depends(settings_caller)):
     """Entra ID tenant and AD domain per organisation (own company and partners). People inherit them."""
@@ -177,12 +203,13 @@ def verify_clients(request: Request, c: Caller = Depends(settings_caller)):
 class VerifyClientIn(BaseModel):
     name: str = Field(min_length=3, max_length=60)
     reason: bool = False
+    permit_clearance: bool = False          # may clear people for förarbevis levels (a training system)
 
 
 @router.post("/verify-clients")
 def add_verify_client(body: VerifyClientIn, request: Request, c: Caller = Depends(settings_caller)):
     """The key is shown once. Only its hash is kept."""
-    v, key = request.app.state.repo.add_verify_client(body.name.strip(), ["reason"] if body.reason else [], c.account.username)
+    v, key = request.app.state.repo.add_verify_client(body.name.strip(), (["reason"] if body.reason else []) + (["permit_clearance"] if body.permit_clearance else []), c.account.username)
     return {**_client(v), "key": key}
 
 

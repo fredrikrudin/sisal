@@ -16,6 +16,7 @@ import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
 import { CardDialog } from "./cards"
 import { DirectoryLinks, type DirectoryDefaults, type DirectoryLink } from "./directory-links"
+import { PermitActions } from "./permits"
 import { EnrolmentDialog, type PersonAccount } from "./enrolment"
 import { IssueActions } from "./issue"
 import { useAuth } from "@/lib/auth"
@@ -60,7 +61,7 @@ export function Dashboard() {
 
 type PersonRow = { id: number; name: string; kind: string; home_site: string; blocked: boolean; org: string | null; has_pnr: boolean }
 type PersonFull = PersonRow & {
-  cards: { id: number; card_no: string; status: string; design: string; valid_to: string; end_reason: string | null }[]
+  cards: { id: number; card_no: string; status: string; design: string; kind: "id" | "permit"; valid_to: string; end_reason: string | null }[]
   rights: { zone: string; place: string; valid_to: string }[]
   events?: { at: string; door: string; result: string; reason: string }[]   // not for issuers
   accounts?: PersonAccount[]
@@ -121,9 +122,12 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   : <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockOpen(true) }}><Ban /> Block</Button>)}
               </div>
               {!p.blocked && (
-                <IssueActions personId={p.id} name={p.name} kind={p.kind} hasActiveCard={p.cards.some((c) => c.status === "active")}
-                  cardOnWay={p.cards.some((c) => ["ordered", "approved", "produced"].includes(c.status))}
+                <IssueActions personId={p.id} name={p.name} kind={p.kind} hasActiveCard={p.cards.some((c) => c.kind === "id" && c.status === "active")}
+                  cardOnWay={p.cards.some((c) => c.kind === "id" && ["ordered", "approved", "produced"].includes(c.status))}
                   onDone={(cardId) => { void reload(); onChanged(); if (cardId) setCardOpen(cardId) }} />
+              )}
+              {!p.blocked && p.cards.some((c) => c.kind === "id" && c.status !== "ended") && (
+                <PermitActions personId={p.id} name={p.name} onDone={(cardId) => { void reload(); if (cardId) setCardOpen(cardId) }} />
               )}
               <div>
                 <h3 className="mb-2 text-sm font-medium">Cards</h3>

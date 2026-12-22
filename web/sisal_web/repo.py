@@ -122,6 +122,8 @@ class Card:
     printed: dict | None = None       # exactly what was printed; never changes afterwards
     note: str | None = None           # the issuer's note; staff only, never shown to the holder
     held: bool = False                # held until a full admin approves (issuer's choice)
+    kind: str = "id"                  # 'id' = the ID card; 'permit' = förarbevis (driving permit), never opens doors
+    permit: dict | None = None        # permits: {"owner", "owner_name", "levels": [{"code", "name"}]}
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
     qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
     # The NFC credential's public reference (credential.public_ref), what a reader gets from the chip
@@ -213,6 +215,10 @@ class DemoRepo:
                            "from_addr": None, "from_name": "SISAL"}   # password encrypted with the data key
         self.dashboard_prefs: dict[int, list[str]] = {}   # account id -> security dashboard panels, in order
         self.dashboard_defaults: dict[str, list[str]] = {}  # role -> panels; empty = built-in default
+        # Förarbevis: levels per site or company. owner = "site:<name>", "org:<id>" or "own"
+        self.permit_schemes: dict[str, dict] = {}
+        # Who is cleared for which level: by an admin, or by another system through the API. Issuers need this.
+        self.permit_clearances: list[dict] = []
         self.security_reports: list[dict] = []   # raised by issuers at the desk; followed up by full admins
         self.directory_links: list[dict] = []   # person <-> AD / Entra ID / other system (matching only, no sign-in)
         self.issuer_zones = ["Common areas", "Parking"]   # what an issuer may give: public areas and parking
@@ -482,7 +488,8 @@ class DemoRepo:
                 "band": design["band"], "tint": design["tint"], "label": design["label"], "role": role,
                 "site": site["name"], "site_code": site["code"],
                 "valid_to": valid.isoformat(), "valid_day": f"{valid.day} {valid.strftime('%b')}", "valid_year": str(valid.year),
-                "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site)),
+                "zones": [] if c.kind == "permit" else self.zone_tiles(self.zone_letters(p.id, p.home_site)),
+                "permit": c.permit, "band_text": design.get("band_text", "#ffffff"), "label_color": design.get("label_color"),
                 "qr": qr_path(self.scan_url(c)),
                 "photo": None if p.photo_status != "approved" else self.photo(p.id),
                 "logo": self.card_logo(), "logo_scale": self.branding["scale"],
@@ -502,9 +509,12 @@ class DemoRepo:
         self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now()})
         out = {"active": ok, "card_no": c.card_no if c else None, "checked_at": now().isoformat(),
                "security_phone": self.card_text.get("lost_phone", "")}
-        if ok:
+        if ok and c.kind == "permit":          # a förarbevis shows the levels, never door access
+            out |= {"kind": "permit", "permit": {"owner_name": c.permit["owner_name"], "levels": c.permit["levels"]},
+                    "staff_url": f"{self.staff_base}/admin/scan/{c.qr_ref}"}
+        elif ok:
             p = self.people[c.person_id]
-            out |= {"site": p.home_site, "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site, 0)),
+            out |= {"kind": "id", "site": p.home_site, "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site, 0)),
                     "staff_url": f"{self.staff_base}/admin/scan/{c.qr_ref}"}
         return out
 
@@ -552,15 +562,17 @@ class DemoRepo:
         out = {"active": ok, "card_no": c.card_no if c else None, "checked_at": now().isoformat()}
         if "reason" in client.scopes:
             out["result"] = result
-        if c and ok:
+        if c and ok and c.kind == "permit":
+            out |= {"kind": "permit", "valid_to": c.valid_to.isoformat(), "permit": {"owner": c.permit["owner"], "levels": c.permit["levels"]}}
+        elif c and ok:
             p = self.people[c.person_id]
-            out |= {"valid_to": c.valid_to.isoformat(), "site": p.home_site,
+            out |= {"kind": "id", "valid_to": c.valid_to.isoformat(), "site": p.home_site,
                     "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site, 0))}
         if door_id is not None:
             door = next((d for d in self.doors if d["id"] == door_id), None)
             if not door:
                 raise LookupError("No such door")
-            allowed = bool(c and ok and self.may_open(c.person_id, door))
+            allowed = bool(c and ok and c.kind == "id" and self.may_open(c.person_id, door))   # a förarbevis opens nothing
             out["door"] = {"id": door["id"], "name": door["name"], "allowed": allowed,
                            "factors_needed": door["min_factors"] if allowed else None}
         return out
@@ -685,7 +697,7 @@ class DemoRepo:
         if person_id not in self.people or not self.in_scope(admin, person_id):
             raise LookupError("No such person")
         p = self.people[person_id]
-        cards = sorted(self.cards_of(person_id), key=lambda c: c.id)
+        cards = sorted((c for c in self.cards_of(person_id) if c.kind == "id"), key=lambda c: c.id)
         old = next((c for c in reversed(cards) if c.status == "active"), None) \
             or next((c for c in reversed(cards) if c.status == "ended"), None)
         who = lambda pid: self.name(pid) if pid in self.people else None
@@ -744,6 +756,136 @@ class DemoRepo:
         self.log(admin.username, "card approved", c.card_no)
         return c
 
+    # ---- förarbevis (driving permit)
+    def permit_owner_name(self, owner: str) -> str:
+        if owner == "own":
+            return self.card_text.get("company") or "Own company"
+        kind, _, ref = owner.partition(":")
+        if kind == "site" and any(s["name"] == ref for s in self.locations if s.get("code")):
+            return ref
+        if kind == "org" and ref.isdigit() and int(ref) in self.orgs:
+            return self.orgs[int(ref)].name
+        raise LookupError("No such site or company")
+
+    def permit_owners(self) -> list[dict]:
+        owners = ["own"] + [f"site:{s['name']}" for s in self.locations if s.get("code")] + [f"org:{o}" for o in self.orgs]
+        return [{"owner": o, "name": self.permit_owner_name(o), "kind": o.split(":")[0],
+                 **{k: v for k, v in self.permit_schemes.get(o, {"levels": [], "example": False}).items()}} for o in owners]
+
+    def set_permit_levels(self, admin: Account, owner: str, levels: list[dict]) -> dict:
+        import re as _re
+        self.permit_owner_name(owner)
+        clean, seen = [], set()
+        for l in levels:
+            code, name = (l.get("code") or "").strip().upper(), (l.get("name") or "").strip()
+            if not _re.fullmatch(r"[A-Z0-9ÅÄÖ]{1,3}", code):
+                raise ValueError(f"Level code {code or '(empty)'}: 1 to 3 letters or digits")
+            if not 2 <= len(name) <= 40:
+                raise ValueError(f"Level {code}: name 2 to 40 characters")
+            if code in seen:
+                raise ValueError(f"Level code {code} is used twice")
+            seen.add(code)
+            clean.append({"code": code, "name": name, "description": (l.get("description") or "").strip()[:200]})
+        if len(clean) > 12:
+            raise ValueError("At most 12 levels")
+        self.permit_schemes[owner] = {"levels": clean, "example": False}
+        self.log(admin.username, "förarbevis levels changed", f"{self.permit_owner_name(owner)}: {', '.join(x['code'] for x in clean) or 'none'}")
+        return self.permit_schemes[owner]
+
+    def permit_options(self, person_id: int) -> list[dict]:
+        """Who can give this person a förarbevis: their home site, their partner company, the own company.
+        Each level says whether the person is cleared for it."""
+        p = self.people[person_id]
+        owners = [f"site:{p.home_site}", f"org:{p.org_id}" if p.org_id else "own"]
+        out = []
+        for o in self.permit_owners():
+            if o["owner"] in owners and o["levels"]:
+                o = dict(o)
+                o["levels"] = [{**l, "clearance": self.clearance(person_id, o["owner"], l["code"])} for l in o["levels"]]
+                out.append(o)
+        return out
+
+    def clearance(self, person_id: int, owner: str, code: str) -> dict | None:
+        c = next((c for c in reversed(self.permit_clearances) if c["person_id"] == person_id and c["owner"] == owner
+                  and c["code"] == code and c["revoked_at"] is None and (c["valid_to"] is None or c["valid_to"] > now())), None)
+        return None if not c else {"source": c["source"], "at": c["at"].isoformat(),
+                                   "valid_to": c["valid_to"].isoformat() if c["valid_to"] else None}
+
+    def set_clearance(self, person_id: int, owner: str, code: str, cleared: bool, source: str,
+                      valid_to: datetime | None = None, note: str = "") -> dict:
+        """source: 'admin:<username>' or 'api:<system name>'. Every change is logged with its source."""
+        if person_id not in self.people:
+            raise LookupError("No such person")
+        levels = self.permit_schemes.get(owner, {}).get("levels", [])
+        if not any(l["code"] == code for l in levels):
+            raise ValueError(f"{self.permit_owner_name(owner)} has no level {code}")
+        for c in self.permit_clearances:
+            if c["person_id"] == person_id and c["owner"] == owner and c["code"] == code and c["revoked_at"] is None:
+                c["revoked_at"], c["revoked_by"] = now(), source
+        if cleared:
+            self.permit_clearances.append({"id": self.next_id(), "person_id": person_id, "owner": owner, "code": code, "source": source,
+                                           "at": now(), "valid_to": valid_to, "note": note[:200], "revoked_at": None, "revoked_by": None})
+        self.log(source, "förarbevis clearance " + ("given" if cleared else "removed"),
+                 f"person {person_id}: {self.permit_owner_name(owner)} {code}" + (f", to {valid_to.date()}" if valid_to else ""))
+        return {"cleared": cleared, "clearance": self.clearance(person_id, owner, code)}
+
+    def person_by_directory(self, kind: str, value: str, system: str | None = None) -> int | None:
+        """For other systems: find a person by a directory account (never by name or personnummer)."""
+        from .directory_ids import guid, other, sid
+        if kind == "entra":
+            v = guid(value, "The object ID")
+            hit = [l for l in self.directory_links if l["kind"] == "entra" and l["object_id"] == v]
+        elif kind == "ad":
+            v = sid(value)
+            hit = [l for l in self.directory_links if l["kind"] == "ad" and l["sid"] == v]
+        else:
+            s, v = other(system or "", value)
+            hit = [l for l in self.directory_links if l["kind"] == "other" and l["key"] == f"{s.lower()}/{v}"]
+        return hit[0]["person_id"] if hit else None
+
+    def order_permit(self, person_id: int, admin: Account, owner: str, codes: list[str], years: int) -> Card:
+        """Admins issue any level. An issuer (own site only) issues a level only when the person is cleared
+        for it, by an admin or by another system through the API."""
+        if person_id not in self.people:
+            raise LookupError("No such person")
+        if not self.in_scope(admin, person_id):
+            raise PermissionError("The person is not at your site")
+        if self.is_issuer(admin):
+            missing = [c for c in codes if not self.clearance(person_id, owner, c)]
+            if missing:
+                raise PermissionError("Not cleared for " + ", ".join(missing) + ": an admin or the training system must clear it first")
+        p = self.people[person_id]
+        if admin.person_id == person_id:
+            raise PermissionError("Nobody can handle their own card")
+        if p.blocked:
+            raise PermissionError("The person is blocked")
+        if owner not in [o["owner"] for o in self.permit_options(person_id)]:
+            raise PermissionError("That site or company has no förarbevis for this person")
+        scheme = self.permit_schemes[owner]["levels"]
+        chosen = [l for l in scheme if l["code"] in set(codes)]
+        if not chosen or len(chosen) != len(set(codes)):
+            raise ValueError("Choose at least one level from the list")
+        if len(chosen) > 5:
+            raise ValueError("At most 5 levels fit on the card")
+        if not 1 <= years <= 5:
+            raise ValueError("A förarbevis is valid 1 to 5 years")
+        if any(c.person_id == person_id and c.kind == "permit" and c.permit["owner"] == owner
+               and c.status in ("ordered", "approved", "produced") for c in self.cards):
+            raise ValueError("A förarbevis from there is already on its way")
+        valid = now() + timedelta(days=365 * years)
+        if self.card_until(person_id):                       # never longer than the ID card
+            valid = min(valid, self.card_until(person_id))
+        else:
+            raise ValueError("The person needs an ID card first")
+        c = Card(self.next_id(), self.new_card_no(), person_id, "Förarbevis", "ordered", valid, ordered_by=admin.person_id,
+                 kind="permit", permit={"owner": owner, "owner_name": self.permit_owner_name(owner),
+                                        "levels": [{"code": l["code"], "name": l["name"]} for l in chosen]})
+        self.cards.append(c)
+        self.log(admin.username, "förarbevis ordered", f"{c.card_no}: {', '.join(l['code'] for l in chosen)} ({c.permit['owner_name']})")
+        if not self.policy["second_approver_cards"]:
+            c.status, c.approved_by = "approved", admin.person_id
+        return c
+
     def set_smtp(self, admin: Account, values: dict) -> None:
         """A new password replaces the old one; an empty one keeps it; clear_password removes it."""
         cfg = dict(self.smtp)
@@ -798,7 +940,8 @@ class DemoRepo:
         if self.people[c.person_id].blocked:
             raise PermissionError("The person is blocked")
         for o in self.cards:                          # an older card of the same kind stops
-            if o.person_id == c.person_id and o.status == "active" and o.id != c.id:
+            if o.person_id == c.person_id and o.status == "active" and o.id != c.id and o.kind == c.kind \
+                    and (c.kind == "id" or o.permit["owner"] == c.permit["owner"]):
                 o.status, o.end_reason = "ended", "replaced"
         c.status, c.handed_over_by, c.id_check = "active", admin.person_id, id_check
         self.log(admin.username, "card handed over", f"{c.card_no}, {id_check}")
@@ -840,11 +983,12 @@ class DemoRepo:
         """Issuers: the standard card (2 years) and the temporary card (1 to 365 days)."""
         if self.is_issuer(acc):
             return ["Standard", "Temporary"]
-        return ["Standard"] + [d["name"] for d in self.designs]
+        return ["Standard"] + [d["name"] for d in self.designs if d["type"] != "permit"]
 
     def card_until(self, person_id: int) -> datetime | None:
         """The latest end of a card the person has, or has on its way."""
-        ends = [c.valid_to for c in self.cards if c.person_id == person_id and c.status in ("ordered", "approved", "produced", "active")]
+        ends = [c.valid_to for c in self.cards if c.person_id == person_id and c.kind == "id"
+                and c.status in ("ordered", "approved", "produced", "active")]
         return max(ends) if ends else None
 
     def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None, days: int | None = None,
@@ -875,11 +1019,11 @@ class DemoRepo:
         note = (note or "").strip() or None
         if (report_security or hold) and (not note or len(note) < 10):
             raise ValueError("Write in the note what happened (at least 10 characters)")
-        if any(c.person_id == person_id and c.status in ("ordered", "approved", "produced") for c in self.cards):
+        if any(c.person_id == person_id and c.kind == "id" and c.status in ("ordered", "approved", "produced") for c in self.cards):
             raise ValueError("A card is already on its way for this person")
         if reason in ("lost", "stolen"):
             for o in self.cards:
-                if o.person_id == person_id and o.status == "active":
+                if o.person_id == person_id and o.kind == "id" and o.status == "active":
                     o.status, o.end_reason = "ended", reason
                     self.log(admin.username, f"card ended ({reason})", o.card_no)
         if d.get("max_days"):

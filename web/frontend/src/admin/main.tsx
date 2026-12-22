@@ -2,7 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck } from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -15,6 +15,7 @@ import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
 import { StaffScan } from "./scan"
+import { PermitLevelsPage } from "./permits"
 import { SecurityDashboard } from "./secdash"
 import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
 import { SecurityReports } from "./security-reports"
@@ -56,6 +57,7 @@ function App() {
       { to: "/settings/cards", label: "Cards and sign-in", icon: <CreditCard /> },
       { to: "/settings/branding", label: "Company and logo", icon: <ImageIcon /> },
       { to: "/settings/directories", label: "Directories", icon: <Network /> },
+      { to: "/settings/permits", label: "Förarbevis", icon: <Car /> },
       { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
@@ -86,6 +88,7 @@ function App() {
             <Route path="/settings/cards" element={<CardsAndLogins />} />
             <Route path="/settings/branding" element={<BrandingPage />} />
             <Route path="/settings/directories" element={<DirectoriesPage />} />
+            <Route path="/settings/permits" element={<PermitLevelsPage />} />
             <Route path="/settings/database" element={<DatabasePage />} />
             <Route path="/settings/smtp" element={<SmtpPage />} />
             <Route path="/settings/install" element={<InstallCheckPage />} />

@@ -51,3 +51,51 @@ def verify(body: VerifyIn, request: Request, client=Depends(verify_client)):
         return request.app.state.repo.verify_card(client, body.qr, body.credential, body.door)
     except LookupError as e:
         raise HTTPException(404, str(e))
+
+
+# ---------------------------------------------------------------- förarbevis clearance from other systems
+class PersonRef(BaseModel):
+    """The person, by a directory account linked in SISAL. Never by name or personnummer."""
+    entra_object_id: str | None = Field(default=None, max_length=40)
+    ad_sid: str | None = Field(default=None, max_length=100)
+    system: str | None = Field(default=None, max_length=50)
+    external_id: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def one_of(self):
+        given = [x for x in (self.entra_object_id, self.ad_sid, self.external_id) if x]
+        if len(given) != 1 or (self.external_id and not self.system):
+            raise ValueError("Send one of entra_object_id, ad_sid, or system + external_id")
+        return self
+
+
+class ClearanceApiIn(BaseModel):
+    person: PersonRef
+    owner: str = Field(max_length=120, description='"site:<name>", "org:<id>" or "own"')
+    level: str = Field(pattern=r"^[A-Za-z0-9ÅÄÖåäö]{1,3}$")
+    cleared: bool = True
+    valid_to: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@router.post("/permit-clearance")
+def permit_clearance(body: ClearanceApiIn, request: Request, client=Depends(verify_client)):
+    """POST /api/verify/v1/permit-clearance, for a training system: the person passed (or lost) a förarbevis level.
+    Needs a key with the 'permit_clearance' scope. Logged as api:<system name>."""
+    from datetime import datetime, timezone
+    if "permit_clearance" not in client.scopes:
+        raise HTTPException(403, "This key may not set förarbevis clearances")
+    r = request.app.state.repo
+    p = body.person
+    try:
+        pid = (r.person_by_directory("entra", p.entra_object_id) if p.entra_object_id else
+               r.person_by_directory("ad", p.ad_sid) if p.ad_sid else r.person_by_directory("other", p.external_id, p.system))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if pid is None:
+        raise HTTPException(404, "No person is linked to that account")
+    vt = datetime.fromisoformat(body.valid_to).replace(tzinfo=timezone.utc) if body.valid_to else None
+    try:
+        out = r.set_clearance(pid, body.owner, body.level.upper(), body.cleared, f"api:{client.name}", vt)
+    except (LookupError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "cleared": out["cleared"], "level": body.level.upper(), "owner": body.owner}

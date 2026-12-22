@@ -12,7 +12,7 @@ def _person(r, p, full=False, issuer=False):
     out = {"id": p.id, "name": r.name(p.id), "kind": p.kind, "home_site": p.home_site, "blocked": p.blocked,
            "org": r.orgs[p.org_id].name if p.org_id else None, "has_pnr": p.pnr_enc is not None}
     if full:
-        out["cards"] = [{"id": c.id, "card_no": c.card_no, "status": c.status, "design": c.design,
+        out["cards"] = [{"id": c.id, "card_no": c.card_no, "status": c.status, "design": c.design, "kind": c.kind,
                          "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason} for c in r.cards_of(p.id)]
         out["rights"] = [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)]
         out["events"] = [{"at": e.at.isoformat(), "door": e.door, "result": e.result, "reason": e.reason}
@@ -99,6 +99,56 @@ def remove_link(pid: int, link_id: int, request: Request, c: Caller = Depends(fu
     except LookupError:
         raise HTTPException(404, "No such link")
     return {"ok": True}
+
+
+# ---- förarbevis (driving permit)
+@router.get("/people/{pid}/permit-options")
+def permit_options(pid: int, request: Request, c: Caller = Depends(admin_caller)):
+    r = request.app.state.repo
+    if pid not in r.people or not r.in_scope(c.account, pid):
+        raise HTTPException(404, "No such person")
+    return {"options": r.permit_options(pid), "may_clear": not r.is_issuer(c.account), "issuer": r.is_issuer(c.account)}
+
+
+class PermitIn(BaseModel):
+    owner: str = Field(max_length=120)
+    levels: list[str] = Field(min_length=1, max_length=5)
+    years: int = Field(default=2, ge=1, le=5)
+
+
+@router.post("/people/{pid}/permits")
+def order_permit(pid: int, body: PermitIn, request: Request, c: Caller = Depends(admin_caller)):
+    r = request.app.state.repo
+    try:
+        card = r.order_permit(pid, c.account, body.owner, body.levels, body.years)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _card_out(r, card, c.account)
+
+
+class ClearanceIn(BaseModel):
+    owner: str = Field(max_length=120)
+    code: str = Field(max_length=3)
+    cleared: bool
+    note: str = Field(default="", max_length=200)
+
+
+@router.post("/people/{pid}/permit-clearances")
+def set_clearance(pid: int, body: ClearanceIn, request: Request, c: Caller = Depends(full_admin_caller)):
+    """An admin clears (or un-clears) a person for a level, so an issuer may then issue it."""
+    r = request.app.state.repo
+    if pid == c.account.person_id:
+        raise HTTPException(403, "Nobody can clear themselves")
+    try:
+        return r.set_clearance(pid, body.owner, body.code.upper(), body.cleared, f"admin:{c.account.username}", note=body.note)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/secdash")

@@ -10,11 +10,15 @@ import "@fontsource/barlow-condensed/700.css"
  * Portrait CR80, drawn at 204 × 324 px, which at 96 dpi is 53.98 × 85.6 mm: the same
  * component is the preview on screen (zoomed) and exact size on the card printer. */
 
+export type Permit = { owner: string; owner_name: string; levels: { code: string; name: string }[] }
 export type ZoneTile = { mark: string; fill: string; ink: string; held: boolean }
 export type CardLayout = {
   card_no: string
   name: string
-  type: "employee" | "contractor" | "visitor" | "temporary"
+  type: "employee" | "contractor" | "visitor" | "temporary" | "permit"
+  permit?: Permit | null              // förarbevis: the levels given, shown where the zones are on an ID card
+  band_text?: string
+  label_color?: string                // when the band colour is too light for text on white
   design: string
   band: string
   tint: string
@@ -90,12 +94,19 @@ export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]
       {zones.map((z, i) => (
         <div key={i} style={{
           height, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center",
-          borderLeft: i && !z.held && !zones[i - 1].held ? `1px solid ${GREY}` : 0,
+          borderLeft: i && ((!z.held && !zones[i - 1].held) || z.fill === zones[i - 1].fill) ? `1px solid ${GREY}` : 0,
           background: z.fill, color: z.ink, fontFamily: cond, fontSize: size, lineHeight: `${size}px`, fontWeight: 700,
         }}>{z.mark}</div>
       ))}
     </div>
   )
+}
+
+/** Förarbevis (proposal): the levels given, in five tiles where the ID card has its zones. */
+export function permitTiles(p: Permit): ZoneTile[] {
+  const t: ZoneTile[] = p.levels.slice(0, 5).map((x) => ({ mark: x.code, fill: "#F2B705", ink: "#14171A", held: true }))
+  while (t.length < 5) t.push({ mark: "–", fill: "#ffffff", ink: GREY, held: false })
+  return t
 }
 
 function bandFill(l: Pick<CardLayout, "band">) {
@@ -140,7 +151,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
       <svg aria-hidden="true" width={W} height={280} viewBox="0 0 204 280" style={{ position: "absolute", left: 0, top: 44 }}>
         <path d={WAVES} fill="none" stroke={l.tint} strokeWidth={0.5} />
       </svg>
-      <div style={{ position: "relative", height: 44, boxSizing: "border-box", padding: "0 12px", background: bandFill(l), color: "#ffffff",
+      <div style={{ position: "relative", height: 44, boxSizing: "border-box", padding: "0 12px", background: bandFill(l), color: l.band_text ?? "#ffffff",
         display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
           <BandLogo layout={l} />
@@ -165,15 +176,16 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
         <h1 style={{ margin: 0, fontSize: 22, lineHeight: "25px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</h1>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6, fontSize: 10, lineHeight: "14px", fontWeight: 600 }}>
           <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.role}</span>
-          <span style={{ fontWeight: 700, color: temp ? TEMP_RED : l.band, whiteSpace: "nowrap" }}>{l.label}</span>
+          <span style={{ fontWeight: 700, color: temp ? TEMP_RED : l.label_color ?? l.band, whiteSpace: "nowrap" }}>{l.label}</span>
         </div>
       </div>
       <div style={{ position: "absolute", left: 12, right: 12, bottom: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingBottom: 3 }}>
-          <span style={{ fontSize: 9, lineHeight: "14px", fontWeight: 600 }}>Access zones</span>
+          <span style={{ fontSize: 9, lineHeight: "14px", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 110 }}>
+            {l.permit ? `Förarbevis · ${l.permit.owner_name}` : "Access zones"}</span>
           <span style={{ fontFamily: cond, fontSize: 14, lineHeight: "14px", fontWeight: 700, letterSpacing: 0.5 }}>{l.card_no}</span>
         </div>
-        <ZoneTiles zones={l.zones} />
+        <ZoneTiles zones={l.permit ? permitTiles(l.permit) : l.zones} />
       </div>
       {temp && <TempMatrix validTo={l.valid_to} />}
     </div>
@@ -193,10 +205,22 @@ export function CardBack({ layout: l, zoom = 1, rounded = true }: { layout: Card
           <h1 style={{ margin: 0, fontSize: 15, lineHeight: "18px", fontWeight: 700 }}>Check this card</h1>
           <div style={p11}>Scan the code on the front. The page must say Active and show the same card number. It must open at {l.check_host}.</div>
         </div>
+        {l.permit ? (
+          <div style={block}>
+            <div style={{ ...p11, fontWeight: 700 }}>May drive, at {l.permit.owner_name}</div>
+            {l.permit.levels.map((x) => (
+              <div key={x.code} style={{ ...p11, display: "flex", gap: 6 }}>
+                <span style={{ fontFamily: cond, fontWeight: 700, minWidth: 14 }}>{x.code}</span><span>{x.name}</span>
+              </div>
+            ))}
+            <div style={{ ...p11, fontSize: 9, lineHeight: "12px" }}>Valid with your ID card only. It opens no doors.</div>
+          </div>
+        ) : (
         <div style={block}>
           <div style={{ ...p11, fontWeight: 700 }}>When you wear it</div>
           <div style={p11}>Keep it visible on site and out of sight elsewhere. Never lend it.</div>
         </div>
+        )}
         <div style={{ ...block, padding: "9px 10px", background: INK, color: "#ffffff" }}>
           <div style={{ fontSize: 10, lineHeight: "13px", fontWeight: 600 }}>Lost card? Report it now</div>
           <div style={{ fontFamily: cond, fontSize: 20, lineHeight: "23px", fontWeight: 700 }}>{l.lost_phone}</div>
