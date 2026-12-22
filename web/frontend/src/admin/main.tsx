@@ -2,7 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network } from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -15,6 +15,7 @@ import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
 import { StaffScan } from "./scan"
+import { SecurityReports } from "./security-reports"
 import { DirectoriesPage } from "./directories-page"
 import { BrandingPage } from "./branding-page"
 import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
@@ -38,6 +39,7 @@ function App() {
       { to: "/admin/people", label: "People", icon: <Users /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/reports", label: "Security reports", icon: <ShieldAlert /> },
       { to: "/admin/log", label: "Log", icon: <ScrollText /> },
       { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
     ] },
@@ -66,6 +68,7 @@ function App() {
         <Route path="/admin/cards" element={<CardQueue />} />
         <Route path="/admin/scan/:ref" element={<StaffScan />} />
         {!issuer && <Route path="/admin/log" element={<AuditLog />} />}
+        {!issuer && <Route path="/admin/reports" element={<SecurityReports />} />}
         <Route path="/admin/security" element={<SecurityPage />} />
         {setup && (
           <>

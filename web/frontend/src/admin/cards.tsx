@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react"
 import { Check, Eye, Printer, ShieldAlert, UserCheck } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -15,6 +16,7 @@ import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
 export type AdminCard = {
   id: number; card_no: string; status: string; person: string; person_id: number; design: string; print_count: number
   layout: CardLayout; frozen: boolean; may_print: boolean; print_blockers: string[]; may_approve: boolean; may_hand_over: boolean
+  note: string | null; held: boolean; report: { id: number; status: string } | null
 }
 
 const statusText: Record<string, string> = {
@@ -56,6 +58,13 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
                 </DialogDescription>
               </DialogHeader>
               <ErrorNote message={err} />
+              {(c.held || c.report || c.note) && (
+                <Alert variant={c.held || c.report?.status === "open" ? "destructive" : "default"}><ShieldAlert /><AlertDescription>
+                  {c.held && <strong className="block">Held: only an admin, not the one who held it, can approve this card.</strong>}
+                  {c.report && <span className="block">Security report {c.report.status === "open" ? "open" : "closed"}.</span>}
+                  {c.note && <span className="block whitespace-pre-wrap">Issuer's note: {c.note}</span>}
+                </AlertDescription></Alert>
+              )}
               <CardPreview layout={c.layout} />
               {!c.may_print && c.status !== "active" && c.status !== "ended" && (
                 <Alert><ShieldAlert /><AlertDescription>Cannot print yet: {c.print_blockers.join(". ")}.</AlertDescription></Alert>
@@ -107,9 +116,10 @@ export function CardQueue() {
                 <TableCell className="font-mono font-medium">{c.card_no}</TableCell>
                 <TableCell>{c.person}</TableCell>
                 <TableCell>{c.design}</TableCell>
-                <TableCell><StatusBadge status={c.status} label={statusText[c.status]} /></TableCell>
+                <TableCell><StatusBadge status={c.status} label={statusText[c.status]} />
+                  {c.held && <Badge variant="destructive" className="ml-1.5">Held</Badge>}</TableCell>
                 <TableCell className="text-muted-foreground text-sm">
-                  {c.may_approve ? "Approve the order" : c.may_print && !c.print_count ? "Print" : c.may_hand_over ? "Hand over with ID check" : c.print_blockers[0] ?? "Someone else must approve"}
+                  {c.held && !c.may_approve ? "Held: an admin must approve" : c.may_approve ? (c.held ? "Release the held card" : "Approve the order") : c.may_print && !c.print_count ? "Print" : c.may_hand_over ? "Hand over with ID check" : c.print_blockers[0] ?? "Someone else must approve"}
                 </TableCell>
                 <TableCell className="text-right"><Button variant="ghost" size="sm"><Eye /> Open</Button></TableCell>
               </TableRow>

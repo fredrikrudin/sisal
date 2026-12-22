@@ -932,3 +932,27 @@ def test_tenant_and_domain_inherited_from_the_organisation(app):
     assert c.post("/api/settings/directories/1", headers=h, json={"tenant_id": None, "ad_domain": None}).status_code == 200
     r = c.post(f"/api/admin/people/{_pid(app, 'Sami Laine')}/directory-links", headers=h, json={"kind": "entra", "object_id": "33333333-3333-4444-8555-666666666666"})
     assert r.status_code == 400 and "organisation" in r.json()["detail"]
+
+
+def test_issuer_note_security_report_and_hold(app):
+    c, h = _issuer(app)
+    repo = app.state.repo
+    repo.policy["second_approver_cards"] = False            # even then, a held card waits for an admin
+    jon = _pid(app, "Jonas Ek")
+    base = {"reason": "lost", "design": "Standard"}
+    assert c.post(f"/api/admin/people/{jon}/cards", headers=h, json={**base, "report_security": True, "note": "odd"}).status_code == 400
+    r = c.post(f"/api/admin/people/{jon}/cards", headers=h,
+               json={**base, "note": "Came with someone else's ID, left when asked", "report_security": True, "hold": True}).json()
+    assert r["status"] == "ordered" and r["held"] and r["report"]["status"] == "open" and not r["may_approve"]
+    assert "note" not in r["layout"]                         # never printed on the card
+    assert c.post(f"/api/admin/cards/{r['id']}/approve", headers=h).status_code in (400, 403)   # issuer cannot release
+    assert c.get("/api/admin/security-reports").status_code == 403                               # admins only
+    a, csrf = _admin(app)
+    ah = {"X-CSRF-Token": csrf}
+    reps = a.get("/api/admin/security-reports").json()
+    assert reps[0]["person"] == "Jonas Ek" and reps[0]["by"] == "adm-sara" and reps[0]["card_held"]
+    assert a.get("/api/admin/dashboard").json()["security_reports"] == 1
+    assert a.post(f"/api/admin/cards/{r['id']}/approve", headers=ah).status_code == 200
+    assert not repo.card(r["id"]).held and repo.card(r["id"]).status == "approved"
+    assert a.post(f"/api/admin/security-reports/{reps[0]['id']}/close", headers=ah, json={"outcome": "Called Nordbygg, identity confirmed"}).status_code == 200
+    assert a.get("/api/admin/security-reports").json()[0]["status"] == "closed"

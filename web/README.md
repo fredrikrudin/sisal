@@ -142,6 +142,19 @@ Settings > Security policy > "Issuers may issue enrolment codes for users", **of
 
 ![Issuer handing out an enrolment code](docs/screenshots/74-issuer-enrolment.png)
 
+### Notes, security reports and held cards
+
+When an issuer orders or reissues a card, there are three more fields:
+
+- **Notes:** free text, seen only by staff, never by the person and never printed.
+- **Report security:** tick it if something was suspicious at the desk. Full admins get a report under Administration > Security reports, with the note, the person, the card and the issuer. The overview shows how many are open. The admin closes a report with what was done. The issuer who raised it cannot close it.
+- **Hold card until approval:** the card cannot be printed or handed over until a full admin, not an issuer and not the one who held it, approves it under Card printing. This holds even when the second-approver setting is off.
+
+A report or a hold needs a note of at least 10 characters. Database: `db/security_reports.sql`.
+
+![Report security and hold, at the desk](docs/screenshots/81-issuer-report-hold.png)
+![Security reports for admins](docs/screenshots/82-security-reports.png)
+
 ### Checking who is at the desk
 
 Before an issuer (or admin) issues a card or an enrolment code, the dialog shows **Check who this is**: the person's current card as printed (or the last ended one), or the photo on file when there is no card, and the facts SISAL holds: name, personnummer masked as `YYYYMMDD-X**X`, company or title, home site, card numbers, sign-in name and zones. The masking happens on the server, so the full personnummer never reaches the issuer's browser. Every look is written to the log. The same view is under "Check who this is" in the person panel.

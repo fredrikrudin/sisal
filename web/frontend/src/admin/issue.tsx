@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
@@ -37,20 +38,26 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
   const [place, setPlace] = useState("")
   const [days, setDays] = useState(90)
   const [cardDays, setCardDays] = useState(30)
+  const [issuerNote, setNoteText] = useState("")
+  const [report, setReport] = useState(false)
+  const [hold, setHold] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const issuer = o?.role === "issuer"
 
   function start(what: "card" | "access" | "who") {
-    setErr(null); setReason(hasActiveCard ? "" : "new"); setDesign("Standard"); setCardDays(30)
+    setErr(null); setReason(hasActiveCard ? "" : "new"); setDesign("Standard"); setCardDays(30); setNoteText(""); setReport(false); setHold(false)
     setZone(""); setPlace(""); setDays(90); setOpen(what)
   }
   async function orderCard() {
     setErr(null)
     try {
-      const c = await api.post<{ id: number; card_no: string; status: string }>(`/api/admin/people/${personId}/cards`, { reason, design, days: design === "Temporary" ? cardDays : undefined })
+      const c = await api.post<{ id: number; card_no: string; status: string }>(`/api/admin/people/${personId}/cards`, { reason, design, days: design === "Temporary" ? cardDays : undefined,
+        note: issuerNote.trim() || undefined, report_security: report, hold })
       setOpen(null)
-      setNote(c.status === "approved" ? `Card ${c.card_no} is ready to print.` : `Card ${c.card_no} is ordered. Someone else must approve it before printing.`)
+      setNote(hold ? `Card ${c.card_no} is held until an admin approves it.${report ? " Your security report is sent to the admins." : ""}`
+        : c.status === "approved" ? `Card ${c.card_no} is ready to print.${report ? " Your security report is sent to the admins." : ""}`
+        : `Card ${c.card_no} is ordered. Someone else must approve it before printing.${report ? " Your security report is sent to the admins." : ""}`)
       onDone(c.id)
     } catch (e) { setErr((e as Error).message) }
   }
@@ -107,11 +114,22 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
                 <Input id="cdays" type="number" min={1} max={365} value={cardDays} onChange={(e) => setCardDays(Number(e.target.value))} />
               </div>
             )}
+            <div className="grid gap-2">
+              <Label htmlFor="inote">Notes {report || hold ? "(required: what happened)" : "(optional)"}</Label>
+              <Textarea id="inote" value={issuerNote} maxLength={1000} placeholder="Seen only by staff, never by the person"
+                onChange={(e) => setNoteText(e.target.value)} aria-invalid={(report || hold) && issuerNote.trim().length < 10} />
+            </div>
+            <div className="grid gap-2 rounded-md border p-3">
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="accent-destructive mt-0.5 size-4" checked={report} onChange={(e) => setReport(e.target.checked)} />
+                <span><span className="font-medium">Report security</span><span className="text-muted-foreground block">Something was suspicious at the desk. Admins get a report to follow up.</span></span></label>
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="accent-destructive mt-0.5 size-4" checked={hold} onChange={(e) => setHold(e.target.checked)} />
+                <span><span className="font-medium">Hold card until approval</span><span className="text-muted-foreground block">The card cannot be printed or handed over until an admin approves it.</span></span></label>
+            </div>
             {(reason === "lost" || reason === "stolen") && (
               <Alert variant="destructive"><AlertDescription>The current card stops working at every door when you continue.</AlertDescription></Alert>
             )}
           </div>
-          <DialogFooter><Button disabled={!reason || !design || (design === "Temporary" && (cardDays < 1 || cardDays > 365))} onClick={() => void orderCard()}><CreditCard /> {o?.second_approver_cards ? "Order card" : "Issue card"}</Button></DialogFooter>
+          <DialogFooter><Button disabled={!reason || !design || (design === "Temporary" && (cardDays < 1 || cardDays > 365)) || ((report || hold) && issuerNote.trim().length < 10)} onClick={() => void orderCard()}><CreditCard /> {o?.second_approver_cards ? "Order card" : "Issue card"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 

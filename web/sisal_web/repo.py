@@ -120,6 +120,8 @@ class Card:
     id_check: str | None = None
     print_count: int = 0
     printed: dict | None = None       # exactly what was printed; never changes afterwards
+    note: str | None = None           # the issuer's note; staff only, never shown to the holder
+    held: bool = False                # held until a full admin approves (issuer's choice)
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
     qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
     # The NFC credential's public reference (credential.public_ref), what a reader gets from the chip
@@ -207,6 +209,7 @@ class DemoRepo:
         self.sites: list[dict] = []
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
+        self.security_reports: list[dict] = []   # raised by issuers at the desk; followed up by full admins
         self.directory_links: list[dict] = []   # person <-> AD / Entra ID / other system (matching only, no sign-in)
         self.issuer_zones = ["Common areas", "Parking"]   # what an issuer may give: public areas and parking
         self.policy = {"second_approver_cards": True, "second_approver_access": True,
@@ -728,9 +731,26 @@ class DemoRepo:
             raise PermissionError("The person who ordered the card, or gets it, cannot approve it")
         if not self.in_scope(admin, c.person_id):
             raise PermissionError("The person is not at your site")
+        if c.held:
+            if self.is_issuer(admin) or admin.person_id == c.ordered_by:
+                raise PermissionError("This card is held: an admin other than the one who held it must approve it")
+            c.held = False
+            self.log(admin.username, "held card released", c.card_no)
         c.status, c.approved_by = "approved", admin.person_id
         self.log(admin.username, "card approved", c.card_no)
         return c
+
+    def close_security_report(self, admin: Account, report_id: int, outcome: str) -> dict:
+        rep = next((x for x in self.security_reports if x["id"] == report_id), None)
+        if not rep or rep["status"] != "open":
+            raise LookupError("No open report")
+        if admin.username == rep["by"]:
+            raise PermissionError("The person who raised the report cannot close it")
+        if len(outcome.strip()) < 10:
+            raise ValueError("Write what was done (at least 10 characters)")
+        rep |= {"status": "closed", "closed_by": admin.username, "closed_at": now(), "outcome": outcome.strip()}
+        self.log(admin.username, "security report closed", f"report {report_id}")
+        return rep
 
     def print_card(self, card_id: int, admin: Account) -> dict:
         c = self.card(card_id)
@@ -806,7 +826,8 @@ class DemoRepo:
         ends = [c.valid_to for c in self.cards if c.person_id == person_id and c.status in ("ordered", "approved", "produced", "active")]
         return max(ends) if ends else None
 
-    def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None, days: int | None = None) -> Card:
+    def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None, days: int | None = None,
+                   note: str | None = None, report_security: bool = False, hold: bool = False) -> Card:
         """Issue a first card, or reissue one. A lost or stolen card stops at once;
         a renewed or damaged one keeps working until the new card is handed over."""
         if person_id not in self.people:
@@ -830,6 +851,9 @@ class DemoRepo:
             raise ValueError("Unknown card design")
         if d.get("max_days") and not (days and 1 <= days <= d["max_days"]):
             raise ValueError(f"A temporary card lasts 1 to {d['max_days']} days")
+        note = (note or "").strip() or None
+        if (report_security or hold) and (not note or len(note) < 10):
+            raise ValueError("Write in the note what happened (at least 10 characters)")
         if any(c.person_id == person_id and c.status in ("ordered", "approved", "produced") for c in self.cards):
             raise ValueError("A card is already on its way for this person")
         if reason in ("lost", "stolen"):
@@ -843,10 +867,19 @@ class DemoRepo:
             valid = now() + (timedelta(days=365 * d["valid_years"]) if d["valid_years"] else timedelta(days=1))
         if p.org_id and self.orgs[p.org_id].agreement_ends < valid:     # never beyond the partner agreement
             valid = self.orgs[p.org_id].agreement_ends
-        c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id)
+        c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id,
+                 note=note, held=hold)
         self.cards.append(c)
         self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no)
-        if not self.policy["second_approver_cards"]:
+        if hold:
+            self.log(admin.username, "card held until an admin approves", c.card_no)
+        if report_security:
+            rep = {"id": self.next_id(), "card_id": c.id, "card_no": c.card_no, "person_id": person_id, "by": admin.username,
+                   "site": admin.scope_site, "note": note, "held": hold, "at": now(), "status": "open",
+                   "closed_by": None, "closed_at": None, "outcome": None}
+            self.security_reports.append(rep)
+            self.log(admin.username, "security report raised", f"{c.card_no}, report {rep['id']}")
+        if not self.policy["second_approver_cards"] and not hold:
             c.status, c.approved_by = "approved", admin.person_id
             self.log(admin.username, "card approved", f"{c.card_no}, no second approver (policy)")
         return c

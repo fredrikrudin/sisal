@@ -36,6 +36,7 @@ def _person(r, p, full=False, issuer=False):
 def dashboard(request: Request, c: Caller = Depends(full_admin_caller)):
     r = request.app.state.repo
     return {"pending": len(r.pending_requests()),
+            "security_reports": sum(x["status"] == "open" for x in r.security_reports),
             "blocked": sum(p.blocked for p in r.people.values()),
             "active_cards": sum(x.status == "active" for x in r.cards),
             "denied_today": sum(e.result == "deny" for e in r.events),
@@ -98,6 +99,35 @@ def remove_link(pid: int, link_id: int, request: Request, c: Caller = Depends(fu
     except LookupError:
         raise HTTPException(404, "No such link")
     return {"ok": True}
+
+
+@router.get("/security-reports")
+def security_reports(request: Request, c: Caller = Depends(full_admin_caller)):
+    """Reports raised at the desk. Full admins only; the person never sees them."""
+    r = request.app.state.repo
+    out = []
+    for x in sorted(r.security_reports, key=lambda x: (x["status"] != "open", -x["at"].timestamp())):
+        card = r.card(x["card_id"])
+        out.append({**x, "at": x["at"].isoformat(), "closed_at": x["closed_at"].isoformat() if x["closed_at"] else None,
+                    "person": r.name(x["person_id"]), "card_status": card.status, "card_held": card.held})
+    return out
+
+
+class CloseReportIn(BaseModel):
+    outcome: str = Field(min_length=10, max_length=1000)
+
+
+@router.post("/security-reports/{rid}/close")
+def close_report(rid: int, body: CloseReportIn, request: Request, c: Caller = Depends(full_admin_caller)):
+    try:
+        r = request.app.state.repo.close_security_report(c.account, rid, body.outcome)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "status": r["status"]}
 
 
 @router.get("/people/{pid}/identity")
@@ -199,8 +229,11 @@ def _card_out(r, c, admin):
             "person_id": c.person_id, "design": c.design, "print_count": c.print_count,
             "layout": r.card_layout(c), "frozen": c.printed is not None,
             "may_print": not blockers, "print_blockers": blockers,
+            "note": c.note, "held": c.held,
+            "report": next(({"id": x["id"], "status": x["status"]} for x in r.security_reports if x["card_id"] == c.id), None),
             "may_approve": c.status == "ordered" and admin.person_id != c.person_id
-                           and (admin.person_id != c.ordered_by or not r.policy["second_approver_cards"]),
+                           and (not c.held or (not r.is_issuer(admin) and admin.person_id != c.ordered_by))
+                           and (admin.person_id != c.ordered_by or (not r.policy["second_approver_cards"] and not c.held)),
             "may_hand_over": c.status == "produced" and admin.person_id != c.person_id}
 
 
@@ -227,13 +260,16 @@ class OrderIn(BaseModel):
     reason: str = Field(pattern=r"^(new|lost|stolen|damaged|renewal)$")
     design: str | None = Field(default=None, max_length=30)
     days: int | None = Field(default=None, ge=1, le=365)      # temporary cards only
+    note: str | None = Field(default=None, max_length=1000)   # staff only, never shown to the holder
+    report_security: bool = False                             # something suspicious at the desk
+    hold: bool = False                                        # hold the card until an admin approves
 
 
 @router.post("/people/{pid}/cards")
 def order_card(pid: int, body: OrderIn, request: Request, c: Caller = Depends(admin_caller)):
     r = request.app.state.repo
     try:
-        card = r.order_card(pid, c.account, body.reason, body.design, body.days)
+        card = r.order_card(pid, c.account, body.reason, body.design, body.days, body.note, body.report_security, body.hold)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except (PermissionError, ValueError) as e:

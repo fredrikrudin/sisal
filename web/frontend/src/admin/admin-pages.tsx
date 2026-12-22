@@ -21,7 +21,7 @@ import { IssueActions } from "./issue"
 import { useAuth } from "@/lib/auth"
 
 type Dash = {
-  pending: number; blocked: number; active_cards: number; denied_today: number; unreviewed_emergency: number
+  pending: number; security_reports: number; blocked: number; active_cards: number; denied_today: number; unreviewed_emergency: number
   recent: { at: string; person: string; door: string; result: string; reason: string }[]
 }
 
@@ -33,6 +33,7 @@ export function Dashboard() {
       <PageHeader title="Overview" description="What needs attention right now." />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Waiting for approval" value={data.pending} icon={<Hourglass />} tone={data.pending ? "warn" : undefined} />
+        <Stat label="Open security reports" value={data.security_reports} icon={<ShieldAlert />} tone={data.security_reports ? "warn" : undefined} />
         <Stat label="Active cards" value={data.active_cards} icon={<CreditCard />} />
         <Stat label="Refused taps" value={data.denied_today} icon={<ShieldAlert />} tone={data.denied_today ? "bad" : undefined} />
         <Stat label="Emergency use to review" value={data.unreviewed_emergency} icon={<Siren />} tone={data.unreviewed_emergency ? "bad" : "good"} />
