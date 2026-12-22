@@ -14,7 +14,7 @@ Photos, card designs and the ID cards themselves, from order to destruction.
 | Object | Purpose |
 |---|---|
 | `person_photo` | An encrypted photo that someone else has approved, with a GDPR deletion date. |
-| `card_design` | A versioned layout. A changed design is a new version. |
+| `card_design` | A versioned layout. A changed design is a new version. `kind` is `id` for an ID card and `permit` for a [förarbevis](forarbevis.md). |
 | `issued_card` | One physical card. |
 | `cards_ending` (view) | Active cards that end within 60 days. |
 
@@ -41,6 +41,7 @@ ordered ──► approved ──► produced ──► active ──► ended �
 
 - **Nobody handles their own card or photo.** `need_card_right()` checks this in every step, and table constraints check it again.
 - A card cannot be rewritten or extended. Issue a new one.
+- `issued_card.kind` is always copied from the design. A permit opens no doors.
 - The end date is the design's `max_months` or the end of the employment or assignment, whichever comes first. If the work ends earlier, `shorten_cards()` shortens or ends the card at once. A later end date never extends it.
 - `valid_to` is what the system uses, and `printed_valid_to` is what the card says.
 - The `credential` always follows the card: active only while the card is active.
@@ -66,5 +67,5 @@ ordered ──► approved ──► produced ──► active ──► ended �
 | Object | Replaced in |
 |---|---|
 | `order_card()` | [card_zones](card_zones.md) adds the site |
-| `approve_card()` | [issuer_role](issuer_role.md) follows the second-approver setting |
-| `issued_card` | [card_zones](card_zones.md), [card_scan](card_scan.md), [security_reports](security_reports.md) and [forarbevis](forarbevis.md) add columns |
+| `approve_card()` | [issuer_role](issuer_role.md) follows the second-approver setting and removes the constraint `card_two_person`; [security_reports](security_reports.md) adds held cards |
+| `issued_card` | [card_zones](card_zones.md), [card_scan](card_scan.md) and [security_reports](security_reports.md) add columns. The last one also limits which columns `app_user` may read |

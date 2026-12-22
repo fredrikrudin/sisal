@@ -25,7 +25,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sq
 | `limited_access_request` | Access an issuer has asked for, until someone decides. |
 | `request_limited_access()`, `decide_limited_access()` | Ask, and decide. |
 
-It also replaces `approve_card()` and the two row rules for writing `access_right`.
+It also removes the constraint `card_two_person` from `issued_card`, so that the setting `card_order` decides, and replaces `approve_card()` and the two row rules for writing `access_right`.
 
 **What an issuer cannot do:** create people, see a personnummer, block anyone, read the log, or handle their own card or access.
 
@@ -40,8 +40,12 @@ INSERT INTO data_role_zone (role_id, zone_id)
 
 Then give the role per site with `admin_right`, and let a second person confirm it.
 
-## Known gaps
+## Good to know
 
-- **Turning off `card_order` does not work yet.** `approve_card()` then lets the person who ordered the card approve it, but the constraint `CHECK (approved_by <> ordered_by)` from [issued_cards](issued_cards.md) still refuses it. The safe behaviour wins, and the card stays `ordered`.
-- `decide_limited_access()` does not fill in `access_right.approved_by`, so `access_log` has no approver for that access. The approver is in `limited_access_request.decided_by`.
-- If your base schema has more mandatory columns in `access_right`, adjust the `INSERT` in that function.
+- With `card_order` off, the person who ordered a card may approve it. Nobody can ever approve their own card, and a [held card](security_reports.md) still needs another admin.
+- The person who approves an issuer's request is saved as `access_right.approved_by`, so `access_log` shows the approver.
+- If your base schema has more mandatory columns in `access_right`, adjust the `INSERT` in `decide_limited_access()`.
+
+## Changed later by
+
+`approve_card()` is replaced again in [security_reports](security_reports.md), which adds held cards.

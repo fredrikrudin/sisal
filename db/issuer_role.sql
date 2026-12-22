@@ -106,14 +106,17 @@ BEGIN
   IF NOT may_give_zone(q.zone_id, q.location_id, false) THEN RAISE EXCEPTION 'Not allowed'; END IF;
   UPDATE limited_access_request SET decided_by = me(), decided_at = now(), approved = p_ok WHERE id = p_id;
   IF p_ok THEN
-    INSERT INTO access_right (person_id, zone_id, location_id, valid_from, valid_to)
-    VALUES (q.person_id, q.zone_id, q.location_id, now(), now() + make_interval(days => q.days));
+    INSERT INTO access_right (person_id, zone_id, location_id, valid_from, valid_to, approved_by)
+    VALUES (q.person_id, q.zone_id, q.location_id, now(), now() + make_interval(days => q.days),
+            current_setting('app.actor_id')::bigint);        -- the approver, also in access_log
   END IF;
 END $$;
 
 ------------------------------------------------- Card orders follow the setting
 -- Reissue = end_card(old, 'lost' or 'stolen') at once, then order_card(). A damaged or renewed
 -- card keeps working until the new one is handed over (hand_over_card ends it).
+-- The fixed rule in the table gives way to the setting. approve_card() is the only way to approve.
+ALTER TABLE issued_card DROP CONSTRAINT card_two_person;
 CREATE OR REPLACE FUNCTION approve_card(p_card bigint) RETURNS void LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE c issued_card; u bigint;
