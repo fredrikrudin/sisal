@@ -2,7 +2,7 @@
 -- Förarbevis (driving permit): levels per site or company, clearances, and the permit card (PostgreSQL 13+).
 -- Run after security_reports.sql.
 -- A förarbevis is its own issued_card (kind 'permit'). It shows the levels given where the ID card shows zones,
--- and never opens a door. Admins issue any level. An issuer issues a level only when the person holds an active
+-- and never opens a door: the kind comes from the card design, and prepare_site() leaves permits out. Admins issue any level. An issuer issues a level only when the person holds an active
 -- clearance for it, given by an admin or by another system through the API (source 'api:<system>').
 BEGIN;
 
@@ -30,9 +30,6 @@ CREATE TABLE permit_clearance (
   revoked_by   varchar(80)
 );
 CREATE UNIQUE INDEX ux_clearance_live ON permit_clearance (person_id, level_id) WHERE revoked_at IS NULL;
-
-ALTER TABLE issued_card
-  ADD kind varchar(6) NOT NULL DEFAULT 'id' CHECK (kind IN ('id','permit'));
 
 CREATE TABLE issued_card_level (                          -- the levels printed on a förarbevis (1 to 5)
   card_id   bigint NOT NULL REFERENCES issued_card(id),

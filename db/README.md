@@ -109,22 +109,19 @@ Read the **last** version. The first one is no longer in use.
 | `prepare_site()` | 8 | 13 cards_to_doors |
 | `fetch_package()` | 8 | 9 sync_roles_and_priorities |
 | `order_card()` | 11 | 12 card_zones |
-| `approve_card()` | 11 | 17 issuer_role |
+| `approve_card()` | 11 | 17 issuer_role, 19 security_reports |
 | `card_print_data()` | 12 | 15 card_scan |
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
 
 ## Known gaps
 
-Found by testing on 2026-12-22. The web demo does not use these scripts, so it is not affected. Fix them before the database is used for real.
+The web demo does not use these scripts, so it is not affected. Fix these before the database is used for real.
 
 | Gap | Details |
 |---|---|
-| A förarbevis can open doors | [forarbevis](forarbevis.md#known-gaps) |
-| A held card cannot be released, and the holder can read the issuer's note | [security_reports](security_reports.md#known-gaps) |
-| Issuers can read all security reports, directory links and permit clearances | [security_reports](security_reports.md#known-gaps), [directory_links](directory_links.md#known-gaps), [forarbevis](forarbevis.md#known-gaps) |
-| Turning off the second approver for cards has no effect | [issuer_role](issuer_role.md#known-gaps) |
-| The approver of an issuer's access is missing from the access log | [issuer_role](issuer_role.md#known-gaps) |
-| Removing a directory link is not in the history | [directory_links](directory_links.md#known-gaps) |
+| Issuers can read and change förarbevis clearances | [forarbevis](forarbevis.md#known-gaps) |
+| Nothing checks the clearance when an issuer orders a förarbevis | [forarbevis](forarbevis.md#known-gaps) |
+| A scan of a förarbevis shows zones instead of levels | [forarbevis](forarbevis.md#known-gaps) |
 | No application role can block a person or manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
 
 ## Adding or changing a script

@@ -27,6 +27,7 @@ CREATE TABLE card_design (
   version            smallint     NOT NULL,        -- a changed design is a new version
   credential_type_id smallint     NOT NULL REFERENCES credential_type(id),
   layout             jsonb        NOT NULL,        -- positions, colours and which fields to print
+  kind               varchar(6)   NOT NULL DEFAULT 'id' CHECK (kind IN ('id','permit')),  -- permit = förarbevis
   max_months         smallint     NOT NULL DEFAULT 24 CHECK (max_months BETWEEN 1 AND 60),
   active             boolean      NOT NULL DEFAULT true,
   UNIQUE (code, version)
@@ -39,6 +40,7 @@ CREATE TABLE issued_card (
   person_id        bigint      NOT NULL REFERENCES person(id),
   credential_id    bigint      NOT NULL UNIQUE REFERENCES credential(id),
   design_id        int         NOT NULL REFERENCES card_design(id),
+  kind             varchar(6)  NOT NULL CHECK (kind IN ('id','permit')),  -- copied from the design; a permit opens no doors
   photo_id         bigint      NOT NULL REFERENCES person_photo(id),
   printed_enc      bytea       NOT NULL,           -- encrypted: exactly the text printed on the card
   key_id           smallint    NOT NULL,
@@ -60,7 +62,7 @@ CREATE TABLE issued_card (
                    ('cancelled','returned','lost','stolen','damaged','replaced','left','expired')),
   destroyed_at     timestamptz,
   CHECK (valid_to > valid_from),
-  CHECK (approved_by <> ordered_by),
+  CONSTRAINT card_two_person CHECK (approved_by <> ordered_by),   -- issuer_role.sql makes this a setting
   CHECK (person_id NOT IN (ordered_by, approved_by, produced_by, handed_over_by)),
   CHECK ((status = 'ended') = (ended_at IS NOT NULL AND end_reason IS NOT NULL)),
   CHECK (status <> 'active' OR (handed_over_at IS NOT NULL AND id_check IS NOT NULL AND chip_bidx IS NOT NULL)),
@@ -97,6 +99,7 @@ SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE lim timestamptz;
 BEGIN
   IF TG_OP = 'INSERT' THEN
+    NEW.kind := (SELECT kind FROM card_design WHERE id = NEW.design_id);     -- always from the design, never typed in
     lim := card_end(NEW.person_id, NEW.design_id, NEW.valid_from);
     IF lim IS NULL THEN RAISE EXCEPTION 'The person has no employment or assignment on that date'; END IF;
     IF NEW.valid_to > lim THEN RAISE EXCEPTION 'The card cannot last beyond %', lim::date; END IF;
@@ -104,8 +107,8 @@ BEGIN
       RAISE EXCEPTION 'An approved photo of the same person is required'; END IF;
     RETURN NEW;
   END IF;
-  IF (NEW.person_id, NEW.card_no, NEW.credential_id, NEW.photo_id, NEW.design_id, NEW.printed_enc, NEW.printed_valid_to, NEW.valid_from)
-     IS DISTINCT FROM (OLD.person_id, OLD.card_no, OLD.credential_id, OLD.photo_id, OLD.design_id, OLD.printed_enc, OLD.printed_valid_to, OLD.valid_from)
+  IF (NEW.person_id, NEW.card_no, NEW.credential_id, NEW.photo_id, NEW.design_id, NEW.kind, NEW.printed_enc, NEW.printed_valid_to, NEW.valid_from)
+     IS DISTINCT FROM (OLD.person_id, OLD.card_no, OLD.credential_id, OLD.photo_id, OLD.design_id, OLD.kind, OLD.printed_enc, OLD.printed_valid_to, OLD.valid_from)
      OR (OLD.chip_bidx IS NOT NULL AND NEW.chip_bidx IS DISTINCT FROM OLD.chip_bidx) THEN
     RAISE EXCEPTION 'A card cannot be rewritten; issue a new one'; END IF;
   IF NEW.valid_to > OLD.valid_to THEN RAISE EXCEPTION 'A card cannot be extended; issue a new one'; END IF;

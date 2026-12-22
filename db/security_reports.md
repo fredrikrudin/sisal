@@ -15,19 +15,26 @@ What an issuer can do when something is wrong at the desk: write a note, report 
 | `issued_card.issuer_note` | A note for staff. |
 | `issued_card.held`, `held_by` | The card is on hold, and who held it. Needs a note of at least 10 characters. |
 | `security_report` | A report about a card order, `open` or `closed`. |
+| `add_card_note(card, note, report, hold)` | What the person who ordered the card adds to it. Returns the report, if there is one. |
+| `card_note(card)` | The note and the hold, for staff. |
+| `is_full_admin_for(person)` | Does this admin have card rights for the person through a role other than `issuer`? |
 | `check_held_card()` | Trigger: a held card can only be ended, or released by someone else. |
+
+It also replaces `approve_card()` from [issuer_role](issuer_role.md), so that a held card can be released.
 
 ## Rules worth knowing
 
-- The person who raised a report cannot close it. Closing needs an outcome of at least 10 characters.
-- Whoever releases a held card must set `held = false` and `approved_by` in the same update as the new status. `approved_by` cannot be the person who held it.
-- The hold applies whatever the second-approver setting says.
+- **Call `add_card_note()` in the same transaction as `order_card()`**, so nobody can approve the card in between. It works only for your own order, once, and while the card is `ordered`.
+- **Only a full admin who did not hold the card can release it**, by approving it. This applies whatever the second-approver setting says. `held_by` is kept afterwards.
+- A report or a hold needs a note of at least 10 characters. Closing a report needs an outcome of at least 10.
+- The person who raised a report cannot close it.
 
-## Known gaps
+## Who sees what
 
-The web demo follows all the rules in the script's header. The database does not yet:
+| | Note and hold | Reports |
+|---|---|---|
+| The holder | Never, not even when the holder is an admin | Never |
+| Issuer | Through `card_note()`, at their own site | Only their own |
+| Full admin | Through `card_note()`, where they have the right | Reports on people where they have the right |
 
-- **A held card cannot be released through a function**, and no function sets the hold. `approve_card()` does not clear `held`, so it always fails for a held card. Only the owner can update the row directly.
-- **The holder can read the note.** `app_user` may read every column of their own `issued_card` row, including `issuer_note` and `held`. Limit the columns before real use.
-- **Issuers can read every report.** `security_report` has no row-level security, so all members of `app_admin` see all rows.
-- The trigger checks that another person releases the card, but not that this person is a full admin rather than another issuer.
+`app_user` has rights to `issued_card` column by column. **`SELECT *` on that table is therefore refused**, and a column added after this script needs its own `GRANT SELECT (column)`.

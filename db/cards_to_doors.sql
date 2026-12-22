@@ -30,6 +30,7 @@ BEGIN
       FROM issued_card c JOIN credential k ON k.id = c.credential_id AND k.status = 1
       JOIN person p ON p.id = c.person_id
      WHERE c.status = 'active' AND c.valid_to > now()
+       AND c.kind = 'id'                                        -- a förarbevis opens no doors
        AND c.person_id IN (SELECT person_id FROM rights)        -- only people who can enter this site
   ), diff AS (
     INSERT INTO site_change

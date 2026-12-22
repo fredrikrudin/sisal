@@ -34,8 +34,8 @@ Links a person to their accounts in Active Directory, Entra ID or another system
 | Name | Purpose |
 |---|---|
 | `check_directory_link()` | Trigger: a link cannot be moved to another person |
+| `log_link_removed()` | Trigger: keeps a removed link in `change_history`, as operation `DELETE` |
 
-## Known gaps
+## Who may use it
 
-- **Removing a link leaves no trace in `change_history`.** The history trigger covers insert and update only, although the comment in the script says that both are in the history. The web app logs removals itself.
-- **Issuers are not kept out by the database.** The table has no row-level security, so every member of `app_admin`, issuers included, can read all links. The web app blocks it.
+Links belong to the data class `identity`, the same as the personnummer. An admin needs `read` to see them, `create` to add and `update` to remove, for the person in question. Issuers have no rights to that class, so they never see a link.
