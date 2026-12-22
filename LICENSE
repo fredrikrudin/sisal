@@ -1,0 +1,63 @@
+SISAL Proprietary License
+
+Copyright (c) 2026 Fredrik Rudin. All rights reserved.
+
+"SISAL" means everything in this repository: the source code, database
+scripts, design documents, card designs, images and other files, in any
+version, except the third-party material described in section 4. "The owner"
+is Fredrik Rudin.
+
+SISAL is not open source. The repository being public does not give anyone
+permission to use it beyond what this license says.
+
+1. What you may do
+
+   You may read SISAL on GitHub, and use the viewing and forking functions
+   that GitHub's Terms of Service give to users of public repositories, within
+   GitHub only.
+
+2. What needs written permission
+
+   Without written permission from the owner given in advance, you may not:
+
+   a) run, install, deploy or use SISAL, for any purpose, including testing
+      and internal use;
+   b) copy, publish, distribute, sell, rent, sublicense or host SISAL, or
+      make it available to others, in source or built form;
+   c) change SISAL, translate it, or make works based on it;
+   d) use SISAL, or any part of it, to train, fine-tune or evaluate machine
+      learning models;
+   e) remove or change copyright or license notices.
+
+   Permission covers only what it states in writing. To ask for it, contact
+   the owner through https://github.com/fredrikrudin.
+
+3. No other rights
+
+   All rights not expressly given here are kept by the owner. This license
+   gives no right to the SISAL name, logo or card designs, and no patent
+   license. It ends at once if you break it.
+
+   Nothing here limits rights that the law gives you and that cannot be waived
+   by agreement.
+
+4. Third-party material
+
+   Libraries, fonts, components and other material made by others keep their
+   own licenses, and this license does not restrict your rights under them.
+   See THIRD-PARTY-NOTICES.md. If you receive a build of SISAL that includes a
+   library under the GNU LGPL, you may replace that library with a modified
+   version, and reverse engineer the build as far as needed to debug such
+   modifications, as the LGPL requires.
+
+5. Contributions
+
+   Code or other material may be contributed only after a written agreement
+   with the owner about the rights to it.
+
+6. No warranty
+
+   SISAL is a prototype and is provided "as is", without warranty of any kind,
+   express or implied, including fitness for a particular purpose, security
+   and non-infringement. As far as the law allows, the owner is not liable for
+   any damage or loss arising from SISAL or its use.

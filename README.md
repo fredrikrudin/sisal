@@ -102,3 +102,9 @@ Some decisions are still open: whether säkerhetsskydd applies, where each part 
 ## Legal note
 
 SISAL handles personal data, logs and possibly biometrics. Check GDPR, säkerhetsskydd and Cybersäkerhetslagen (NIS2) before using it. The design documents give general information, not legal advice.
+
+## License
+
+Copyright (c) 2026 Fredrik Rudin. All rights reserved. SISAL is proprietary, not open source: you may read it here, but using, copying, changing or distributing it needs written permission from the owner. See [LICENSE](LICENSE).
+
+Third-party material keeps its own licenses, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
