@@ -4,10 +4,10 @@ name: Demo image
 # main: the same, then publish to ghcr.io/fredrikrudin/sisal-demo. A new package starts as private.
 on:
   pull_request:
-    paths: ["web/**", ".github/workflows/demo-image.yml"]
+    paths: ["web/**", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/demo-image.yml"]
+    paths: ["web/**", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +25,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --target test web
-      - run: docker build --target demo -t sisal-demo web
+      - run: docker build -f web/Dockerfile --target test .
+      - run: docker build -f web/Dockerfile --target demo -t sisal-demo .
       - run: web/deploy/demo-smoke-test.sh sisal-demo
 
   publish:
@@ -42,8 +42,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --target test web
-      - run: docker build --target demo -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" web
+      - run: docker build -f web/Dockerfile --target test .
+      - run: docker build -f web/Dockerfile --target demo -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
       - run: web/deploy/demo-smoke-test.sh "$IMAGE:$GITHUB_SHA"
       - name: Publish the image that was just checked
         env:

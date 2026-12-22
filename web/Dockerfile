@@ -2,32 +2,39 @@
 # The demo logins are public (see README.md). Keep it on localhost and never enter real people.
 #
 #   docker compose -f compose.demo.yml up --build
+#
+# The build context is the repository root, so that LICENSE can be included:
+#   docker build -f web/Dockerfile --target demo .
 
 FROM node:24-slim AS frontend
 WORKDIR /src
-COPY frontend/package.json frontend/package-lock.json ./
+COPY web/frontend/package.json web/frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY frontend/ ./
-RUN npm run build
+COPY web/frontend/ ./
+RUN npm run build && node scripts/collect-licenses.mjs /src/frontend-licenses.txt
 
 FROM python:3.14-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /opt/sisal-web
-COPY requirements.txt ./
+COPY web/requirements.txt ./
 RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
-COPY sisal_web/ sisal_web/
+COPY web/sisal_web/ sisal_web/
 
-# docker build --target test .   runs the test suite and is not part of the demo image
+# docker build -f web/Dockerfile --target test .   runs the test suite and is not part of the demo image
 FROM app AS test
-COPY requirements-dev.txt ./
+COPY web/requirements-dev.txt ./
 RUN pip install --no-cache-dir --root-user-action=ignore -r requirements-dev.txt
-COPY tests/ tests/
+COPY web/tests/ tests/
 RUN python -m pytest -q -p no:cacheprovider tests
 
 FROM app AS demo
 LABEL org.opencontainers.image.title="SISAL demo" \
       org.opencontainers.image.description="Demo with sample data and public logins. Not for production." \
-      org.opencontainers.image.source="https://github.com/fredrikrudin/sisal"
+      org.opencontainers.image.source="https://github.com/fredrikrudin/sisal" \
+      org.opencontainers.image.licenses="LicenseRef-SISAL-Proprietary"
+# The Python packages keep their license texts in site-packages/*.dist-info/licenses.
+COPY LICENSE THIRD-PARTY-NOTICES.md /licenses/
+COPY --from=frontend /src/frontend-licenses.txt /licenses/
 COPY --from=frontend /src/dist/ frontend/dist/
 # Plain http is only accepted for localhost names, so the app refuses any other host name.
 ENV SISAL_MODE=demo \

@@ -5,7 +5,8 @@ services:
   demo:
     image: ghcr.io/fredrikrudin/sisal-demo:latest
     build:
-      context: .
+      context: ..
+      dockerfile: web/Dockerfile
       target: demo
     ports:
       - "127.0.0.1:8000:8000"     # keep 127.0.0.1: the demo logins are public

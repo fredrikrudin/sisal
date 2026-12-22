@@ -38,3 +38,6 @@ admin=$(curl -fs -H 'Host: admin.localhost' "$url/")
 [ "$public" != "$admin" ] || { echo "FAILED: both hosts serve the same page" >&2; exit 1; }
 [ "$(docker exec "$id" id -u)" = 10001 ] || { echo "FAILED: runs as the wrong user" >&2; exit 1; }
 echo "ok: separate pages, not root"
+docker exec "$id" sh -c 'cd /licenses && test -s LICENSE && test -s THIRD-PARTY-NOTICES.md && grep -q "SIL OPEN FONT LICENSE" frontend-licenses.txt' \
+  || { echo "FAILED: license files are missing" >&2; exit 1; }
+echo "ok: license files"

@@ -32,7 +32,7 @@ docker compose -f compose.demo.yml up --build
 
 The addresses and logins are the same. The container runs as an ordinary user with a read-only file system, and it is only reachable from your own computer. Keep it that way: the logins below are public, so never open the demo to a network or enter real people. This image is only for the demo. It is not the production setup.
 
-GitHub Actions builds the image for every change on `main` and publishes it to `ghcr.io/fredrikrudin/sisal-demo` (amd64). The package is private until someone changes that in its settings on GitHub.
+GitHub Actions builds the image for every change on `main` and publishes it to `ghcr.io/fredrikrudin/sisal-demo` (amd64). The package starts as private. Keep it private: [LICENSE](../LICENSE) allows nobody to run SISAL without written permission. The image carries the license, the third-party notices and the license texts of the frontend packages in `/licenses`.
 
 The demo keeps all data in memory, and it starts over each time the server restarts. Every sign-in needs a second factor. Add each TOTP secret below to an authenticator app.
 
