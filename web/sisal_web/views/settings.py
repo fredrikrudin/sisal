@@ -64,6 +64,7 @@ class PolicyIn(BaseModel):
     totp_allowed_for_users: bool
     second_approver_cards: bool = True      # a second person approves every card order
     second_approver_access: bool = True     # a second person approves access given by an issuer
+    issuer_enrolment: bool = False          # issuers may issue enrolment codes for users at their site
 
 
 @router.post("/policy")

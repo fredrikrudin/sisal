@@ -204,6 +204,7 @@ class DemoRepo:
         self.emergency_sessions: list[dict] = []
         self.issuer_zones = ["Common areas", "Parking"]   # what an issuer may give: public areas and parking
         self.policy = {"second_approver_cards": True, "second_approver_access": True,
+                       "issuer_enrolment": False,     # issuers may issue enrolment codes for users at their site
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
                        "offline_default_hours": 24, "offline_high_security_hours": 1}
@@ -295,6 +296,13 @@ class DemoRepo:
         if issuer is not None:
             if issuer.person_id == acc.person_id:
                 raise PermissionError("Nobody can issue a code for themselves")
+            if self.is_issuer(issuer):
+                if not self.policy["issuer_enrolment"]:
+                    raise PermissionError("Issuers cannot issue enrolment codes here (setting is off)")
+                if acc.kind == "admin":
+                    raise PermissionError("An issuer cannot issue a code for an admin account")
+                if not self.in_scope(issuer, acc.person_id):
+                    raise PermissionError("The person is not at your site")
             if acc.kind == "admin" and not issuer.may_setup:
                 raise PermissionError("Only an admin with the setup right can issue a code for another admin")
         if purpose == "first" and acc.has_mfa:
@@ -770,7 +778,7 @@ class DemoRepo:
                     raise ValueError(f"{k} must be between {lo} and {hi}")
                 new[k] = v
         new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
-        for k in ("second_approver_cards", "second_approver_access"):
+        for k in ("second_approver_cards", "second_approver_access", "issuer_enrolment"):
             if k in values:
                 new[k] = bool(values[k])
         self.policy = new

@@ -16,7 +16,7 @@ import { VerifyClients } from "./verify-clients"
 type Zone = { name: string; color: string; min_factors: number }
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
 type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean
-  second_approver_cards: boolean; second_approver_access: boolean }
+  second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean }
 type All = {
   locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null }[]
   zones: Zone[]
@@ -289,6 +289,14 @@ export function SecurityPolicy() {
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor="saa" className="font-normal">Access given by an issuer (public areas, parking) needs a second person</Label>
             <Switch id="saa" checked={p.second_approver_access} onCheckedChange={(v) => setP({ ...p, second_approver_access: v })} />
+          </div>
+        </div>
+      </Section>
+      <Section title="Issuers and sign-in" description="Guards and helpdesk can be allowed to check an ID document and hand out an enrolment code, so a user can register or replace their second factor. Never for admin accounts, and only at the issuer's own site.">
+        <div className="grid max-w-2xl gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="ien" className="font-normal">Issuers may issue enrolment codes for users</Label>
+            <Switch id="ien" checked={p.issuer_enrolment} onCheckedChange={(v) => setP({ ...p, issuer_enrolment: v })} />
           </div>
           <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>

@@ -802,3 +802,23 @@ def test_issuer_access_needs_a_card(app):
             x.status = "ended"
     r = c.post(f"/api/admin/people/{sam}/access", json={"zone": "Parking", "place": "Site North", "days": 10}, headers=h)
     assert r.status_code == 400 and "card" in r.json()["detail"]
+
+
+def test_issuer_enrolment_codes_are_a_setting(app):
+    c, h = _issuer(app)
+    repo = app.state.repo
+    anna = _pid(app, "Anna Lindqvist")
+    body = {"username": "anna", "id_check": "passport", "purpose": "recovery"}
+    assert "accounts" not in c.get(f"/api/admin/people/{anna}").json()
+    assert c.post(f"/api/admin/people/{anna}/enrolment", json=body, headers=h).status_code == 403   # off by default
+    repo.policy["issuer_enrolment"] = True
+    accs = c.get(f"/api/admin/people/{anna}").json()["accounts"]
+    assert [a["username"] for a in accs] == ["anna"]
+    r = c.post(f"/api/admin/people/{anna}/enrolment", json=body, headers=h)
+    assert r.status_code == 200 and r.json()["code"]
+    # never an admin account, never another site, never themselves
+    erik = _pid(app, "Erik Holm")
+    assert all(a["kind"] != "admin" for a in c.get(f"/api/admin/people/{erik}").json()["accounts"])
+    assert c.post(f"/api/admin/people/{erik}/enrolment", json={**body, "username": "adm-erik"}, headers=h).status_code == 403
+    omar = _pid(app, "Omar Haddad")
+    assert c.post(f"/api/admin/people/{omar}/enrolment", json={**body, "username": "omar", "purpose": "first"}, headers=h).status_code in (403, 404)

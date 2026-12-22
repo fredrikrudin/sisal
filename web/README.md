@@ -136,6 +136,12 @@ Content-Type: application/json
 ![Issuing a temporary card](docs/screenshots/70-issue-temporary.png)
 ![Temporary card](docs/screenshots/73-temporary-card-matrix.png)
 
+### Enrolment codes from issuers (setting)
+
+Settings > Security policy > "Issuers may issue enrolment codes for users", **off by default**. When it is on, an issuer can check an ID document and hand out an enrolment code (first factor or replace lost factors) for user accounts at their own site. It is never allowed for admin accounts, for people at another site, or for the issuer themselves.
+
+![Issuer handing out an enrolment code](docs/screenshots/74-issuer-enrolment.png)
+
 ## Company name and logo
 
 Under **Setup and settings → Company and logo**, an admin with the setup right uploads, replaces or deletes the logo and sets the company name.

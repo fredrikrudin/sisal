@@ -17,14 +17,15 @@ def _person(r, p, full=False, issuer=False):
         out["rights"] = [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)]
         out["events"] = [{"at": e.at.isoformat(), "door": e.door, "result": e.result, "reason": e.reason}
                          for e in r.events_of(p.id, 20)]
-        if issuer:                    # cards and access only: no door log, no accounts, no personnummer
+        if issuer:                    # cards and access only: no door log, no personnummer
             del out["events"]
             out["has_pnr"] = False
-            return out
+            if not r.policy["issuer_enrolment"]:          # user accounts only, and only when the setting is on
+                return out
         out["accounts"] = [{"username": a.username, "kind": a.kind, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
                             "code_pending": any(e.account_id == a.id and e.used_at is None and e.expires_at > now()
                                                 for e in r.enrolments)}
-                           for a in r.accounts.values() if a.person_id == p.id]
+                           for a in r.accounts.values() if a.person_id == p.id and not (issuer and a.kind == "admin")]
     return out
 
 
@@ -62,7 +63,7 @@ class EnrolmentIn(BaseModel):
 
 
 @router.post("/people/{pid}/enrolment")
-def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = Depends(full_admin_caller)):
+def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = Depends(admin_caller)):
     """After checking an ID document in person: a one-time code to register a second factor.
     Shown once, valid 30 minutes, never stored in clear."""
     r = request.app.state.repo
@@ -171,7 +172,7 @@ def grant_options(request: Request, c: Caller = Depends(admin_caller)):
     r = request.app.state.repo
     return {"role": c.account.admin_role, "zones": r.grantable_zones(c.account), "places": r.grantable_places(c.account),
             "designs": r.issuable_designs(c.account),
-            "second_approver_cards": r.policy["second_approver_cards"],
+            "second_approver_cards": r.policy["second_approver_cards"], "issuer_enrolment": r.policy["issuer_enrolment"],
             "second_approver_access": r.is_issuer(c.account) and r.policy["second_approver_access"]}
 
 
