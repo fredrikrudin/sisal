@@ -27,6 +27,7 @@ class PersonnummerError(ValueError):
 
 @dataclass(frozen=True)
 class Personnummer:
+    """A checked personnummer or samordningsnummer. Get one from parse()."""
     birth_date: date
     birth_number: str          # three digits
     check: str
@@ -40,6 +41,7 @@ class Personnummer:
 
     @property
     def formatted(self) -> str:
+        """YYYYMMDD-NNNC, for showing."""
         d = self.digits
         return f"{d[:8]}-{d[8:]}"
 
@@ -51,10 +53,12 @@ class Personnummer:
 
     @property
     def sex(self) -> str:
+        """'male' or 'female', from the last digit of the birth number."""
         return "male" if int(self.birth_number[2]) % 2 else "female"
 
 
 def luhn_ok(ten: str) -> bool:
+    """Is the check digit right? Takes the ten digits YYMMDDNNNC."""
     total = 0
     for i, ch in enumerate(ten):
         n = int(ch) * (2 if i % 2 == 0 else 1)
@@ -63,6 +67,10 @@ def luhn_ok(ten: str) -> bool:
 
 
 def parse(value: str, today: date | None = None) -> Personnummer:
+    """Check a personnummer in any accepted form. Raises PersonnummerError with a message for the user.
+
+    today can be set in tests; it decides the century of a ten-digit number.
+    """
     today = today or date.today()
     s = unicodedata.normalize("NFKC", value or "").strip().replace(" ", "")
     m = _FORM.match(s)
@@ -98,6 +106,7 @@ def parse(value: str, today: date | None = None) -> Personnummer:
 
 
 def is_valid(value: str, today: date | None = None) -> bool:
+    """As parse(), but only yes or no."""
     try:
         parse(value, today)
         return True

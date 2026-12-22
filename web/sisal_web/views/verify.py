@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/verify/v1", tags=["verify"])
 
 
 def verify_client(request: Request, authorization: str | None = Header(default=None)):
+    """The system behind the bearer key. Raises 401 for a wrong key and 429 for too many requests."""
     st = request.app.state
     key = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else ""
     client = st.repo.verify_client(key) if key.startswith("svk_") and len(key) < 100 else None
@@ -34,12 +35,14 @@ def verify_client(request: Request, authorization: str | None = Header(default=N
 
 
 class VerifyIn(BaseModel):
+    """Exactly one of qr and credential."""
     qr: str | None = Field(default=None, pattern=r"^[0-9A-Fa-f]{24}$")
     credential: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     door: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def one_of(self):
+        """Refuse both, and neither."""
         if (self.qr is None) == (self.credential is None):
             raise ValueError("Send qr or credential, not both")
         return self
@@ -47,6 +50,7 @@ class VerifyIn(BaseModel):
 
 @router.post("/card")
 def verify(body: VerifyIn, request: Request, client=Depends(verify_client)):
+    """Check one card. See the module text for the answer."""
     try:
         return request.app.state.repo.verify_card(client, body.qr, body.credential, body.door)
     except LookupError as e:
@@ -63,6 +67,7 @@ class PersonRef(BaseModel):
 
     @model_validator(mode="after")
     def one_of(self):
+        """Exactly one way of naming the person."""
         given = [x for x in (self.entra_object_id, self.ad_sid, self.external_id) if x]
         if len(given) != 1 or (self.external_id and not self.system):
             raise ValueError("Send one of entra_object_id, ad_sid, or system + external_id")
@@ -70,6 +75,7 @@ class PersonRef(BaseModel):
 
 
 class ClearanceApiIn(BaseModel):
+    """valid_to is a date; the clearance ends as that day begins (UTC)."""
     person: PersonRef
     owner: str = Field(max_length=120, description='"site:<name>", "org:<id>" or "own"')
     level: str = Field(pattern=r"^[A-Za-z0-9ÅÄÖåäö]{1,3}$")

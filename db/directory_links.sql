@@ -1,3 +1,4 @@
+-- Documentation: directory_links.md
 -- Directory accounts on the person: Active Directory, Entra ID, other systems (PostgreSQL 13+)
 -- Run after issuer_role.sql.
 --
@@ -44,7 +45,7 @@ CREATE UNIQUE INDEX ux_link_entra   ON person_directory_link (object_id) WHERE k
 CREATE UNIQUE INDEX ux_link_other   ON person_directory_link (lower(system_name), external_id) WHERE kind = 'other';
 CREATE INDEX ix_link_person ON person_directory_link (person_id);
 
--- A link cannot be moved to another person: remove it and add a new one (both are in the history)
+-- A link cannot be moved to another person: remove it and add a new one (only the new one is in change_history)
 CREATE FUNCTION check_directory_link() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.person_id <> OLD.person_id THEN RAISE EXCEPTION 'A directory link cannot be moved to another person'; END IF;

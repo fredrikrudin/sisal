@@ -1,3 +1,5 @@
+/** Issuing a one-time enrolment code after an ID check. */
+
 import { useState } from "react"
 import { KeyRound } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -10,6 +12,7 @@ import { fmtTime } from "@/lib/use-api"
 import { ErrorNote } from "@/shared/bits"
 import { IdentityCheck } from "./identity"
 
+/** A sign-in account as listed on a person. code_pending: a code has been issued and still works. */
 export type PersonAccount = { username: string; kind: string; passkeys: number; totp: boolean; code_pending: boolean }
 
 /** At the service desk, after checking an ID document: a one-time code to register a sign-in method.

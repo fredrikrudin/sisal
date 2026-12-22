@@ -3,7 +3,8 @@
 DemoRepo keeps sample data in memory so the views can be shown and tested without the
 central database. Personal data is still stored encrypted (crypto.DataKey) and personnummer
 is found by blind index, exactly as the PostgreSQL schema does, so the views use the same
-calls in both modes. PgRepo (pg_repo.py) is the PostgreSQL version of the same methods.
+calls in both modes. PgRepo, the PostgreSQL version of the same methods, is planned but not written yet;
+until it is, production mode does not start (see main.create_app()).
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ now = lambda: datetime.now(timezone.utc)
 # ------------------------------------------------------------------ models
 @dataclass
 class Passkey:
+    """A registered WebAuthn credential. sign_count is used to detect copies."""
     credential_id: bytes
     public_key: bytes
     sign_count: int
@@ -55,11 +57,13 @@ class Account:
 
     @property
     def has_mfa(self) -> bool:
+        """Has at least one second factor."""
         return bool(self.totp_enc or self.passkeys)
 
 
 @dataclass
 class Person:
+    """A person. The name and personnummer are encrypted; use DemoRepo.name() and read_pnr() to read them."""
     id: int
     ref: str
     name_enc: bytes
@@ -106,6 +110,8 @@ class VerifyClient:
 
 @dataclass
 class Card:
+    """An ID card or a förarbevis, as issued_card in the database. Status goes ordered, approved, produced, active,
+    ended."""
     id: int
     card_no: str
     person_id: int
@@ -132,6 +138,7 @@ class Card:
 
 @dataclass
 class Right:
+    """Access to one zone within one place, until valid_to."""
     id: int
     person_id: int
     zone: str
@@ -142,6 +149,7 @@ class Right:
 
 @dataclass
 class Request:
+    """An access request waiting for a decision. what is 'Access: <zone>'."""
     id: int
     person_id: int
     what: str
@@ -157,6 +165,7 @@ class Request:
 
 @dataclass
 class Event:
+    """Someone used a card at a door. person_id is None for an unknown card."""
     at: datetime
     person_id: int | None
     door: str
@@ -166,6 +175,7 @@ class Event:
 
 @dataclass
 class Org:
+    """A partner company and its agreement: how many people, which zones and until when."""
     id: int
     name: str
     agreement_ends: datetime
@@ -179,7 +189,14 @@ class Org:
 
 # --------------------------------------------------------------- the repo
 class DemoRepo:
+    """All data and all business rules, in memory.
+
+    Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
+    when the input is wrong. The messages are shown to the user, and the views turn them into HTTP codes. Most
+    changes also write a line to the log (log()); reading a personnummer goes to its own log, sensitive_reads.
+    """
     def __init__(self, keys: KeyRing):
+        """An empty repo. seed.py fills it with sample data."""
         self.keys = keys
         self._lock = threading.RLock()
         self._ids = itertools.count(1000)
@@ -229,10 +246,12 @@ class DemoRepo:
                        "offline_default_hours": 24, "offline_high_security_hours": 1}
 
     def next_id(self) -> int:
+        """A new id, unique across all kinds of object."""
         return next(self._ids)
 
     # ---- personal data, always through the key ring
     def add_person(self, name: str, pnr: str | None, kind: str, home_site: str, org_id: int | None = None) -> Person:
+        """Create a person. The name and personnummer are encrypted, and the personnummer is checked first."""
         pid, ref = self.next_id(), str(uuid.uuid4())
         k = self.keys.active
         p = Person(pid, ref, k.encrypt(name, f"person.name_enc:{ref}"),
@@ -243,14 +262,18 @@ class DemoRepo:
         return p
 
     def name(self, person_id: int) -> str:
+        """The person's name, decrypted."""
         p = self.people[person_id]
         return self.keys.active.decrypt_str(p.name_enc, f"person.name_enc:{p.ref}")
 
     def find_by_pnr(self, pnr: str) -> Person | None:
+        """Exact match through the blind index. Raises PersonnummerError if the number is not valid."""
         idx = self.keys.active.blind_index(normalise_pnr(pnr), "person.pnr")
         return next((p for p in self.people.values() if p.pnr_bidx == idx), None)
 
     def search_people(self, text: str) -> list[Person]:
+        """Search by name, personnummer, SID or GUID. The form of the text decides which.
+        Empty text gives everyone."""
         text = text.strip()
         if not text:
             return list(self.people.values())
@@ -275,10 +298,12 @@ class DemoRepo:
 
     # ---- accounts
     def account_by_username(self, username: str) -> Account | None:
+        """Upper and lower case do not matter."""
         u = username.strip().lower()
         return next((a for a in self.accounts.values() if a.username == u), None)
 
     def account_by_credential(self, credential_id: bytes) -> tuple[Account, Passkey] | None:
+        """The account and passkey for a WebAuthn credential ID."""
         for a in self.accounts.values():
             for pk in a.passkeys:
                 if pk.credential_id == credential_id:
@@ -286,6 +311,7 @@ class DemoRepo:
         return None
 
     def log(self, who: str, what: str, detail: str = "") -> None:
+        """Add a line to the log that admins see."""
         self.audit.append({"at": now(), "who": who, "what": what, "detail": detail})
 
     # ---- registering second factors (MFA enrolment)
@@ -294,11 +320,14 @@ class DemoRepo:
 
     @staticmethod
     def _code_hash(code: str) -> bytes:
+        """Hash of an enrolment code. Look-alikes (O and 0, I, L and 1), case and dashes do not matter."""
         import hashlib
         clean = code.upper().replace("-", "").replace(" ", "").replace("O", "0").replace("I", "1").replace("L", "1")
         return hashlib.sha256(b"sisal-enrol:" + clean.encode()).digest()
 
     def factor_event(self, acc: Account, what: str, by: str | None = None) -> None:
+        """A sign-in method changed. Shown to the account holder, and written to the log. by is who did it, if not
+        themselves."""
         self.factor_events.append({"account_id": acc.id, "at": now(), "what": what, "by": by or acc.username})
         self.log(by or acc.username, what, acc.username)
 
@@ -363,18 +392,23 @@ class DemoRepo:
 
     # ---- user view
     def cards_of(self, person_id: int) -> list[Card]:
+        """All the person's cards, also ended ones and förarbevis."""
         return [c for c in self.cards if c.person_id == person_id]
 
     def rights_of(self, person_id: int) -> list[Right]:
+        """The person's access that has not ended."""
         return [r for r in self.rights if r.person_id == person_id and r.valid_to > now()]
 
     def requests_of(self, person_id: int) -> list[Request]:
+        """The person's access requests, whatever their status."""
         return [r for r in self.requests if r.person_id == person_id]
 
     def events_of(self, person_id: int, limit: int = 50) -> list[Event]:
+        """The person's door events, newest first."""
         return [e for e in reversed(self.events) if e.person_id == person_id][:limit]
 
     def report_card(self, person_id: int, card_id: int, reason: str, who: str) -> Card:
+        """The holder reports their own card as lost, stolen or damaged. It stops at once."""
         if reason not in ("lost", "stolen", "damaged"):
             raise ValueError("Unknown reason")
         c = next((c for c in self.cards if c.id == card_id and c.person_id == person_id), None)
@@ -385,6 +419,7 @@ class DemoRepo:
         return c
 
     def add_request(self, person_id: int, what: str, place: str, reason: str, by: int, cost_center: str | None = None) -> Request:
+        """Ask for access. by is the person who asks, who may be someone other than the receiver."""
         if len(reason.strip()) < 5:
             raise ValueError("Say briefly why the access is needed")
         r = Request(self.next_id(), person_id, what, place, reason.strip(), by, cost_center=cost_center)
@@ -393,6 +428,7 @@ class DemoRepo:
 
     # ---- customer view
     def staff_of(self, org_id: int) -> list[Person]:
+        """The people of a partner company."""
         return [p for p in self.people.values() if p.org_id == org_id]
 
     def register_staff(self, org_id: int, name: str, requested_by: int, zone: str) -> Request:
@@ -409,6 +445,7 @@ class DemoRepo:
                                 requested_by, org.cost_center)
 
     def costs_of(self, org_id: int) -> list[dict]:
+        """The partner's monthly costs, as lines for the cost page."""
         org = self.orgs[org_id]
         staff = self.staff_of(org_id)
         active_cards = sum(1 for c in self.cards if c.status == "active" and c.person_id in {p.id for p in staff})
@@ -417,9 +454,12 @@ class DemoRepo:
 
     # ---- admin view
     def pending_requests(self) -> list[Request]:
+        """Requests that wait for a decision."""
         return [r for r in self.requests if r.status == "pending"]
 
     def decide(self, request_id: int, approve: bool, admin: Account) -> Request:
+        """Approve or deny a request. Approval gives the access. Nobody decides on a request they made or gain from.
+        """
         r = next((r for r in self.requests if r.id == request_id), None)
         if not r or r.status != "pending":
             raise LookupError("No such pending request")
@@ -435,6 +475,7 @@ class DemoRepo:
         return r
 
     def set_block(self, person_id: int, blocked: bool, admin: Account, reason: str = "") -> None:
+        """Block a person, or lift the block. A block needs a reason. The view also ends their sessions."""
         if admin.person_id == person_id:
             raise PermissionError("You cannot block or unblock yourself")
         if blocked and len(reason.strip()) < 5:
@@ -444,6 +485,7 @@ class DemoRepo:
 
     # ---- ID cards: preview, approval, printing, hand-over (issued_cards.sql, card_zones.sql)
     def card(self, card_id: int) -> Card:
+        """One card by id. Raises LookupError."""
         c = next((c for c in self.cards if c.id == card_id), None)
         if not c:
             raise LookupError("No such card")
@@ -463,6 +505,7 @@ class DemoRepo:
                 else {"mark": "\u2013", "fill": "#FFFFFF", "ink": "#6A747D", "held": False} for z in self.card_zones]
 
     def _under(self, place: str, site: str) -> bool:
+        """Is the place the site itself, or somewhere below it?"""
         by = {l["name"]: l for l in self.locations}
         ids = {l["id"]: l for l in self.locations}
         l = by.get(place)
@@ -473,6 +516,7 @@ class DemoRepo:
         return False
 
     def scan_url(self, c: Card) -> str:
+        """The address in the QR code."""
         return f"{self.scan_base}/scan/{c.qr_ref}"
 
     def card_layout(self, c: Card) -> dict:
@@ -534,15 +578,18 @@ class DemoRepo:
         return "ok"
 
     def may_open(self, person_id: int, door: dict) -> bool:
+        """Has the person a right to the zone of this door, at its place or above? Does not check the card."""
         return any(r.person_id == person_id and r.zone == door["zone"] and r.valid_to > now()
                    and (r.place == "Organisation" or self._under(door["place"], r.place)) for r in self.rights)
 
     @staticmethod
     def _key_hash(key: str) -> bytes:
+        """Hash of a verification key."""
         import hashlib
         return hashlib.sha256(b"sisal-verify:" + key.encode()).digest()
 
     def add_verify_client(self, name: str, scopes: list[str], by: str, key: str | None = None) -> tuple[VerifyClient, str]:
+        """Register a system that may verify cards. Returns it with its key, which cannot be shown again."""
         key = key or "svk_" + secrets.token_urlsafe(32)
         vc = VerifyClient(self.next_id(), name, self._key_hash(key), sorted(set(scopes) | {"verify"}), by)
         self.verify_clients.append(vc)
@@ -550,10 +597,15 @@ class DemoRepo:
         return vc, key
 
     def verify_client(self, key: str) -> VerifyClient | None:
+        """The system that owns this key, or None if it is unknown or revoked."""
         h = self._key_hash(key)
         return next((v for v in self.verify_clients if v.revoked_at is None and secrets.compare_digest(v.key_hash, h)), None)
 
     def verify_card(self, client: VerifyClient, qr: str | None, credential: str | None, door_id: int | None) -> dict:
+        """The answer for POST /api/verify/v1/card. Give qr or credential, and optionally a door.
+
+        Raises LookupError for an unknown door only: an unknown card is an ordinary 'not active' answer.
+        """
         c = next((c for c in self.cards if (qr and c.qr_ref == qr.upper()) or (credential and c.credential_ref == credential.lower())), None)
         result = self.card_result(c)
         ok = result == "ok"
@@ -610,6 +662,7 @@ class DemoRepo:
         return {**self.own_directory, "from": self.card_text.get("company") or "Own company"}
 
     def links_of(self, person_id: int) -> list[dict]:
+        """The person's directory links, with the tenant ID or domain that applies and whether it is inherited."""
         inh = self.org_directory(person_id)
         out = []
         for l in self.directory_links:
@@ -641,12 +694,14 @@ class DemoRepo:
         return {"tenant_id": t, "ad_domain": d}
 
     def directories(self) -> list[dict]:
+        """Tenant ID and AD domain for the own company and each partner, for the settings page."""
         own = {"ref": "own", "name": self.card_text.get("company") or "Own company", "kind": "own", **self.own_directory,
                "people": sum(1 for p in self.people.values() if not p.org_id)}
         return [own] + [{"ref": str(o.id), "name": o.name, "kind": "partner", "tenant_id": o.tenant_id, "ad_domain": o.ad_domain,
                          "people": sum(1 for p in self.people.values() if p.org_id == o.id)} for o in self.orgs.values()]
 
     def add_directory_link(self, admin: Account, person_id: int, kind: str, fields: dict) -> dict:
+        """Link a person to an account in a directory. One account can belong to one person only."""
         from .directory_ids import normalise
         if person_id not in self.people:
             raise LookupError("No such person")
@@ -664,6 +719,7 @@ class DemoRepo:
         return link
 
     def remove_directory_link(self, admin: Account, person_id: int, link_id: int) -> None:
+        """Remove a link. The log keeps what it was."""
         l = next((l for l in self.directory_links if l["id"] == link_id and l["person_id"] == person_id), None)
         if not l:
             raise LookupError("No such link")
@@ -719,6 +775,7 @@ class DemoRepo:
         }
 
     def print_blockers(self, c: Card, admin: Account) -> list[str]:
+        """Why this admin cannot print this card now, as messages. Empty means it can be printed."""
         p = self.people[c.person_id]
         out = []
         if admin.person_id == c.person_id:
@@ -738,6 +795,8 @@ class DemoRepo:
         return out
 
     def approve_card(self, card_id: int, admin: Account) -> Card:
+        """Approve an ordered card. The second-approver setting decides if it must be someone else; a held card always
+        needs a full admin who did not order it."""
         c = self.card(card_id)
         if c.status != "ordered":
             raise LookupError("Only an ordered card can be approved")
@@ -758,6 +817,7 @@ class DemoRepo:
 
     # ---- förarbevis (driving permit)
     def permit_owner_name(self, owner: str) -> str:
+        """The name of a förarbevis owner: 'own', 'site:<name>' or 'org:<id>'."""
         if owner == "own":
             return self.card_text.get("company") or "Own company"
         kind, _, ref = owner.partition(":")
@@ -768,11 +828,13 @@ class DemoRepo:
         raise LookupError("No such site or company")
 
     def permit_owners(self) -> list[dict]:
+        """Every site and company that can have förarbevis levels, with the levels they have."""
         owners = ["own"] + [f"site:{s['name']}" for s in self.locations if s.get("code")] + [f"org:{o}" for o in self.orgs]
         return [{"owner": o, "name": self.permit_owner_name(o), "kind": o.split(":")[0],
                  **{k: v for k, v in self.permit_schemes.get(o, {"levels": [], "example": False}).items()}} for o in owners]
 
     def set_permit_levels(self, admin: Account, owner: str, levels: list[dict]) -> dict:
+        """Replace the levels of one owner. Cards that are already issued keep what is printed on them."""
         import re as _re
         self.permit_owner_name(owner)
         clean, seen = [], set()
@@ -806,6 +868,7 @@ class DemoRepo:
         return out
 
     def clearance(self, person_id: int, owner: str, code: str) -> dict | None:
+        """The person's valid clearance for a level, or None."""
         c = next((c for c in reversed(self.permit_clearances) if c["person_id"] == person_id and c["owner"] == owner
                   and c["code"] == code and c["revoked_at"] is None and (c["valid_to"] is None or c["valid_to"] > now())), None)
         return None if not c else {"source": c["source"], "at": c["at"].isoformat(),
@@ -900,10 +963,12 @@ class DemoRepo:
         self.log(admin.username, "e-mail settings changed", f"{cfg['host']}:{cfg['port']} {cfg['security']}")
 
     def smtp_password(self) -> str | None:
+        """The SMTP password, decrypted, or None. Only for connecting; never send it to a browser."""
         e = self.smtp.get("password_enc")
         return self.keys.active.decrypt_str(e, "smtp.password") if e else None
 
     def close_security_report(self, admin: Account, report_id: int, outcome: str) -> dict:
+        """Close a report with what was done. Not by the person who raised it."""
         rep = next((x for x in self.security_reports if x["id"] == report_id), None)
         if not rep or rep["status"] != "open":
             raise LookupError("No open report")
@@ -916,6 +981,7 @@ class DemoRepo:
         return rep
 
     def print_card(self, card_id: int, admin: Account) -> dict:
+        """Record a print and return the layout. The first print freezes the layout, so a reprint is identical."""
         c = self.card(card_id)
         blockers = self.print_blockers(c, admin)
         if blockers:
@@ -928,6 +994,8 @@ class DemoRepo:
         return c.printed
 
     def hand_over(self, card_id: int, admin: Account, id_check: str) -> Card:
+        """Give the card to its holder after an ID check. It becomes active, and the active ID card it replaces
+        ends (for a förarbevis: the older one from the same owner)."""
         c = self.card(card_id)
         if id_check not in ("passport", "national_id", "driving_licence"):
             raise ValueError("Choose the ID document you checked")
@@ -949,30 +1017,37 @@ class DemoRepo:
 
     # ---- the issuer role (guard or helpdesk): cards and everyday access, nothing else
     def is_issuer(self, acc: Account) -> bool:
+        """Is this an admin with the narrower issuer role?"""
         return acc.kind == "admin" and acc.admin_role == "issuer"
 
     def place_in_scope(self, acc: Account, place: str) -> bool:
+        """May the admin work with this place? Issuers: their own site and everything below it."""
         if not self.is_issuer(acc) or acc.scope_site is None:
             return True
         return place == acc.scope_site or self._under(place, acc.scope_site)
 
     def in_scope(self, acc: Account, person_id: int) -> bool:
+        """May the admin work with this person? Decided by the person's home site."""
         return self.place_in_scope(acc, self.people[person_id].home_site)
 
     def grantable_zones(self, acc: Account) -> list[str]:
+        """The zones this admin may give access to."""
         if self.is_issuer(acc):
             return list(self.issuer_zones)
         return [z["name"] for z in self.zone_list]
 
     def grantable_places(self, acc: Account) -> list[str]:
+        """The places this admin may give access to."""
         return [l["name"] for l in self.locations if self.place_in_scope(acc, l["name"])
                 and (not self.is_issuer(acc) or l["name"] != "Organisation")]
 
     def may_decide(self, acc: Account, r: Request) -> bool:
+        """May this admin decide on the request? Does not check if it is their own; decide() does."""
         zone = r.what.split(":", 1)[-1].strip()
         return not self.is_issuer(acc) or (zone in self.issuer_zones and self.place_in_scope(acc, r.place))
 
     def new_card_no(self) -> str:
+        """A free card number, XXXX-XXXX, without characters that look alike."""
         while True:
             n = "".join(secrets.choice(self._ALPHABET[2:]) for _ in range(8))   # no 0 or 1 either
             n = n[:4] + "-" + n[4:]
@@ -1050,6 +1125,9 @@ class DemoRepo:
         return c
 
     def give_access(self, person_id: int, zone: str, place: str, days: int, admin: Account) -> dict:
+        """Give access directly from the desk. For an issuer it ends with the card at the latest and, when the
+        second-approver setting is on, becomes a request. Returns status 'given' or 'pending', and the number of
+        days."""
         if person_id not in self.people:
             raise LookupError("No such person")
         if admin.person_id == person_id:
@@ -1079,6 +1157,7 @@ class DemoRepo:
 
     # ---- settings view
     def confirm_admin_right(self, right_id: int, admin: Account) -> None:
+        """The second person confirms an admin right. Not the giver or the receiver."""
         g = next((g for g in self.admin_rights if g["id"] == right_id), None)
         if not g or g["confirmed_by"]:
             raise LookupError("Nothing to confirm")
@@ -1088,6 +1167,7 @@ class DemoRepo:
         self.log(admin.username, "admin right confirmed", f"{g['account']} {g['role']} {g['place']}")
 
     def review_emergency(self, sid: int, admin: Account) -> None:
+        """Mark an emergency sign-in as reviewed. Not your own."""
         s = next((s for s in self.emergency_sessions if s["id"] == sid), None)
         if not s or s["reviewed_by"]:
             raise LookupError("Nothing to review")
@@ -1097,6 +1177,10 @@ class DemoRepo:
         self.log(admin.username, "emergency use reviewed", f"session {sid}")
 
     def update_policy(self, values: dict, admin: Account) -> None:
+        """Change the security policy. Values outside the limits raise ValueError and nothing is saved.
+
+        Settings that are left out keep their value, except totp_allowed_for_users: left out means off.
+        """
         limits = {"user_idle": (5, 60), "user_max": (1, 12), "admin_idle": (5, 30), "admin_max": (1, 4),
                   "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24)}
         new = dict(self.policy)
@@ -1115,6 +1199,7 @@ class DemoRepo:
 
 
 def _zones(self) -> list[dict]:
+    """Attached to DemoRepo as zones(), below."""
     return self.zone_list
 
 

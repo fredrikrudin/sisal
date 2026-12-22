@@ -21,6 +21,11 @@ log = logging.getLogger("sisal")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the app: check the settings, create the shared state, add the edge checks and the views.
+
+    Demo mode fills an in-memory DemoRepo with sample data. Production mode stops here, until a PostgreSQL version
+    of DemoRepo exists.
+    """
     s = settings or Settings.from_env()
     s.check()
     app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None)  # no public API docs
@@ -51,17 +56,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):
+        """422 with the names of the fields that are wrong."""
         # Say which field is wrong, but never echo what was sent (it may be a password).
         fields = sorted({".".join(str(p) for p in e["loc"][1:]) for e in exc.errors()})
         return JSONResponse({"detail": "Check these fields: " + ", ".join(fields)}, status_code=422)
 
     @app.exception_handler(Exception)
     async def crash(request: Request, exc: Exception):
+        """500 without details. The error itself goes to the server log."""
         log.exception("Unhandled error")
         return JSONResponse({"detail": "Something went wrong"}, status_code=500)
 
     @app.get("/api/health")
     def health():
+        """For monitoring. Says only that the app answers."""
         return {"ok": True}
 
     static = os.environ.get("SISAL_SERVE_STATIC")
@@ -72,12 +80,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 def _serve_static(app: FastAPI, folder: str) -> None:
+    """Serve the built frontend: files as they are, and every other path as the page for this host."""
     from pathlib import Path
     from fastapi.responses import FileResponse
     root = Path(folder).resolve()
 
     @app.get("/{path:path}", include_in_schema=False)
     def files(path: str, request: Request):
+        """One file, or index.html/admin.html so the browser router can show the path. Never outside the folder."""
         target = (root / path).resolve()
         if path and target.is_file() and target.is_relative_to(root) and not path.endswith(".html"):
             return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"}

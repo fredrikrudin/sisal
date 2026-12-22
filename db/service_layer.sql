@@ -1,3 +1,4 @@
+-- Documentation: service_layer.md
 -- Service layer above sites: physical, IT, cloud and more (PostgreSQL 13+)
 -- Run after locations_and_access_points.sql.
 BEGIN;

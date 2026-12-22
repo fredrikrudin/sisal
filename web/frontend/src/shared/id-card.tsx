@@ -10,8 +10,11 @@ import "@fontsource/barlow-condensed/700.css"
  * Portrait CR80, drawn at 204 × 324 px, which at 96 dpi is 53.98 × 85.6 mm: the same
  * component is the preview on screen (zoomed) and exact size on the card printer. */
 
+/** What a förarbevis gives, and the site or company that gave it. */
 export type Permit = { owner: string; owner_name: string; levels: { code: string; name: string }[] }
+/** One tile: the letter or a dash, its colours, and whether the person holds the zone. */
 export type ZoneTile = { mark: string; fill: string; ink: string; held: boolean }
+/** Everything printed on a card, from card_layout() in repo.py. After the first print the server returns it frozen. */
 export type CardLayout = {
   card_no: string
   name: string
@@ -40,6 +43,7 @@ export type CardLayout = {
   return_to: string
 }
 
+/** Card size in design px. See the note at the top: at 96 dpi this is exactly CR80. */
 export const W = 204
 export const H = 324
 const INK = "#11181f"
@@ -59,12 +63,14 @@ const WAVES = (() => {
   return d
 })()
 
+/** The outer style of a card side. On screen it has rounded corners and a shadow; for print it is the bare rectangle. */
 const face = (zoom: number, rounded: boolean): CSSProperties => ({
   position: "relative", width: W, height: H, boxSizing: "border-box", overflow: "hidden", flex: "none",
   background: "#ffffff", color: INK, fontFamily: body, zoom,
   borderRadius: rounded ? 12 : 0, boxShadow: rounded ? "0 1px 3px rgb(0 0 0 / .12), 0 0 0 1px rgb(0 0 0 / .08)" : undefined,
 })
 
+/** The faded photo behind the card, a copy guard. Without a photo a silhouette is shown. */
 function Ghost({ top, height, photo }: { top: number; height: number; photo: string | null }) {
   return (
     <div style={{ position: "absolute", left: 0, top, width: W, height, opacity: 0.14, filter: "grayscale(1) contrast(1.15)" }}>
@@ -76,6 +82,7 @@ function Ghost({ top, height, photo }: { top: number; height: number; photo: str
   )
 }
 
+/** The QR code, drawn from the path the server made (qr_path() in repo.py). */
 function Qr({ qr }: { qr: CardLayout["qr"] }) {
   return (
     <div style={{ position: "relative", zIndex: 2, width: 72, height: 72, boxSizing: "border-box", padding: 4, background: "#ffffff" }}>
@@ -109,6 +116,7 @@ export function permitTiles(p: Permit): ZoneTile[] {
   return t
 }
 
+/** The colour of the band at the top of the card. */
 function bandFill(l: Pick<CardLayout, "band">) {
   return l.band
 }
@@ -143,6 +151,7 @@ export function BandLogo({ layout: l }: { layout: Pick<CardLayout, "logo" | "log
   return <img src={l.logo} alt={l.company} style={{ display: "block", height: h, width: "auto", maxWidth: 120, objectFit: "contain", objectPosition: "left" }} />
 }
 
+/** The front of any card type. zoom is for the screen; print uses 1. */
 export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
   const temp = l.type === "temporary"
   return (
@@ -195,6 +204,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
 const p11: CSSProperties = { fontSize: 11, lineHeight: "15px", fontWeight: 500 }
 const block: CSSProperties = { display: "flex", flexDirection: "column", gap: 3 }
 
+/** The back: how to check and wear the card, or what each förarbevis level means. */
 export function CardBack({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
   return (
     <div style={face(zoom, rounded)} data-card-face="back">
@@ -234,6 +244,7 @@ export function CardBack({ layout: l, zoom = 1, rounded = true }: { layout: Card
   )
 }
 
+/** Front and back side by side on screen. */
 export function CardPreview({ layout, zoom = 1.15 }: { layout: CardLayout; zoom?: number }) {
   return (
     <div className="flex flex-wrap justify-center gap-6">

@@ -1,3 +1,4 @@
+-- Documentation: access_groups_and_site_sync.md
 -- CENTRAL database: access groups, labels, MFA per zone, blocks and sync to sites (PostgreSQL 15+)
 -- Run after data_access_rights.sql, as the owner of the tables.
 BEGIN;

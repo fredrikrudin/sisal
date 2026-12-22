@@ -1,5 +1,6 @@
+-- Documentation: admin_accounts.md
 -- CENTRAL database: administrative accounts and rights, separate from ordinary users (PostgreSQL 15+)
--- Run last, after sync_roles_and_priorities.sql, as the owner of the tables.
+-- Run after sync_roles_and_priorities.sql, as the owner of the tables.
 -- Replaces data_grant. Ordinary people have no administrative rights at all after this.
 BEGIN;
 DO $$ BEGIN

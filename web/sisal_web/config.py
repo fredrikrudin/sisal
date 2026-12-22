@@ -10,16 +10,19 @@ from dataclasses import dataclass, field
 
 
 def _env(name: str, default: str | None = None) -> str | None:
+    """One environment variable, or the default."""
     return os.environ.get(name, default)
 
 
 def _bool(name: str, default: bool = False) -> bool:
+    """1, true, yes and on mean true; anything else that is set means false."""
     v = os.environ.get(name)
     return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
 
 
 @dataclass(frozen=True)
 class Settings:
+    """All settings. Frozen, so nothing can change them while the app runs."""
     mode: str = "demo"                      # demo = in-memory sample data, production = PostgreSQL
     public_host: str = "localhost"          # customer and user views
     admin_host: str = "admin.localhost"     # admin and setup/settings views, internal network only
@@ -57,6 +60,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        """Read SISAL_* from the environment. Values that are not set keep their defaults."""
         return cls(
             mode=_env("SISAL_MODE", "demo"),
             public_host=_env("SISAL_PUBLIC_HOST", cls.public_host),
@@ -78,6 +82,7 @@ class Settings:
         )
 
     def origin(self, host: str) -> str:
+        """The exact origin a browser sends for this host. The port is left out when it is the default."""
         default = {"https": 443, "http": 80}[self.scheme]
         return f"{self.scheme}://{host}" + ("" if self.port == default else f":{self.port}")
 

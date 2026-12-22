@@ -1,3 +1,5 @@
+/** Keys for the card verification API (sisal_web/views/verify.py). */
+
 import { useState } from "react"
 import { Ban, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"

@@ -1,3 +1,4 @@
+-- Documentation: locations_and_access_points.md
 -- Location hierarchy, access points and access limited by place (PostgreSQL 13+)
 -- Run after the main schema, stamp_row() and history_and_access_log.sql.
 -- Assumes access_right is empty: a location becomes mandatory for every right.

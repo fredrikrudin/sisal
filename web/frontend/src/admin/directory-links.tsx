@@ -1,3 +1,5 @@
+/** A person's accounts in other directories. Server side: sisal_web/directory_ids.py. */
+
 import { useState } from "react"
 import { Link2, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -9,8 +11,10 @@ import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
 import { ErrorNote } from "@/shared/bits"
 
+/** What the person's organisation has set, which applies where a link has no value of its own. */
 export type DirectoryDefaults = { tenant_id: string | null; ad_domain: string | null; from: string }
 
+/** One link. The *_effective values are what applies now, own or inherited. */
 export type DirectoryLink = {
   id: number; kind: "ad" | "entra" | "other"; added_by: string; added_at: string
   sid?: string; object_guid?: string | null; domain?: string | null
@@ -26,6 +30,7 @@ const SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-\d{1,10}$/i
 const KIND: Record<DirectoryLink["kind"], string> = { ad: "Active Directory", entra: "Entra ID", other: "Other system" }
 
 type Field = { key: string; label: string; hint: string; required: boolean; ok: (v: string) => boolean }
+/** The form fields for each kind of link. */
 function fieldsFor(kind: DirectoryLink["kind"], d: DirectoryDefaults): Field[] {
   if (kind === "ad") return [
     { key: "sid", label: "SID (objectSid)", hint: "S-1-5-21-…-RID", required: true, ok: (v) => SID.test(v.trim()) },
@@ -44,11 +49,13 @@ const FIELDS_OTHER: Field[] = [
   { key: "external_id", label: "ID in that system", hint: "Exactly as the system writes it", required: true, ok: (v) => v.trim().length >= 1 },
 ]
 
+/** A value, with where it comes from when it is inherited. */
 function Inherited({ value, own, from }: { value?: string | null; own: boolean; from?: string }) {
   if (!value) return <span className="text-destructive">not set</span>
   return <>{value}{!own && <span className="text-muted-foreground font-sans"> (from {from})</span>}</>
 }
 
+/** One link as shown in the list. */
 function describe(l: DirectoryLink) {
   if (l.kind === "ad") return <><span className="font-mono">{l.sid}</span>{l.object_guid && <div className="text-muted-foreground font-mono text-xs">GUID {l.object_guid}</div>}
     <div className="text-muted-foreground text-xs">domain <Inherited value={l.domain_effective} own={!l.domain_inherited} from={l.inherited_from} /></div></>

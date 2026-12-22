@@ -16,6 +16,7 @@ setup = APIRouter(prefix="/api/settings/branding", tags=["branding"])
 
 
 def _out(r) -> dict:
+    """The branding for JSON. The pictures have their own URLs."""
     l = r.logo
     return {"company": r.card_text.get("company", ""), "scale": r.branding["scale"], "card_style": r.branding["card_style"],
             "logo": {"version": l.version, "width": l.width, "height": l.height, "updated_by": l.updated_by,
@@ -24,11 +25,13 @@ def _out(r) -> dict:
 
 @public.get("")
 def branding(request: Request):
+    """Company name, scale and logo version. No sign-in needed."""
     return _out(request.app.state.repo)
 
 
 @public.get("/logo/{variant}.png")
 def logo(variant: str, request: Request):
+    """The picture itself. variant is web, card or card-white."""
     l = request.app.state.repo.logo
     data = {"web": l.web, "card": l.card, "card-white": l.card_white}.get(variant) if l else None
     if data is None:
@@ -39,6 +42,7 @@ def logo(variant: str, request: Request):
 
 
 class BrandingIn(BaseModel):
+    """scale is a percentage, used on the web pages and on the card."""
     company: str = Field(min_length=1, max_length=40)
     scale: int = Field(ge=50, le=100)
     card_style: str = Field(pattern=r"^(white|colour)$")
@@ -46,6 +50,7 @@ class BrandingIn(BaseModel):
 
 @setup.post("")
 def update(body: BrandingIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Change the company name, the scale and the card style."""
     r = request.app.state.repo
     r.card_text["company"] = body.company.strip()
     r.branding.update(scale=body.scale, card_style=body.card_style)
@@ -54,11 +59,13 @@ def update(body: BrandingIn, request: Request, c: Caller = Depends(settings_call
 
 
 class LogoIn(BaseModel):
+    """A data: URL is also accepted."""
     image: str = Field(max_length=3 * 1024 * 1024)     # base64 of the file
 
 
 @setup.post("/logo")
 def upload(body: LogoIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Replace the logo. The file is decoded and encoded again, see branding.py."""
     r = request.app.state.repo
     try:
         data = base64.b64decode(body.image.split(",", 1)[-1], validate=True)
@@ -71,6 +78,7 @@ def upload(body: LogoIn, request: Request, c: Caller = Depends(settings_caller))
 
 @setup.post("/logo/delete")
 def delete(request: Request, c: Caller = Depends(settings_caller)):
+    """Remove the logo. The company name is shown instead."""
     r = request.app.state.repo
     if not r.logo:
         raise HTTPException(404, "No logo")

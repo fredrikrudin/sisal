@@ -15,6 +15,7 @@ REF = re.compile(r"^[0-9A-Fa-f]{24}$")
 
 @router.get("/{qr_ref}")
 def scan(qr_ref: str, request: Request):
+    """Check a card by its QR code. At most 30 checks a minute per address."""
     if not request.app.state.scan_limiter.hit(f"scan:{request.state.ip}"):
         raise HTTPException(429, "Too many checks. Wait a minute")
     if not REF.match(qr_ref):

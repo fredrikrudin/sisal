@@ -11,6 +11,7 @@ router = APIRouter(prefix="/api/settings")
 
 @router.get("")
 def everything(request: Request, c: Caller = Depends(settings_caller)):
+    """The data behind most of the settings pages, in one answer."""
     r = request.app.state.repo
     return {"locations": r.locations, "zones": r.zones(), "doors": r.doors, "groups": r.groups,
             "designs": r.designs, "providers": r.providers, "admin_rights": r.admin_rights,
@@ -20,6 +21,7 @@ def everything(request: Request, c: Caller = Depends(settings_caller)):
 
 
 class DirectoryIn(BaseModel):
+    """An empty value removes it."""
     tenant_id: str | None = Field(default=None, max_length=40)
     ad_domain: str | None = Field(default=None, max_length=253)
 
@@ -31,17 +33,20 @@ def permits(request: Request, c: Caller = Depends(settings_caller)):
 
 
 class LevelIn(BaseModel):
+    """One level: a short code for the card, and a name."""
     code: str = Field(max_length=3)
     name: str = Field(max_length=40)
     description: str = Field(default="", max_length=200)
 
 
 class LevelsIn(BaseModel):
+    """All levels of one site or company. They replace the earlier ones."""
     levels: list[LevelIn] = Field(max_length=12)
 
 
 @router.post("/permits/{owner}")
 def set_permits(owner: str, body: LevelsIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Set the förarbevis levels of one owner."""
     try:
         return request.app.state.repo.set_permit_levels(c.account, owner, [l.model_dump() for l in body.levels])
     except LookupError as e:
@@ -58,6 +63,7 @@ def directories(request: Request, c: Caller = Depends(settings_caller)):
 
 @router.post("/directories/{org}")
 def set_directory(org: str, body: DirectoryIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Set tenant ID and AD domain. org is 'own' or a partner's id."""
     try:
         return request.app.state.repo.set_directory(c.account, org, body.tenant_id, body.ad_domain)
     except LookupError:
@@ -75,6 +81,7 @@ def database(request: Request, c: Caller = Depends(settings_caller)):
 
 @router.post("/database/test")
 def database_test(request: Request, c: Caller = Depends(settings_caller)):
+    """Connect as both logins and check TLS and roles. Logged."""
     s = request.app.state.settings
     request.app.state.repo.log(c.account.username, "database connection tested")
     if not s.db_ca_file:
@@ -84,6 +91,7 @@ def database_test(request: Request, c: Caller = Depends(settings_caller)):
 
 
 class SmtpIn(BaseModel):
+    """An empty password keeps the current one. clear_password removes it."""
     host: str | None = Field(default=None, max_length=253, pattern=r"^[A-Za-z0-9.-]+$")
     port: int = Field(default=587, ge=1, le=65535)
     security: str = Field(default="starttls", pattern=r"^(starttls|tls)$")      # never plain text
@@ -96,11 +104,13 @@ class SmtpIn(BaseModel):
 
 @router.get("/smtp")
 def smtp(request: Request, c: Caller = Depends(settings_caller)):
+    """The e-mail settings. The password is never included, only whether there is one."""
     return install.smtp_public(request.app.state.repo.smtp)
 
 
 @router.post("/smtp")
 def set_smtp(body: SmtpIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Save the e-mail settings."""
     if body.host and not body.from_addr:
         raise HTTPException(400, "Give the sender address")
     r = request.app.state.repo
@@ -109,11 +119,13 @@ def set_smtp(body: SmtpIn, request: Request, c: Caller = Depends(settings_caller
 
 
 class SmtpTestIn(BaseModel):
+    """Without an address, only the connection is tested."""
     to: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 
 @router.post("/smtp/test")
 def smtp_test(body: SmtpTestIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Connect to the mail server, and send a test mail if there is an address. Logged."""
     r = request.app.state.repo
     r.log(c.account.username, "e-mail tested", body.to or "connection only")
     return install.smtp_test(r.smtp, r.smtp_password(), body.to)
@@ -131,12 +143,14 @@ def install_check(request: Request, live: bool = False, c: Caller = Depends(sett
 
 
 class DoorIn(BaseModel):
+    """How many factors the door needs, and how long it may work offline."""
     min_factors: int = Field(ge=1, le=3)
     max_offline_hours: int = Field(ge=0, le=168)
 
 
 @router.post("/doors/{door_id}")
 def update_door(door_id: int, body: DoorIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Change one door. High security keeps at least two factors and at most one hour offline."""
     r = request.app.state.repo
     d = next((d for d in r.doors if d["id"] == door_id), None)
     if not d:
@@ -150,6 +164,7 @@ def update_door(door_id: int, body: DoorIn, request: Request, c: Caller = Depend
 
 @router.post("/admin-rights/{right_id}/confirm")
 def confirm(right_id: int, request: Request, c: Caller = Depends(settings_caller)):
+    """Confirm an admin right that someone else gave."""
     try:
         request.app.state.repo.confirm_admin_right(right_id, c.account)
     except (PermissionError, LookupError) as e:
@@ -159,6 +174,7 @@ def confirm(right_id: int, request: Request, c: Caller = Depends(settings_caller
 
 @router.post("/emergency/{sid}/review")
 def review(sid: int, request: Request, c: Caller = Depends(settings_caller)):
+    """Mark an emergency sign-in as reviewed."""
     try:
         request.app.state.repo.review_emergency(sid, c.account)
     except (PermissionError, LookupError) as e:
@@ -167,6 +183,7 @@ def review(sid: int, request: Request, c: Caller = Depends(settings_caller)):
 
 
 class PolicyIn(BaseModel):
+    """The limits are checked in DemoRepo.update_policy()."""
     user_idle: int
     user_max: int
     admin_idle: int
@@ -181,6 +198,7 @@ class PolicyIn(BaseModel):
 
 @router.post("/policy")
 def policy(body: PolicyIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Save the security policy. Time limits apply to new sign-ins."""
     r = request.app.state.repo
     try:
         r.update_policy(body.model_dump(), c.account)
@@ -191,16 +209,19 @@ def policy(body: PolicyIn, request: Request, c: Caller = Depends(settings_caller
 
 # ------------------------------------------------- systems that may verify cards (/api/verify/v1)
 def _client(v):
+    """A verification client for JSON. Never its key."""
     return {"id": v.id, "name": v.name, "scopes": v.scopes, "created_by": v.created_by, "created_at": v.created_at.isoformat(),
             "revoked": v.revoked_at is not None, "last_used": v.last_used.isoformat() if v.last_used else None, "checks": v.checks}
 
 
 @router.get("/verify-clients")
 def verify_clients(request: Request, c: Caller = Depends(settings_caller)):
+    """Every system that has, or has had, a key."""
     return [_client(v) for v in request.app.state.repo.verify_clients]
 
 
 class VerifyClientIn(BaseModel):
+    """reason: may also see why a card is not active."""
     name: str = Field(min_length=3, max_length=60)
     reason: bool = False
     permit_clearance: bool = False          # may clear people for förarbevis levels (a training system)
@@ -215,6 +236,7 @@ def add_verify_client(body: VerifyClientIn, request: Request, c: Caller = Depend
 
 @router.post("/verify-clients/{cid}/revoke")
 def revoke_verify_client(cid: int, request: Request, c: Caller = Depends(settings_caller)):
+    """Stop a key at once. It cannot be turned on again."""
     from ..repo import now
     r = request.app.state.repo
     v = next((v for v in r.verify_clients if v.id == cid and v.revoked_at is None), None)

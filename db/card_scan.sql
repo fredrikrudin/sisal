@@ -1,5 +1,6 @@
+-- Documentation: card_scan.md
 -- CENTRAL database: what the QR code on a card shows (PostgreSQL 15+)
--- Run last, after card_zones.sql, as the owner of the tables.
+-- Run after card_zones.sql, as the owner of the tables.
 BEGIN;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_scan') THEN CREATE ROLE app_scan NOLOGIN; END IF;

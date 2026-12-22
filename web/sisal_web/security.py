@@ -36,6 +36,8 @@ UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 def client_ip(request: Request, s: Settings) -> str:
+    """The address of the browser. Forwarded headers count only when the request comes from a trusted proxy, so a
+    client cannot choose its own address."""
     peer = request.client.host if request.client else "0.0.0.0"
     if peer in s.trusted_proxies:
         fwd = request.headers.get("x-real-ip") or request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
@@ -47,11 +49,13 @@ def client_ip(request: Request, s: Settings) -> str:
 
 
 def portal_of(request: Request, s: Settings) -> str | None:
+    """'public' or 'admin' from the Host header, or None for an unknown host."""
     host = (request.headers.get("host") or "").split(":")[0].lower()
     return {s.public_host: "public", s.admin_host: "admin"}.get(host)
 
 
 def _deny(status: int, msg: str) -> Response:
+    """An error answer with the same security headers as every other answer."""
     r = JSONResponse({"detail": msg}, status_code=status)
     for k, v in HEADERS.items():
         r.headers[k] = v
@@ -59,11 +63,16 @@ def _deny(status: int, msg: str) -> Response:
 
 
 class EdgeMiddleware(BaseHTTPMiddleware):
+    """Runs before every endpoint: known host, right API for the host, client certificate, same origin, JSON only
+    and size limits. Sets request.state.portal and request.state.ip, and adds the security headers to the answer.
+    """
     def __init__(self, app, settings: Settings):
+        """settings: host names, trusted proxies and whether admins need a client certificate."""
         super().__init__(app)
         self.s = settings
 
     async def dispatch(self, request: Request, call_next):
+        """The checks, in order. /api/verify/ is for machines with a key, so it has rules of its own."""
         s, path = self.s, request.url.path
         portal = portal_of(request, s)
         if portal is None:
@@ -110,6 +119,7 @@ class EdgeMiddleware(BaseHTTPMiddleware):
 
 
 def csrf_ok(expected: str, given: str | None) -> bool:
+    """Compares the session's CSRF token with the header, in constant time."""
     return bool(given) and hmac.compare_digest(expected.encode(), given.encode())
 
 
@@ -117,10 +127,12 @@ class RateLimiter:
     """Sliding window per key (IP, or IP + username). nginx limits first; this is the backstop."""
 
     def __init__(self, limit: int, window: float):
+        """At most `limit` hits per key in `window` seconds."""
         self.limit, self.window = limit, window
         self._hits: dict[str, deque] = defaultdict(deque)
 
     def hit(self, key: str) -> bool:
+        """Count one attempt. False means too many: refuse it."""
         t, q = time.monotonic(), self._hits[key]
         while q and t - q[0] > self.window:
             q.popleft()

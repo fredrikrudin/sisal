@@ -1,6 +1,9 @@
+/** Company name and logo, for the pages and the sign-in form. */
+
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import { api } from "./api"
 
+/** The answer from GET /api/branding. */
 export type Branding = {
   company: string
   scale: number                       // 50–100 %, the same on the web and on the card
@@ -14,6 +17,7 @@ export const CARD_LOGO_BOX = { width: 120, height: 20 }   // design px in the ca
 
 const Ctx = createContext<{ branding: Branding | null; reload: () => Promise<void> }>({ branding: null, reload: async () => {} })
 
+/** Loads the branding once. If it fails, the pages work without a logo. */
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const [branding, setBranding] = useState<Branding | null>(null)
   const reload = useCallback(async () => { setBranding(await api.get<Branding>("/api/branding")) }, [])
@@ -21,8 +25,10 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={{ branding, reload }}>{children}</Ctx.Provider>
 }
 
+/** The branding (null until loaded), and reload() after a change. */
 export const useBranding = () => useContext(Ctx)
 
+/** The address of a logo version. The version in it lets the browser keep the picture for good. */
 export const logoUrl = (b: Branding, variant: "web" | "card" | "card-white") =>
   b.logo ? `/api/branding/logo/${variant}.png?v=${b.logo.version}` : null
 

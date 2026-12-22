@@ -1,3 +1,5 @@
+/** Cards and access at the desk. */
+
 import { useState } from "react"
 import { CreditCard, DoorOpen, ScanFace } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -14,6 +16,7 @@ import { IdentityCheck } from "./identity"
 
 type Options = { role: string; zones: string[]; places: string[]; designs: string[]; second_approver_cards: boolean; second_approver_access: boolean }
 
+/** A labelled drop-down. items are pairs of value and text. */
 function Pick({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: [string, string][] }) {
   return (
     <div className="grid gap-2">

@@ -1,3 +1,4 @@
+-- Documentation: forarbevis.md
 -- Förarbevis (driving permit): levels per site or company, clearances, and the permit card (PostgreSQL 13+).
 -- Run after security_reports.sql.
 -- A förarbevis is its own issued_card (kind 'permit'). It shows the levels given where the ID card shows zones,

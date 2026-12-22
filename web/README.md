@@ -277,7 +277,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 70 security, rule, card, scan, enrolment, logo, verification and issuer tests, with a software passkey
+python -m pytest -q tests                                        # 84 security, rule, card, scan, enrolment, logo, verification and issuer tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
@@ -291,6 +291,8 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 6. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
+
+The [code guide](docs/CODE_GUIDE.md) explains how the parts work together and where to make common changes.
 
 ```
 sisal_web/          FastAPI app: config, security, sessions, auth (MFA), crypto, db, repo, views/
