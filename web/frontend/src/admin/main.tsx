@@ -24,7 +24,15 @@ function App() {
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="admin" />
   const setup = !!me.account?.may_setup
-  const groups: NavGroup[] = [
+  const issuer = me.account?.admin_role === "issuer"
+  const groups: NavGroup[] = issuer ? [
+    { label: `Issuer, ${me.account?.scope_site ?? "all sites"}`, items: [
+      { to: "/admin/people", label: "People", icon: <Users /> },
+      { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
+      { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
+    ] },
+  ] : [
     { label: "Administration", items: [
       { to: "/admin", label: "Overview", icon: <LayoutDashboard /> },
       { to: "/admin/people", label: "People", icon: <Users /> },
@@ -47,16 +55,16 @@ function App() {
     ] })
   const badge = me.account?.admin_kind === "emergency"
     ? <Badge variant="destructive">Emergency account. This session is reviewed.</Badge>
-    : <Badge variant="secondary">Admin</Badge>
+    : <Badge variant="secondary">{issuer ? "Issuer" : "Admin"}</Badge>
   return (
     <Routes>
       <Route element={<AppShell product="Administration" groups={groups} badge={badge} />}>
-        <Route path="/admin" element={<Dashboard />} />
+        <Route path="/admin" element={issuer ? <Navigate to="/admin/people" replace /> : <Dashboard />} />
         <Route path="/admin/people" element={<People />} />
         <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/cards" element={<CardQueue />} />
         <Route path="/admin/scan/:ref" element={<StaffScan />} />
-        <Route path="/admin/log" element={<AuditLog />} />
+        {!issuer && <Route path="/admin/log" element={<AuditLog />} />}
         <Route path="/admin/security" element={<SecurityPage />} />
         {setup && (
           <>

@@ -61,8 +61,15 @@ def admin_caller(request: Request) -> Caller:
     return c
 
 
+def full_admin_caller(c: Caller = Depends(admin_caller)) -> Caller:
+    """Everything an issuer (guard or helpdesk) may not do: blocks, personnummer, the log, enrolment codes."""
+    if c.account.admin_role != "admin":
+        raise HTTPException(403, "Your role cannot do this")
+    return c
+
+
 def settings_caller(c: Caller = Depends(admin_caller)) -> Caller:
-    if not c.account.may_setup:
+    if not c.account.may_setup or c.account.admin_role != "admin":
         raise HTTPException(403, "You have no right to change settings")
     return c
 

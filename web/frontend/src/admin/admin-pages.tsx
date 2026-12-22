@@ -15,6 +15,8 @@ import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
 import { CardDialog } from "./cards"
 import { EnrolmentDialog, type PersonAccount } from "./enrolment"
+import { IssueActions } from "./issue"
+import { useAuth } from "@/lib/auth"
 
 type Dash = {
   pending: number; blocked: number; active_cards: number; denied_today: number; unreviewed_emergency: number
@@ -57,8 +59,8 @@ type PersonRow = { id: number; name: string; kind: string; home_site: string; bl
 type PersonFull = PersonRow & {
   cards: { id: number; card_no: string; status: string; design: string; valid_to: string; end_reason: string | null }[]
   rights: { zone: string; place: string; valid_to: string }[]
-  events: { at: string; door: string; result: string; reason: string }[]
-  accounts: PersonAccount[]
+  events?: { at: string; door: string; result: string; reason: string }[]   // not for issuers
+  accounts?: PersonAccount[]
 }
 
 function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: () => void; onChanged: () => void }) {
@@ -70,6 +72,8 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
   const [err, setErr] = useState<string | null>(null)
   const [cardOpen, setCardOpen] = useState<number | null>(null)
   const [enrolFor, setEnrolFor] = useState<PersonAccount | null>(null)
+  const { me } = useAuth()
+  const issuer = me?.account?.admin_role === "issuer"
   const p = id && data?.id === id ? data : null
 
   async function readPnr() {
@@ -107,10 +111,15 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   pnr ? <Badge variant="secondary" className="font-mono text-sm">{pnr}</Badge>
                       : <Button variant="outline" size="sm" onClick={() => { setErr(null); setPnrOpen(true) }}><Eye /> Show personnummer</Button>
                 )}
-                {p.blocked
+                {!issuer && (p.blocked
                   ? <Button variant="outline" size="sm" onClick={() => void block(false)}><Check /> Lift block</Button>
-                  : <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockOpen(true) }}><Ban /> Block</Button>}
+                  : <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockOpen(true) }}><Ban /> Block</Button>)}
               </div>
+              {!p.blocked && (
+                <IssueActions personId={p.id} name={p.name} kind={p.kind} hasActiveCard={p.cards.some((c) => c.status === "active")}
+                  cardOnWay={p.cards.some((c) => ["ordered", "approved", "produced"].includes(c.status))}
+                  onDone={(cardId) => { void reload(); onChanged(); if (cardId) setCardOpen(cardId) }} />
+              )}
               <div>
                 <h3 className="mb-2 text-sm font-medium">Cards</h3>
                 <Table><TableBody>
@@ -124,7 +133,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                 </TableBody></Table>
                 {!p.cards.length && <Empty>No cards.</Empty>}
               </div>
-              <div>
+              {p.accounts && <div>
                 <h3 className="mb-2 text-sm font-medium">Sign-in accounts</h3>
                 <Table><TableBody>
                   {p.accounts.map((a) => (
@@ -143,7 +152,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   ))}
                 </TableBody></Table>
                 {!p.accounts.length && <Empty>No sign-in account.</Empty>}
-              </div>
+              </div>}
               <div>
                 <h3 className="mb-2 text-sm font-medium">Access</h3>
                 <Table><TableBody>
@@ -153,14 +162,14 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                 </TableBody></Table>
                 {!p.rights.length && <Empty>No access.</Empty>}
               </div>
-              <div>
+              {p.events && <div>
                 <h3 className="mb-2 text-sm font-medium">Latest events</h3>
                 <Table><TableBody>
                   {p.events.slice(0, 10).map((e, i) => (
                     <TableRow key={i}><TableCell className="text-muted-foreground">{fmtTime(e.at)}</TableCell><TableCell>{e.door}</TableCell><TableCell className="text-right"><StatusBadge status={e.result} /></TableCell></TableRow>
                   ))}
                 </TableBody></Table>
-              </div>
+              </div>}
             </div>
           </>
         )}

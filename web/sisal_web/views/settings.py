@@ -62,6 +62,8 @@ class PolicyIn(BaseModel):
     offline_default_hours: int
     offline_high_security_hours: int
     totp_allowed_for_users: bool
+    second_approver_cards: bool = True      # a second person approves every card order
+    second_approver_access: bool = True     # a second person approves access given by an issuer
 
 
 @router.post("/policy")

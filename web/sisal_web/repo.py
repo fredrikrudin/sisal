@@ -44,6 +44,8 @@ class Account:
     org_id: int | None = None         # customer accounts: their organisation
     admin_kind: str | None = None     # 'personal' | 'emergency'
     may_setup: bool = False           # admins: may use the setup/settings view
+    admin_role: str = "admin"         # admins: 'admin' (full) | 'issuer' (guard or helpdesk)
+    scope_site: str | None = None     # issuers: the site they work for; None = everywhere
     status: str = "active"
     failed: int = 0
     locked_until: datetime | None = None
@@ -144,6 +146,7 @@ class Request:
     decided_by: int | None = None
     cost_center: str | None = None
     created_at: datetime = field(default_factory=now)
+    days: int = 180                   # how long the access lasts once approved
 
 
 @dataclass
@@ -199,7 +202,9 @@ class DemoRepo:
         self.admin_rights: list[dict] = []
         self.sites: list[dict] = []
         self.emergency_sessions: list[dict] = []
-        self.policy = {"user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
+        self.issuer_zones = ["Common areas", "Parking"]   # what an issuer may give: public areas and parking
+        self.policy = {"second_approver_cards": True, "second_approver_access": True,
+                       "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
                        "offline_default_hours": 24, "offline_high_security_hours": 1}
 
@@ -394,10 +399,12 @@ class DemoRepo:
             raise LookupError("No such pending request")
         if admin.person_id in (r.person_id, r.requested_by):
             raise PermissionError("You cannot decide on your own request, or one you made")
+        if not self.may_decide(admin, r):
+            raise PermissionError("An issuer may only decide on public areas and parking at their own site")
         r.status, r.decided_by = ("approved" if approve else "denied"), admin.person_id
         if approve:
             zone = r.what.split(":", 1)[-1].strip()
-            self.rights.append(Right(self.next_id(), r.person_id, zone, r.place, now() + timedelta(days=180)))
+            self.rights.append(Right(self.next_id(), r.person_id, zone, r.place, now() + timedelta(days=r.days)))
         self.log(admin.username, f"request {r.status}", f"#{r.id}")
         return r
 
@@ -558,6 +565,8 @@ class DemoRepo:
         out = []
         if admin.person_id == c.person_id:
             out.append("Nobody can handle their own card")
+        if not self.in_scope(admin, c.person_id):
+            out.append("The person is not at your site")
         if c.status not in ("approved", "produced"):
             out.append({"ordered": "The order must be approved first",
                         "active": "The card is already in use. Issue a new card instead",
@@ -574,8 +583,12 @@ class DemoRepo:
         c = self.card(card_id)
         if c.status != "ordered":
             raise LookupError("Only an ordered card can be approved")
-        if admin.person_id in (c.person_id, c.ordered_by):
+        if admin.person_id == c.person_id:
+            raise PermissionError("Nobody can handle their own card")
+        if admin.person_id == c.ordered_by and self.policy["second_approver_cards"]:
             raise PermissionError("The person who ordered the card, or gets it, cannot approve it")
+        if not self.in_scope(admin, c.person_id):
+            raise PermissionError("The person is not at your site")
         c.status, c.approved_by = "approved", admin.person_id
         self.log(admin.username, "card approved", c.card_no)
         return c
@@ -600,6 +613,8 @@ class DemoRepo:
             raise LookupError("Only a printed card can be handed over")
         if admin.person_id == c.person_id:
             raise PermissionError("Nobody can handle their own card")
+        if not self.in_scope(admin, c.person_id):
+            raise PermissionError("The person is not at your site")
         if self.people[c.person_id].blocked:
             raise PermissionError("The person is blocked")
         for o in self.cards:                          # an older card of the same kind stops
@@ -608,6 +623,95 @@ class DemoRepo:
         c.status, c.handed_over_by, c.id_check = "active", admin.person_id, id_check
         self.log(admin.username, "card handed over", f"{c.card_no}, {id_check}")
         return c
+
+    # ---- the issuer role (guard or helpdesk): cards and everyday access, nothing else
+    def is_issuer(self, acc: Account) -> bool:
+        return acc.kind == "admin" and acc.admin_role == "issuer"
+
+    def place_in_scope(self, acc: Account, place: str) -> bool:
+        if not self.is_issuer(acc) or acc.scope_site is None:
+            return True
+        return place == acc.scope_site or self._under(place, acc.scope_site)
+
+    def in_scope(self, acc: Account, person_id: int) -> bool:
+        return self.place_in_scope(acc, self.people[person_id].home_site)
+
+    def grantable_zones(self, acc: Account) -> list[str]:
+        if self.is_issuer(acc):
+            return list(self.issuer_zones)
+        return [z["name"] for z in self.zone_list]
+
+    def grantable_places(self, acc: Account) -> list[str]:
+        return [l["name"] for l in self.locations if self.place_in_scope(acc, l["name"])
+                and (not self.is_issuer(acc) or l["name"] != "Organisation")]
+
+    def may_decide(self, acc: Account, r: Request) -> bool:
+        zone = r.what.split(":", 1)[-1].strip()
+        return not self.is_issuer(acc) or (zone in self.issuer_zones and self.place_in_scope(acc, r.place))
+
+    def new_card_no(self) -> str:
+        while True:
+            n = "".join(secrets.choice(self._ALPHABET[2:]) for _ in range(8))   # no 0 or 1 either
+            n = n[:4] + "-" + n[4:]
+            if not any(c.card_no == n for c in self.cards):
+                return n
+
+    def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None) -> Card:
+        """Issue a first card, or reissue one. A lost or stolen card stops at once;
+        a renewed or damaged one keeps working until the new card is handed over."""
+        if person_id not in self.people:
+            raise LookupError("No such person")
+        p = self.people[person_id]
+        if admin.person_id == person_id:
+            raise PermissionError("Nobody can handle their own card")
+        if not self.in_scope(admin, person_id):
+            raise PermissionError("The person is not at your site")
+        if p.blocked:
+            raise PermissionError("The person is blocked")
+        if reason not in ("new", "lost", "stolen", "damaged", "renewal"):
+            raise ValueError("Choose why the card is issued")
+        design = design or ("Contractor" if p.kind == "external" else "Employee")
+        d = next((d for d in self.designs if d["name"] == design), None)
+        if not d:
+            raise ValueError("Unknown card design")
+        if any(c.person_id == person_id and c.status in ("ordered", "approved", "produced") for c in self.cards):
+            raise ValueError("A card is already on its way for this person")
+        if reason in ("lost", "stolen"):
+            for o in self.cards:
+                if o.person_id == person_id and o.status == "active":
+                    o.status, o.end_reason = "ended", reason
+                    self.log(admin.username, f"card ended ({reason})", o.card_no)
+        valid = now() + (timedelta(days=365 * d["valid_years"]) if d["valid_years"] else timedelta(days=1))
+        c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id)
+        self.cards.append(c)
+        self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no)
+        if not self.policy["second_approver_cards"]:
+            c.status, c.approved_by = "approved", admin.person_id
+            self.log(admin.username, "card approved", f"{c.card_no}, no second approver (policy)")
+        return c
+
+    def give_access(self, person_id: int, zone: str, place: str, days: int, admin: Account) -> dict:
+        if person_id not in self.people:
+            raise LookupError("No such person")
+        if admin.person_id == person_id:
+            raise PermissionError("Nobody can give access to themselves")
+        if self.people[person_id].blocked:
+            raise PermissionError("The person is blocked")
+        if zone not in self.grantable_zones(admin):
+            raise PermissionError("An issuer may only give access to public areas and parking")
+        if place not in self.grantable_places(admin) or not self.in_scope(admin, person_id):
+            raise PermissionError("That place is not at your site")
+        if not 1 <= days <= 365:
+            raise ValueError("Access can be given for 1 to 365 days")
+        if self.is_issuer(admin) and self.policy["second_approver_access"]:
+            q = Request(self.next_id(), person_id, f"Access: {zone}", place, f"Given at the desk by {admin.username}",
+                        admin.person_id, days=days)
+            self.requests.append(q)
+            self.log(admin.username, "access asked for (second approver)", f"{zone}, {place}, {days} days")
+            return {"status": "pending", "request_id": q.id}
+        self.rights.append(Right(self.next_id(), person_id, zone, place, now() + timedelta(days=days)))
+        self.log(admin.username, "access given", f"person {person_id}: {zone}, {place}, {days} days")
+        return {"status": "given"}
 
     # ---- settings view
     def confirm_admin_right(self, right_id: int, admin: Account) -> None:
@@ -639,6 +743,9 @@ class DemoRepo:
                     raise ValueError(f"{k} must be between {lo} and {hi}")
                 new[k] = v
         new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
+        for k in ("second_approver_cards", "second_approver_access"):
+            if k in values:
+                new[k] = bool(values[k])
         self.policy = new
         self.log(admin.username, "security settings changed")
 

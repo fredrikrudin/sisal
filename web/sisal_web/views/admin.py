@@ -2,13 +2,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from ..deps import Caller, admin_caller
+from ..deps import Caller, admin_caller, full_admin_caller
 from ..repo import now
 
 router = APIRouter(prefix="/api/admin")
 
 
-def _person(r, p, full=False):
+def _person(r, p, full=False, issuer=False):
     out = {"id": p.id, "name": r.name(p.id), "kind": p.kind, "home_site": p.home_site, "blocked": p.blocked,
            "org": r.orgs[p.org_id].name if p.org_id else None, "has_pnr": p.pnr_enc is not None}
     if full:
@@ -17,6 +17,10 @@ def _person(r, p, full=False):
         out["rights"] = [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)]
         out["events"] = [{"at": e.at.isoformat(), "door": e.door, "result": e.result, "reason": e.reason}
                          for e in r.events_of(p.id, 20)]
+        if issuer:                    # cards and access only: no door log, no accounts, no personnummer
+            del out["events"]
+            out["has_pnr"] = False
+            return out
         out["accounts"] = [{"username": a.username, "kind": a.kind, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
                             "code_pending": any(e.account_id == a.id and e.used_at is None and e.expires_at > now()
                                                 for e in r.enrolments)}
@@ -25,7 +29,7 @@ def _person(r, p, full=False):
 
 
 @router.get("/dashboard")
-def dashboard(request: Request, c: Caller = Depends(admin_caller)):
+def dashboard(request: Request, c: Caller = Depends(full_admin_caller)):
     r = request.app.state.repo
     return {"pending": len(r.pending_requests()),
             "blocked": sum(p.blocked for p in r.people.values()),
@@ -39,16 +43,16 @@ def dashboard(request: Request, c: Caller = Depends(admin_caller)):
 @router.get("/people")
 def people(request: Request, q: str = Query("", max_length=100), c: Caller = Depends(admin_caller)):
     r = request.app.state.repo
-    return [_person(r, p) for p in r.search_people(q)][:100]
+    return [_person(r, p) for p in r.search_people(q) if r.in_scope(c.account, p.id)][:100]
 
 
 @router.get("/people/{pid}")
 def person(pid: int, request: Request, c: Caller = Depends(admin_caller)):
     r = request.app.state.repo
     p = r.people.get(pid)
-    if not p:
+    if not p or not r.in_scope(c.account, pid):
         raise HTTPException(404, "No such person")
-    return _person(r, p, full=True)
+    return _person(r, p, full=True, issuer=r.is_issuer(c.account))
 
 
 class EnrolmentIn(BaseModel):
@@ -58,7 +62,7 @@ class EnrolmentIn(BaseModel):
 
 
 @router.post("/people/{pid}/enrolment")
-def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = Depends(admin_caller)):
+def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = Depends(full_admin_caller)):
     """After checking an ID document in person: a one-time code to register a second factor.
     Shown once, valid 30 minutes, never stored in clear."""
     r = request.app.state.repo
@@ -81,7 +85,7 @@ class ReasonIn(BaseModel):
 
 
 @router.post("/people/{pid}/pnr")
-def read_pnr(pid: int, body: ReasonIn, request: Request, c: Caller = Depends(admin_caller)):
+def read_pnr(pid: int, body: ReasonIn, request: Request, c: Caller = Depends(full_admin_caller)):
     try:
         return {"pnr": request.app.state.repo.read_pnr(c.account, pid, body.reason)}
     except (PermissionError, LookupError, KeyError) as e:
@@ -94,7 +98,7 @@ class BlockIn(BaseModel):
 
 
 @router.post("/people/{pid}/block")
-def block(pid: int, body: BlockIn, request: Request, c: Caller = Depends(admin_caller)):
+def block(pid: int, body: BlockIn, request: Request, c: Caller = Depends(full_admin_caller)):
     r = request.app.state.repo
     if pid not in r.people:
         raise HTTPException(404, "No such person")
@@ -115,7 +119,8 @@ def requests(request: Request, c: Caller = Depends(admin_caller)):
     return [{"id": q.id, "person": r.name(q.person_id), "what": q.what, "place": q.place, "reason": q.reason,
              "requested_by": r.name(q.requested_by), "cost_center": q.cost_center, "status": q.status,
              "created_at": q.created_at.isoformat(),
-             "own": c.account.person_id in (q.person_id, q.requested_by)} for q in reversed(r.requests)]
+             "own": c.account.person_id in (q.person_id, q.requested_by), "days": q.days}
+            for q in reversed(r.requests) if r.may_decide(c.account, q)]
 
 
 class DecideIn(BaseModel):
@@ -132,7 +137,7 @@ def decide(qid: int, body: DecideIn, request: Request, c: Caller = Depends(admin
 
 
 @router.get("/log")
-def log(request: Request, c: Caller = Depends(admin_caller)):
+def log(request: Request, c: Caller = Depends(full_admin_caller)):
     r = request.app.state.repo
     return {"changes": [{**a, "at": a["at"].isoformat()} for a in reversed(r.audit)][:200],
             "sensitive_reads": [{**a, "at": a["at"].isoformat(), "person": r.name(a["person"])}
@@ -146,7 +151,8 @@ def _card_out(r, c, admin):
             "person_id": c.person_id, "design": c.design, "print_count": c.print_count,
             "layout": r.card_layout(c), "frozen": c.printed is not None,
             "may_print": not blockers, "print_blockers": blockers,
-            "may_approve": c.status == "ordered" and admin.person_id not in (c.person_id, c.ordered_by),
+            "may_approve": c.status == "ordered" and admin.person_id != c.person_id
+                           and (admin.person_id != c.ordered_by or not r.policy["second_approver_cards"]),
             "may_hand_over": c.status == "produced" and admin.person_id != c.person_id}
 
 
@@ -154,7 +160,54 @@ def _card_out(r, c, admin):
 def card_queue(request: Request, c: Caller = Depends(admin_caller)):
     """Cards on their way: ordered, approved or printed but not yet handed over."""
     r = request.app.state.repo
-    return [_card_out(r, x, c.account) for x in r.cards if x.status in ("ordered", "approved", "produced")]
+    return [_card_out(r, x, c.account) for x in r.cards
+            if x.status in ("ordered", "approved", "produced") and r.in_scope(c.account, x.person_id)]
+
+
+# ------------------------------------------------- issue cards and give everyday access
+@router.get("/grant-options")
+def grant_options(request: Request, c: Caller = Depends(admin_caller)):
+    """What this admin may give, for the forms. Issuers: public areas and parking at their site."""
+    r = request.app.state.repo
+    return {"role": c.account.admin_role, "zones": r.grantable_zones(c.account), "places": r.grantable_places(c.account),
+            "designs": [d["name"] for d in r.designs],
+            "second_approver_cards": r.policy["second_approver_cards"],
+            "second_approver_access": r.is_issuer(c.account) and r.policy["second_approver_access"]}
+
+
+class OrderIn(BaseModel):
+    reason: str = Field(pattern=r"^(new|lost|stolen|damaged|renewal)$")
+    design: str | None = Field(default=None, max_length=30)
+
+
+@router.post("/people/{pid}/cards")
+def order_card(pid: int, body: OrderIn, request: Request, c: Caller = Depends(admin_caller)):
+    r = request.app.state.repo
+    try:
+        card = r.order_card(pid, c.account, body.reason, body.design)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except (PermissionError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return _card_out(r, card, c.account)
+
+
+class AccessIn(BaseModel):
+    zone: str = Field(max_length=60)
+    place: str = Field(max_length=100)
+    days: int = Field(ge=1, le=365)
+
+
+@router.post("/people/{pid}/access")
+def give_access(pid: int, body: AccessIn, request: Request, c: Caller = Depends(admin_caller)):
+    try:
+        return request.app.state.repo.give_access(pid, body.zone, body.place, body.days, c.account)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/scan/{qr_ref}")
@@ -170,7 +223,10 @@ def staff_scan(qr_ref: str, request: Request, c: Caller = Depends(admin_caller))
 def card_detail(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
     r = request.app.state.repo
     try:
-        return _card_out(r, r.card(card_id), c.account)
+        card = r.card(card_id)
+        if not r.in_scope(c.account, card.person_id):
+            raise LookupError("No such card")
+        return _card_out(r, card, c.account)
     except LookupError as e:
         raise HTTPException(404, str(e))
 

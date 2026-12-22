@@ -679,3 +679,93 @@ def test_verify_api_wrong_keys_are_limited(app):
     machine = TestClient(app, base_url=PUBLIC)
     codes = [_verify(machine, {"qr": "A" * 24}, key=f"svk_guess{i}").status_code for i in range(32)]
     assert 429 in codes
+
+
+# ------------------------------------------------------- issuer role (guard or helpdesk)
+def _issuer(app):
+    c = client(app, ADMIN)
+    key = _enroll_admin(c, "adm-sara")
+    _passkey_sign_in(c, key, ADMIN)
+    return c, {"X-CSRF-Token": c.get("/api/auth/me").json()["csrf"]}
+
+
+def _pid(app, name):
+    return next(p.id for p in app.state.repo.people.values() if app.state.repo.name(p.id) == name)
+
+
+def test_issuer_cannot_do_full_admin_work(app):
+    c, h = _issuer(app)
+    anna = _pid(app, "Anna Lindqvist")
+    assert c.get("/api/admin/dashboard").status_code == 403
+    assert c.get("/api/admin/log").status_code == 403
+    assert c.get("/api/settings").status_code == 403
+    assert c.post(f"/api/admin/people/{anna}/pnr", json={"reason": "just curious, really"}, headers=h).status_code == 403
+    assert c.post(f"/api/admin/people/{anna}/block", json={"blocked": True, "reason": "test test"}, headers=h).status_code == 403
+    assert c.post(f"/api/admin/people/{anna}/enrolment", json={"username": "anna", "id_check": "passport", "purpose": "recovery"},
+                  headers=h).status_code == 403
+    p = c.get(f"/api/admin/people/{anna}").json()
+    assert "events" not in p and "accounts" not in p
+    assert c.get("/api/auth/me").json()["account"]["admin_role"] == "issuer"
+    # No way to create a person: there is no such endpoint on the admin host at all
+    assert c.post("/api/admin/people", json={"name": "New"}, headers=h).status_code in (404, 405)
+
+
+def test_issuer_sees_only_own_site(app):
+    c, h = _issuer(app)
+    names = {p["name"] for p in c.get("/api/admin/people").json()}
+    assert "Anna Lindqvist" in names and "Lisa Berg" not in names            # Lisa is at Site South
+    assert c.get(f"/api/admin/people/{_pid(app, 'Lisa Berg')}").status_code == 404
+    assert c.post(f"/api/admin/people/{_pid(app, 'Lisa Berg')}/cards", json={"reason": "new"}, headers=h).status_code == 400
+
+
+def test_issuer_reissues_lost_card_with_second_approver(app):
+    c, h = _issuer(app)
+    repo = app.state.repo
+    anna = _pid(app, "Anna Lindqvist")
+    r = c.post(f"/api/admin/people/{anna}/cards", json={"reason": "lost"}, headers=h)
+    assert r.status_code == 200 and r.json()["status"] == "ordered" and r.json()["layout"]["label"] == "EMPLOYEE"
+    old = next(x for x in repo.cards if x.card_no == "7K4M-92QX")
+    assert old.status == "ended" and old.end_reason == "lost"               # a lost card stops at once
+    new_id = r.json()["id"]
+    assert c.post(f"/api/admin/cards/{new_id}/approve", headers=h).status_code == 400   # not her own order
+    assert c.post(f"/api/admin/people/{anna}/cards", json={"reason": "new"}, headers=h).status_code == 400  # one at a time
+    adm, csrf = _admin(app)
+    assert adm.post(f"/api/admin/cards/{new_id}/approve", headers={"X-CSRF-Token": csrf}).json()["status"] == "approved"
+
+
+def test_second_approver_for_cards_can_be_turned_off(app):
+    app.state.repo.policy["second_approver_cards"] = False
+    c, h = _issuer(app)
+    jon = _pid(app, "Jonas Ek")
+    r = c.post(f"/api/admin/people/{jon}/cards", json={"reason": "damaged"}, headers=h).json()
+    assert r["status"] == "approved" and r["layout"]["label"] == "CONTRACTOR"
+    assert next(x for x in app.state.repo.cards if x.card_no == "C6TB-3MZ4").status == "active"   # damaged: works until hand-over
+
+
+def test_issuer_gives_only_public_areas_and_parking(app):
+    c, h = _issuer(app)
+    repo = app.state.repo
+    omar = _pid(app, "Jonas Ek")
+    opts = c.get("/api/admin/grant-options").json()
+    assert opts["zones"] == ["Common areas", "Parking"] and "Site South" not in opts["places"] and opts["second_approver_access"]
+    assert c.post(f"/api/admin/people/{omar}/access", json={"zone": "Technical", "place": "Site North", "days": 30}, headers=h).status_code == 403
+    assert c.post(f"/api/admin/people/{omar}/access", json={"zone": "High security", "place": "Server room 102", "days": 30}, headers=h).status_code == 403
+    assert c.post(f"/api/admin/people/{omar}/access", json={"zone": "Parking", "place": "Site South", "days": 30}, headers=h).status_code == 403
+    r = c.post(f"/api/admin/people/{omar}/access", json={"zone": "Parking", "place": "Garage A", "days": 30}, headers=h).json()
+    assert r["status"] == "pending"                                          # second approver is on
+    assert c.post(f"/api/admin/requests/{r['request_id']}", json={"approve": True}, headers=h).status_code == 400   # not her own
+    adm, csrf = _admin(app)
+    assert adm.post(f"/api/admin/requests/{r['request_id']}", json={"approve": True}, headers={"X-CSRF-Token": csrf}).json()["status"] == "approved"
+    right = [x for x in repo.rights if x.person_id == omar and x.zone == "Parking"][-1]
+    from sisal_web.repo import now
+    assert 29 <= (right.valid_to - now()).days <= 30
+    repo.policy["second_approver_access"] = False
+    assert c.post(f"/api/admin/people/{omar}/access", json={"zone": "Common areas", "place": "Site North", "days": 90}, headers=h).json()["status"] == "given"
+
+
+def test_issuer_cannot_decide_other_zones(app):
+    c, h = _issuer(app)
+    reqs = c.get("/api/admin/requests").json()
+    assert all(q["what"] in ("Access: Common areas", "Access: Parking") for q in reqs)
+    tech = next(q for q in app.state.repo.requests if q.what == "Access: Technical")
+    assert c.post(f"/api/admin/requests/{tech.id}", json={"approve": True}, headers=h).status_code == 400

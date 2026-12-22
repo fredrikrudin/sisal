@@ -31,6 +31,7 @@ The demo keeps all data in memory, and it starts over each time the server resta
 | `omar` (user, no second factor yet) | public | `demo-omar-2026` | | `0MAR5-N3WVS-R7KQ2-2026Q` |
 | `adm-erik` (admin + settings) | admin | none | | `E7RK2-ADM1N-S3T9P-2026Q` |
 | `adm-lisa` (admin only) | admin | none | | `B3RG4-ADM1N-K8W2R-2026Q` |
+| `adm-sara` (issuer, Site North) | admin | none | | `S4RA7-GVARD-N7KQ2-2026Q` |
 
 Admins have no password. On the admin site, choose "Use your enrolment code", register a passkey, and sign in with it. Each code works once. Demo codes last 30 days; real codes last 30 minutes.
 
@@ -72,6 +73,29 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 | Front, employee | Front, contractor | Back | Scan: active | Scan: not active |
 | --- | --- | --- | --- | --- |
 | ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
+
+## Issuer role (guard or helpdesk)
+
+An **issuer** is an admin account with a narrower role, for a guard or the helpdesk at one site. It signs in with a passkey like every admin.
+
+| An issuer can | An issuer cannot |
+| --- | --- |
+| Find people at their own site, and see their cards and access | Create a person (no `basic/create` right) |
+| Issue a first card, and reissue one that is lost, stolen, damaged or due for renewal | See a personnummer, block anyone, or read the log |
+| Approve, print and hand over cards, with an ID check | Give any zone other than public areas and parking |
+| Give access to **public areas and parking** at their site, for 1 to 365 days | Handle their own card or access, or use the settings |
+
+- **Reissue:** a lost or stolen card stops at every door the moment the new one is ordered. A damaged or renewed card keeps working until the new card is handed over. Only one card can be on its way at a time.
+- **Second approver, a setting** under **Security policy → Second approver**. Both switches are on by default:
+  - *Card orders and reissues:* when on, someone else must approve the order before it can be printed. When off, the issuer's order is ready to print at once.
+  - *Access given by an issuer:* when on, the issuer's grant waits under **Approvals** until another issuer at the same site, or an admin, approves it. When off, it applies at once.
+  - Whatever the setting, nobody ever approves their own card or access, or a request they made.
+- The demo issuer is `adm-sara` (Sara Lund, guard at Site North). Enrolment code: `S4RA7-GVARD-N7KQ2-2026Q`.
+- In the database: [`db/issuer_role.sql`](../db/issuer_role.sql) adds the `issuer` role with its rights, zone limits per role (`data_role_zone`), the two settings (`approval_policy`), requests that wait for a second person (`limited_access_request`), and an `approve_card()` that follows the setting. Row-level security on `access_right` checks the zone limits too.
+
+| Issuer's view of a person | Reissue a lost card | Give parking | Second approver settings |
+| --- | --- | --- | --- |
+| ![](docs/screenshots/61-issuer-person.png) | ![](docs/screenshots/62-reissue-lost.png) | ![](docs/screenshots/63-give-access.png) | ![](docs/screenshots/66-policy-second-approver.png) |
 
 ## Card verification API
 
@@ -145,7 +169,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 64 security, rule, card, scan, enrolment, logo and verification tests, with a software passkey
+python -m pytest -q tests                                        # 70 security, rule, card, scan, enrolment, logo, verification and issuer tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 

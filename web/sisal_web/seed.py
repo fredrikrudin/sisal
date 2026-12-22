@@ -15,6 +15,7 @@ DEMO = {
     "omar":     ("user",     "demo-omar-2026",     None),     # no second factor yet: enrols with a code
     "adm-erik": ("admin",    None,                 None),     # admins have no password: enrol a passkey
     "adm-lisa": ("admin",    None,                 None),
+    "adm-sara": ("admin",    None,                 None),     # issuer: guard at Site North
 }
 # One-time enrolment codes, as the service desk would hand over after an ID check. In production a
 # code lives 30 minutes; the demo ones last 30 days. adm-erik's comes from the setup script.
@@ -22,6 +23,7 @@ DEMO_ENROL = {
     "adm-erik": "E7RK2-ADM1N-S3T9P-2026Q",
     "adm-lisa": "B3RG4-ADM1N-K8W2R-2026Q",
     "omar":     "0MAR5-N3WVS-R7KQ2-2026Q",
+    "adm-sara": "S4RA7-GVARD-N7KQ2-2026Q",
 }
 # Demo key for the card verification API (demo only; real keys are random and shown once)
 DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
@@ -102,10 +104,10 @@ def seed(repo: DemoRepo) -> None:
     jon = repo.add_person("Jonas Ek", None, "external", "Site North", org.id)
     sam = repo.add_person("Sami Laine", None, "external", "Site North", org.id)
 
-    def acct(username, person, org_id=None, admin_kind=None, may_setup=False):
+    def acct(username, person, org_id=None, admin_kind=None, may_setup=False, admin_role="admin", scope_site=None):
         kind, pw, secret = DEMO[username]
         a = Account(repo.next_id(), username, kind, person.id, repo.next_id(), ph.hash(pw) if pw else None,
-                    org_id=org_id, admin_kind=admin_kind, may_setup=may_setup)
+                    org_id=org_id, admin_kind=admin_kind, may_setup=may_setup, admin_role=admin_role, scope_site=scope_site)
         if secret:
             a.totp_enc = k.encrypt(secret, f"account.totp_enc:{a.ref}")
         repo.accounts[a.id] = a
@@ -117,6 +119,10 @@ def seed(repo: DemoRepo) -> None:
     lisa_adm = acct("adm-lisa", lisa, admin_kind="personal")
     erik_adm = repo.account_by_username("adm-erik")
     omar_acc = acct("omar", omar)
+    sara = repo.add_person("Sara Lund", "19880707-1122", "employee", "Site North")
+    sara.role = "Security guard"
+    sara_adm = acct("adm-sara", sara, admin_kind="personal", admin_role="issuer", scope_site="Site North")
+    repo.issue_enrolment(sara_adm, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-sara"])
     repo.issue_enrolment(erik_adm, None, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-erik"])
     repo.issue_enrolment(lisa_adm, erik_adm, "national_id", "first", timedelta(days=30), DEMO_ENROL["adm-lisa"])
     repo.add_verify_client("Reception tablet, Site North", ["reason"], "setup", DEMO_VERIFY_KEY)
@@ -164,7 +170,7 @@ def seed(repo: DemoRepo) -> None:
     repo.admin_rights = [
         {"id": 1, "account": "adm-erik", "role": "Chief", "place": "Organisation", "valid_to": (t + timedelta(days=80)).date().isoformat(), "given_by": "setup", "confirmed_by": "adm-lisa"},
         {"id": 2, "account": "adm-lisa", "role": "Site administrator", "place": "Site South", "valid_to": (t + timedelta(days=150)).date().isoformat(), "given_by": "adm-erik", "confirmed_by": None},
-        {"id": 3, "account": "adm-omar", "role": "Reception", "place": "Site South", "valid_to": (t + timedelta(days=60)).date().isoformat(), "given_by": "adm-lisa", "confirmed_by": None},
+        {"id": 3, "account": "adm-sara", "role": "Issuer (guard)", "place": "Site North", "valid_to": (t + timedelta(days=60)).date().isoformat(), "given_by": "adm-lisa", "confirmed_by": None},
     ]
     repo.emergency_sessions = [
         {"id": 1, "account": "adm-emergency-1", "at": t - timedelta(days=2), "reason": "Main admin locked out during door controller outage", "reviewed_by": None},

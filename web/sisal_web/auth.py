@@ -139,7 +139,8 @@ def me(request: Request):
     out = {"stage": s.stage, "portal": s.portal, "csrf": s.csrf}
     if acc and s.stage in ("full", "enroll"):
         out["account"] = {"username": acc.username, "kind": acc.kind, "name": st.repo.name(acc.person_id),
-                          "may_setup": acc.may_setup, "admin_kind": acc.admin_kind,
+                          "may_setup": acc.may_setup and acc.admin_role == "admin", "admin_kind": acc.admin_kind,
+                          "admin_role": acc.admin_role if acc.kind == "admin" else None, "scope_site": acc.scope_site,
                           "org": st.repo.orgs[acc.org_id].name if acc.org_id else None}
         out["mfa"] = {"totp": bool(acc.totp_enc),
                       "passkeys": [{"id": bytes_to_base64url(p.credential_id), "name": p.name,

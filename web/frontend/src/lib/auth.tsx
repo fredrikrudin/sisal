@@ -12,6 +12,8 @@ export type Me = {
     name: string
     may_setup: boolean
     admin_kind: string | null
+    admin_role: "admin" | "issuer" | null
+    scope_site: string | null
     org: string | null
   }
   mfa?: {
