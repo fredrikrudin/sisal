@@ -1,3 +1,4 @@
+-- Documentation: history_and_access_log.md
 -- History and access log, keyed by UUID (PostgreSQL 13 or later)
 -- Run after the main schema and the stamp_row() script.
 BEGIN;

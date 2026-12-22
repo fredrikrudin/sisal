@@ -1,3 +1,6 @@
+/** Entry point of the public site (index.html): the user and customer views, and the scan page.
+ *  No admin code may be imported here, so that it never reaches the public site. */
+
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
@@ -30,6 +33,7 @@ const customerNav = [{ label: "Your company", items: [
   { to: "/customer/security", label: "Sign-in and security", icon: <KeyRound /> },
 ] }]
 
+/** The scan page comes first because it needs no sign-in. After that the kind of account decides the view. */
 function App() {
   const { me } = useAuth()
   // The page behind the QR code on a card: open to anyone, no sign-in

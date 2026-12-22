@@ -1,3 +1,5 @@
+/** Settings pages that share one answer from GET /api/settings: places, doors, groups, cards, admin rights, sites and policy. */
+
 import { useEffect, useState } from "react"
 import { Check, Pencil } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -29,14 +31,17 @@ type All = {
   emergency_sessions: { id: number; account: string; at: string; reason: string; reviewed_by: string | null }[]
   policy: Policy
 }
+/** All pages here read the same answer and pick their part. */
 const useAll = () => useApi<All>("/api/settings")
 
+/** The colour and name of a zone, or "inherits" when the place has none of its own. */
 function ZoneDot({ zones, name }: { zones: Zone[]; name: string | null }) {
   const z = zones.find((x) => x.name === name)
   if (!z) return <span className="text-muted-foreground text-xs">inherits</span>
   return <span className="inline-flex items-center gap-1.5"><svg className="size-2.5" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill={z.color} /></svg>{z.name}</span>
 }
 
+/** Places and the zones they have. View only. */
 export function Places() {
   const { data, error } = useAll()
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
@@ -73,6 +78,7 @@ export function Places() {
   )
 }
 
+/** Doors, with how many factors each needs and how long it may work offline. */
 export function Doors() {
   const { data, error, reload } = useAll()
   const [edit, setEdit] = useState<Door | null>(null)
@@ -122,6 +128,7 @@ export function Doors() {
   )
 }
 
+/** Access groups. View only. */
 export function Groups() {
   const { data, error } = useAll()
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
@@ -143,6 +150,7 @@ export function Groups() {
   )
 }
 
+/** Card designs and identity providers (view only), and the systems that may verify cards. */
 export function CardsAndLogins() {
   const { data, error } = useAll()
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
@@ -171,6 +179,7 @@ export function CardsAndLogins() {
   )
 }
 
+/** Admin rights that wait for a second person, and emergency sign-ins to review. */
 export function AdminRights() {
   const { data, error, reload } = useAll()
   const [err, setErr] = useState<string | null>(null)
@@ -213,6 +222,7 @@ export function AdminRights() {
   )
 }
 
+/** The site servers and when each last synced. View only. */
 export function Sites() {
   const { data, error } = useAll()
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
@@ -233,6 +243,7 @@ export function Sites() {
   )
 }
 
+/** The number fields of the policy. Keep min and max the same as the limits in update_policy() in repo.py. */
 const fields: { key: keyof Policy; label: string; unit: string; min: number; max: number }[] = [
   { key: "user_idle", label: "Customer and user: sign out after inactivity", unit: "min", min: 5, max: 60 },
   { key: "user_max", label: "Customer and user: longest session", unit: "h", min: 1, max: 12 },
@@ -242,6 +253,7 @@ const fields: { key: keyof Policy; label: string; unit: string; min: number; max
   { key: "offline_high_security_hours", label: "Doors: high security offline limit", unit: "h", min: 0, max: 24 },
 ]
 
+/** Session and offline limits, and the switches for second approver and issuer enrolment codes. */
 export function SecurityPolicy() {
   const { data, error, reload } = useAll()
   const [p, setP] = useState<Policy | null>(null)

@@ -1,3 +1,6 @@
+/** Security dashboard. Which panels exist for a role is decided in sisal_web/secdash.py.
+ *  A new panel needs an entry in PANELS there and a case in Body() here. */
+
 import { useEffect, useState } from "react"
 import { ArrowDown, ArrowUp, Settings2 } from "lucide-react"
 import { Link } from "react-router"
@@ -15,14 +18,17 @@ type Dash = { role: "issuer" | "admin" | "setup"; shown: string[]; own_choice: b
   role_defaults: Record<string, string[]> | null; role_panels: Record<string, Panel[]> | null; panels: Record<string, any> }   // eslint-disable-line @typescript-eslint/no-explicit-any
 const ROLE = { issuer: "Issuer", admin: "Admin", setup: "Admin with setup right" }
 
+/** The main number of a panel, coloured when it is not zero. */
 function Big({ n, tone }: { n: number; tone?: "warn" | "bad" }) {
   return <div className={`text-3xl font-semibold tabular-nums ${n && tone === "bad" ? "text-destructive" : n && tone === "warn" ? "text-warning" : ""}`}>{n}</div>
 }
+/** The rows of a panel, or the empty text. */
 function List({ items, render, empty = "Nothing here." }: { items: any[]; render: (x: any) => React.ReactNode; empty?: string }) {  // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!items?.length) return <p className="text-muted-foreground text-sm">{empty}</p>
   return <ul className="grid gap-1.5 text-sm">{items.map((x, i) => <li key={i} className="border-b pb-1.5 last:border-0">{render(x)}</li>)}</ul>
 }
 
+/** What one panel shows. d is what the p_ function for that panel returned. */
 function Body({ id, d }: { id: string; d: any }) {  // eslint-disable-line @typescript-eslint/no-explicit-any
   switch (id) {
     case "reports": return <><Big n={d.count} tone="bad" /><List items={d.items} render={(x) => <><span className="font-medium">{x.person}</span> <span className="font-mono text-xs">{x.card_no}</span>{x.held && <Badge variant="destructive" className="ml-1">Held</Badge>}<div className="text-muted-foreground text-xs">{fmtTime(x.at)}, {x.by}: {x.note}</div></>} />
@@ -51,6 +57,7 @@ function Body({ id, d }: { id: string; d: any }) {  // eslint-disable-line @type
   }
 }
 
+/** Turn panels on and off, and change their order. */
 function Picker({ all, value, onChange }: { all: Panel[]; value: string[]; onChange: (v: string[]) => void }) {
   const move = (i: number, by: number) => { const v = [...value]; const [x] = v.splice(i, 1); v.splice(i + by, 0, x); onChange(v) }
   return (

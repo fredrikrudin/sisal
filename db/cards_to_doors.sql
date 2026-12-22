@@ -1,5 +1,6 @@
+-- Documentation: cards_to_doors.md
 -- CENTRAL database: sends valid cards to the sites, so doors check the card and not only the person (PostgreSQL 15+)
--- Run last, after card_scan.sql. Every site must have the new site_database.sql at the same time.
+-- Run after card_scan.sql. Every site must have the new site_database.sql at the same time.
 BEGIN;
 
 -- As before, plus one row per valid card. Card rows use an all-zero door reference.

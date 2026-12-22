@@ -1,3 +1,5 @@
+/** Settings pages for the installation: database (read only), e-mail, and the installation check. Server side: install.py. */
+
 import { useEffect, useState } from "react"
 import { Mail, PlayCircle, Save, Send } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -11,6 +13,7 @@ import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
 
+/** One row of the installation check, as made by _check() in install.py. */
 export type Check = { id: string; area: string; title: string; status: "pass" | "warn" | "fail" | "info"; detail: string; fix: string }
 const statusText = { pass: "Pass", warn: "Warning", fail: "Fail", info: "Info" }
 
@@ -34,6 +37,7 @@ type FileState = { path: string | null; exists: boolean; mode?: string; too_open
 type Db = { in_use: boolean; mode: string; host: string; port: number; name: string; user_portal: string; user_admin: string; auth: string
   sslmode: string; tls_min: string; ca_file: FileState; cert_file: FileState; key_file: FileState; password_file: FileState; cert_expires: string | null }
 
+/** One file the database connection needs: its path, whether it exists, and its permissions. */
 function FileRow({ label, f }: { label: string; f: FileState }) {
   return (
     <TableRow><TableCell className="text-muted-foreground">{label}</TableCell>
@@ -78,6 +82,7 @@ export function DatabasePage() {
 
 type Smtp = { host: string | null; port: number; security: "starttls" | "tls"; username: string | null; from_addr: string | null; from_name: string | null; password_set: boolean }
 
+/** Mail server settings. The saved password never comes back from the server; an empty field keeps it. */
 export function SmtpPage() {
   const { data, error, reload } = useApi<Smtp>("/api/settings/smtp")
   const [f, setF] = useState<Smtp | null>(null)
@@ -140,6 +145,7 @@ export function SmtpPage() {
   )
 }
 
+/** All checks. The live run also connects to the database and the mail server. */
 export function InstallCheckPage() {
   const [live, setLive] = useState(false)
   const { data, error, reload } = useApi<{ checks: Check[]; summary: Record<string, number>; live: boolean }>(`/api/settings/install-check?live=${live}`)

@@ -48,13 +48,13 @@ Every access decision answers five questions:
 | Folder | Contents |
 |---|---|
 | [`docs/`](docs/) | [Design concept](docs/SISAL_design_concept.docx) (the full design, 14 chapters) and a [shorter system description](docs/Secure_ID_and_access_system.docx) |
-| [`db/`](db/) | PostgreSQL scripts (15+, tested on 16). `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
+| [`db/`](db/README.md) | PostgreSQL scripts (15+, tested on 16). Each `.sql` has a `.md` with the same name that explains it. `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
 | [`tools/sisal_keys.py`](tools/sisal_keys.py) | Keys with certificates instead of an HSM. It signs and verifies site packages, and protects data keys |
-| [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md) |
+| [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
 
 ### Database scripts, in order
 
-Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The base schema (person, actor, history columns) is described in the design concept but is not yet a file.
+Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The base schema (person, actor, history columns) is described in the design concept but is not yet a file. [`db/README.md`](db/README.md) explains the order, what the base schema must contain, and the known gaps.
 
 1. `history_and_access_log.sql`: history and access log
 2. `locations_and_access_points.sql`: places, doors, zone within place

@@ -1,3 +1,5 @@
+/** Förarbevis (driving permit): issuing them, clearing people for levels, and setting the levels. */
+
 import { useEffect, useState } from "react"
 import { Car, Plus, Save, ShieldCheck, Trash2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -16,6 +18,7 @@ type Level = { code: string; name: string; description?: string; clearance?: { s
 type Owner = { owner: string; name: string; kind: string; levels: Level[]; example: boolean }
 type Options = { options: Owner[]; may_clear: boolean; issuer: boolean }
 
+/** Who gave a clearance: 'admin:<username>' or 'api:<system>' as readable text. */
 const sourceText = (s: string) => s.startsWith("api:") ? `${s.slice(4)} (system)` : s.startsWith("admin:") ? s.slice(6) : s
 
 /** Förarbevis: its own card, from the person's site or company. Issuers can only issue levels the person is cleared for. */

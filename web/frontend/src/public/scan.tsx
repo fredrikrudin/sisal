@@ -13,6 +13,7 @@ type Scan = {
 }
 
 const cond = "'Barlow Condensed', Arial, sans-serif"
+/** When the card was checked, as readable text. */
 const checked = (iso: string) => {
   const d = new Date(iso)
   return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.getFullYear()}, ${d.toLocaleTimeString("en-GB")}`

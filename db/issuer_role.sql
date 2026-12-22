@@ -1,5 +1,6 @@
+-- Documentation: issuer_role.md
 -- CENTRAL database: the issuer role (guard or helpdesk) and second-approver settings (PostgreSQL 15+)
--- Run last, after keys_and_certificates.sql, as the owner of the tables. Set app.actor_id first:
+-- Run after keys_and_certificates.sql, as the owner of the tables. Set app.actor_id first:
 -- the role rows are stamped and logged like every other row.
 --
 -- An issuer issues and reissues ID cards and gives access to everyday zones (public areas and

@@ -1,3 +1,5 @@
+/** Reports about something suspicious at the desk. */
+
 import { useState } from "react"
 import { ShieldAlert } from "lucide-react"
 import { Badge } from "@/components/ui/badge"

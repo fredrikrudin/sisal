@@ -10,6 +10,7 @@ router = APIRouter(prefix="/api/customer")
 
 @router.get("/overview")
 def overview(request: Request, c: Caller = Depends(customer_caller)):
+    """Everything the customer pages show, for their own company only."""
     r = request.app.state.repo
     org = r.orgs[c.account.org_id]
     staff = r.staff_of(org.id)
@@ -27,12 +28,14 @@ def overview(request: Request, c: Caller = Depends(customer_caller)):
 
 
 class StaffIn(BaseModel):
+    """The zone must be part of the company's agreement."""
     name: str = Field(min_length=2, max_length=100)
     zone: str = Field(min_length=2, max_length=60)
 
 
 @router.post("/staff")
 def register(body: StaffIn, request: Request, c: Caller = Depends(customer_caller)):
+    """Register a new staff member. This creates a request that an admin decides on."""
     try:
         q = request.app.state.repo.register_staff(c.account.org_id, body.name.strip(), c.account.person_id, body.zone)
     except PermissionError as e:

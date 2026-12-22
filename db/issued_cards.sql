@@ -1,5 +1,6 @@
+-- Documentation: issued_cards.md
 -- CENTRAL database: photos, card designs and issued ID cards (PostgreSQL 15+)
--- Run last, after admin_accounts.sql, as the owner of the tables.
+-- Run after admin_accounts.sql, as the owner of the tables.
 BEGIN;
 INSERT INTO data_class VALUES ('photo','Photos of people'), ('card','Ordering and issuing ID cards');
 

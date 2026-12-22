@@ -1,3 +1,6 @@
+/** Entry point of the admin site (admin.html): menu and routes.
+ *  Hiding a page here is only for the look. The server checks the role on every call (deps.py). */
+
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
@@ -23,6 +26,7 @@ import { DirectoriesPage } from "./directories-page"
 import { BrandingPage } from "./branding-page"
 import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
 
+/** Issuers get a shorter menu; the settings appear only with the setup right. */
 function App() {
   const { me } = useAuth()
   if (!me) return <Loading />

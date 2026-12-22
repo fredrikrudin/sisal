@@ -9,6 +9,8 @@ router = APIRouter(prefix="/api/admin")
 
 
 def _person(r, p, full=False, issuer=False):
+    """A person for JSON. full adds cards, access, door events and accounts. issuer leaves out what an issuer may
+    not see."""
     out = {"id": p.id, "name": r.name(p.id), "kind": p.kind, "home_site": p.home_site, "blocked": p.blocked,
            "org": r.orgs[p.org_id].name if p.org_id else None, "has_pnr": p.pnr_enc is not None}
     if full:
@@ -34,6 +36,7 @@ def _person(r, p, full=False, issuer=False):
 
 @router.get("/dashboard")
 def dashboard(request: Request, c: Caller = Depends(full_admin_caller)):
+    """Counts and the ten latest door events, for the overview."""
     r = request.app.state.repo
     return {"pending": len(r.pending_requests()),
             "security_reports": sum(x["status"] == "open" for x in r.security_reports),
@@ -47,6 +50,7 @@ def dashboard(request: Request, c: Caller = Depends(full_admin_caller)):
 
 @router.get("/people")
 def people(request: Request, q: str = Query("", max_length=100), c: Caller = Depends(admin_caller)):
+    """Search. An issuer finds people at their own site only."""
     r = request.app.state.repo
     try:
         found = r.search_people(q)
@@ -57,6 +61,8 @@ def people(request: Request, q: str = Query("", max_length=100), c: Caller = Dep
 
 @router.get("/people/{pid}")
 def person(pid: int, request: Request, c: Caller = Depends(admin_caller)):
+    """One person with everything this admin may see. For an issuer, a person at another
+    site gives 404, as if they did not exist."""
     r = request.app.state.repo
     p = r.people.get(pid)
     if not p or not r.in_scope(c.account, pid):
@@ -65,12 +71,14 @@ def person(pid: int, request: Request, c: Caller = Depends(admin_caller)):
 
 
 class EnrolmentIn(BaseModel):
+    """purpose: 'first' for a first sign-in method, 'recovery' to replace lost ones."""
     username: str = Field(min_length=1, max_length=100)
     id_check: str = Field(pattern=r"^(passport|national_id|driving_licence)$")
     purpose: str = Field(pattern=r"^(first|recovery)$")
 
 
 class LinkIn(BaseModel):
+    """Which fields are needed depends on kind. directory_ids.normalise() checks them."""
     kind: str = Field(pattern=r"^(ad|entra|other)$")
     sid: str | None = Field(default=None, max_length=100)
     object_guid: str | None = Field(default=None, max_length=40)
@@ -94,6 +102,7 @@ def add_link(pid: int, body: LinkIn, request: Request, c: Caller = Depends(full_
 
 @router.delete("/people/{pid}/directory-links/{link_id}")
 def remove_link(pid: int, link_id: int, request: Request, c: Caller = Depends(full_admin_caller)):
+    """Remove a directory link."""
     try:
         request.app.state.repo.remove_directory_link(c.account, pid, link_id)
     except LookupError:
@@ -104,6 +113,7 @@ def remove_link(pid: int, link_id: int, request: Request, c: Caller = Depends(fu
 # ---- förarbevis (driving permit)
 @router.get("/people/{pid}/permit-options")
 def permit_options(pid: int, request: Request, c: Caller = Depends(admin_caller)):
+    """Which förarbevis this person can get, from whom, and which levels they are cleared for."""
     r = request.app.state.repo
     if pid not in r.people or not r.in_scope(c.account, pid):
         raise HTTPException(404, "No such person")
@@ -111,6 +121,7 @@ def permit_options(pid: int, request: Request, c: Caller = Depends(admin_caller)
 
 
 class PermitIn(BaseModel):
+    """owner is 'own', 'site:<name>' or 'org:<id>'."""
     owner: str = Field(max_length=120)
     levels: list[str] = Field(min_length=1, max_length=5)
     years: int = Field(default=2, ge=1, le=5)
@@ -118,6 +129,7 @@ class PermitIn(BaseModel):
 
 @router.post("/people/{pid}/permits")
 def order_permit(pid: int, body: PermitIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Order a förarbevis. The rules are in DemoRepo.order_permit()."""
     r = request.app.state.repo
     try:
         card = r.order_permit(pid, c.account, body.owner, body.levels, body.years)
@@ -131,6 +143,7 @@ def order_permit(pid: int, body: PermitIn, request: Request, c: Caller = Depends
 
 
 class ClearanceIn(BaseModel):
+    """cleared=False takes the clearance away."""
     owner: str = Field(max_length=120)
     code: str = Field(max_length=3)
     cleared: bool
@@ -159,11 +172,13 @@ def security_dashboard(request: Request, c: Caller = Depends(admin_caller)):
 
 
 class PanelsIn(BaseModel):
+    """Panel ids in the order to show them."""
     panels: list[str] | None = Field(default=None, max_length=20)     # None = back to the role's default
 
 
 @router.post("/secdash/prefs")
 def secdash_prefs(body: PanelsIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Save which dashboard panels this admin sees."""
     from .. import secdash
     try:
         secdash.set_prefs(request.app.state.repo, c.account, body.panels)
@@ -173,12 +188,14 @@ def secdash_prefs(body: PanelsIn, request: Request, c: Caller = Depends(admin_ca
 
 
 class RoleDefaultIn(BaseModel):
+    """Panel ids for everyone in the role who has not made a choice."""
     role: str = Field(pattern=r"^(issuer|admin|setup)$")
     panels: list[str] = Field(max_length=20)
 
 
 @router.post("/secdash/defaults")
 def secdash_defaults(body: RoleDefaultIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Set the default panels of a role. secdash checks for the setup right."""
     from .. import secdash
     try:
         secdash.set_role_default(request.app.state.repo, c.account, body.role, body.panels)
@@ -202,11 +219,13 @@ def security_reports(request: Request, c: Caller = Depends(full_admin_caller)):
 
 
 class CloseReportIn(BaseModel):
+    """What was done about it."""
     outcome: str = Field(min_length=10, max_length=1000)
 
 
 @router.post("/security-reports/{rid}/close")
 def close_report(rid: int, body: CloseReportIn, request: Request, c: Caller = Depends(full_admin_caller)):
+    """Close a security report."""
     try:
         r = request.app.state.repo.close_security_report(c.account, rid, body.outcome)
     except LookupError as e:
@@ -247,11 +266,13 @@ def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = D
 
 
 class ReasonIn(BaseModel):
+    """Why the personnummer is needed. It is logged."""
     reason: str = Field(min_length=10, max_length=200)
 
 
 @router.post("/people/{pid}/pnr")
 def read_pnr(pid: int, body: ReasonIn, request: Request, c: Caller = Depends(full_admin_caller)):
+    """Show one full personnummer. Needs a reason, and is always logged."""
     try:
         return {"pnr": request.app.state.repo.read_pnr(c.account, pid, body.reason)}
     except (PermissionError, LookupError, KeyError) as e:
@@ -259,12 +280,14 @@ def read_pnr(pid: int, body: ReasonIn, request: Request, c: Caller = Depends(ful
 
 
 class BlockIn(BaseModel):
+    """A reason is needed to block, not to lift a block."""
     blocked: bool
     reason: str = Field(default="", max_length=200)
 
 
 @router.post("/people/{pid}/block")
 def block(pid: int, body: BlockIn, request: Request, c: Caller = Depends(full_admin_caller)):
+    """Block a person or lift the block. A blocked person is also signed out everywhere."""
     r = request.app.state.repo
     if pid not in r.people:
         raise HTTPException(404, "No such person")
@@ -281,6 +304,8 @@ def block(pid: int, body: BlockIn, request: Request, c: Caller = Depends(full_ad
 
 @router.get("/requests")
 def requests(request: Request, c: Caller = Depends(admin_caller)):
+    """Access requests of the kind this admin may decide on, newest first, decided ones too. own marks those that
+    someone else must decide."""
     r = request.app.state.repo
     return [{"id": q.id, "person": r.name(q.person_id), "what": q.what, "place": q.place, "reason": q.reason,
              "requested_by": r.name(q.requested_by), "cost_center": q.cost_center, "status": q.status,
@@ -290,11 +315,13 @@ def requests(request: Request, c: Caller = Depends(admin_caller)):
 
 
 class DecideIn(BaseModel):
+    """False means deny."""
     approve: bool
 
 
 @router.post("/requests/{qid}")
 def decide(qid: int, body: DecideIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Approve or deny an access request."""
     try:
         q = request.app.state.repo.decide(qid, body.approve, c.account)
     except (PermissionError, LookupError) as e:
@@ -304,6 +331,7 @@ def decide(qid: int, body: DecideIn, request: Request, c: Caller = Depends(admin
 
 @router.get("/log")
 def log(request: Request, c: Caller = Depends(full_admin_caller)):
+    """The latest 200 changes and the latest 200 personnummer readings."""
     r = request.app.state.repo
     return {"changes": [{**a, "at": a["at"].isoformat()} for a in reversed(r.audit)][:200],
             "sensitive_reads": [{**a, "at": a["at"].isoformat(), "person": r.name(a["person"])}
@@ -312,6 +340,8 @@ def log(request: Request, c: Caller = Depends(full_admin_caller)):
 
 # ------------------------------------------------------------------ ID cards
 def _card_out(r, c, admin):
+    """A card for JSON, with what this admin may do with it. The may_* values only decide which buttons are shown;
+    the repo checks again when a button is used."""
     blockers = r.print_blockers(c, admin)
     return {"id": c.id, "card_no": c.card_no, "status": c.status, "person": r.name(c.person_id),
             "person_id": c.person_id, "design": c.design, "print_count": c.print_count,
@@ -345,6 +375,7 @@ def grant_options(request: Request, c: Caller = Depends(admin_caller)):
 
 
 class OrderIn(BaseModel):
+    """days is needed for a temporary card. report_security and hold need a note."""
     reason: str = Field(pattern=r"^(new|lost|stolen|damaged|renewal)$")
     design: str | None = Field(default=None, max_length=30)
     days: int | None = Field(default=None, ge=1, le=365)      # temporary cards only
@@ -355,6 +386,7 @@ class OrderIn(BaseModel):
 
 @router.post("/people/{pid}/cards")
 def order_card(pid: int, body: OrderIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Issue or reissue a card. The rules are in DemoRepo.order_card()."""
     r = request.app.state.repo
     try:
         card = r.order_card(pid, c.account, body.reason, body.design, body.days, body.note, body.report_security, body.hold)
@@ -366,6 +398,7 @@ def order_card(pid: int, body: OrderIn, request: Request, c: Caller = Depends(ad
 
 
 class AccessIn(BaseModel):
+    """The zone and place must be among the grant options."""
     zone: str = Field(max_length=60)
     place: str = Field(max_length=100)
     days: int = Field(ge=1, le=365)
@@ -373,6 +406,7 @@ class AccessIn(BaseModel):
 
 @router.post("/people/{pid}/access")
 def give_access(pid: int, body: AccessIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Give access at the desk. It may become a request, see DemoRepo.give_access()."""
     try:
         return request.app.state.repo.give_access(pid, body.zone, body.place, body.days, c.account)
     except LookupError as e:
@@ -394,6 +428,7 @@ def staff_scan(qr_ref: str, request: Request, c: Caller = Depends(admin_caller))
 
 @router.get("/cards/{card_id}")
 def card_detail(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    """One card with its layout."""
     r = request.app.state.repo
     try:
         card = r.card(card_id)
@@ -405,6 +440,7 @@ def card_detail(card_id: int, request: Request, c: Caller = Depends(admin_caller
 
 
 def _card_action(fn):
+    """Run a card action, and turn its errors into HTTP answers."""
     try:
         return fn()
     except LookupError as e:
@@ -415,6 +451,7 @@ def _card_action(fn):
 
 @router.post("/cards/{card_id}/approve")
 def card_approve(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    """Approve an ordered card."""
     r = request.app.state.repo
     _card_action(lambda: r.approve_card(card_id, c.account))
     return _card_out(r, r.card(card_id), c.account)
@@ -429,11 +466,13 @@ def card_print(card_id: int, request: Request, c: Caller = Depends(admin_caller)
 
 
 class HandOverIn(BaseModel):
+    """The ID document that was checked."""
     id_check: str = Field(pattern="^(passport|national_id|driving_licence)$")
 
 
 @router.post("/cards/{card_id}/hand-over")
 def card_hand_over(card_id: int, body: HandOverIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Hand over a printed card. It starts to work now."""
     r = request.app.state.repo
     _card_action(lambda: r.hand_over(card_id, c.account, body.id_check))
     return _card_out(r, r.card(card_id), c.account)

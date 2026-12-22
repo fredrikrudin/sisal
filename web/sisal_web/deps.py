@@ -12,16 +12,19 @@ from .sessions import COOKIE, Session
 
 @dataclass
 class Caller:
+    """Who makes this request: their session, their account and the session token."""
     session: Session
     account: Account
     token: str
 
 
 def app_state(request: Request):
+    """The objects create_app() put on the app: settings, sessions, repo, keys and rate limiters."""
     return request.app.state
 
 
 def current(request: Request) -> tuple[str | None, Session | None]:
+    """The token and session from the cookie, or None. Does not check the stage: use a *_caller for that."""
     st = request.app.state
     token = request.cookies.get(COOKIE)
     s = st.sessions.get(token)
@@ -31,6 +34,8 @@ def current(request: Request) -> tuple[str | None, Session | None]:
 
 
 def _caller(request: Request, kinds: tuple[str, ...], stages=("full",)) -> Caller:
+    """The common check behind every *_caller: signed in, right stage, CSRF token on changes, active account of an
+    allowed kind, and not blocked. Raises 401 when the browser should sign in, else 403."""
     token, s = current(request)
     if not s or s.stage not in stages or s.account_id is None:
         raise HTTPException(401, "Sign in first")
@@ -47,14 +52,17 @@ def _caller(request: Request, kinds: tuple[str, ...], stages=("full",)) -> Calle
 
 
 def user_caller(request: Request) -> Caller:
+    """A signed-in card holder."""
     return _caller(request, ("user",))
 
 
 def customer_caller(request: Request) -> Caller:
+    """A signed-in partner company account."""
     return _caller(request, ("customer",))
 
 
 def admin_caller(request: Request) -> Caller:
+    """Any admin, issuers included, signed in with a passkey. Use full_admin_caller to keep issuers out."""
     c = _caller(request, ("admin",))
     if c.session.method != "passkey":
         raise HTTPException(403, "Admin work needs a passkey sign-in")
@@ -70,16 +78,19 @@ def full_admin_caller(c: Caller = Depends(admin_caller)) -> Caller:
 
 
 def settings_caller(c: Caller = Depends(admin_caller)) -> Caller:
+    """A full admin with the setup right."""
     if not c.account.may_setup or c.account.admin_role != "admin":
         raise HTTPException(403, "You have no right to change settings")
     return c
 
 
 def any_full_caller(request: Request) -> Caller:
+    """Anyone who is fully signed in."""
     return _caller(request, ("user", "customer", "admin"))
 
 
 def enroll_or_full_caller(request: Request) -> Caller:
+    """Anyone fully signed in, or in an enrolment session."""
     return _caller(request, ("user", "customer", "admin"), stages=("full", "enroll"))
 
 

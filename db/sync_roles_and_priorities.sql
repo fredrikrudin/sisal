@@ -1,3 +1,4 @@
+-- Documentation: sync_roles_and_priorities.md
 -- CENTRAL database: primary/standby, sync priorities and adding sites (PostgreSQL 15+)
 -- Run after access_groups_and_site_sync.sql, as the owner of the tables.
 -- Set the server's own name in postgresql.conf, which is not replicated:  sisal.node = 'central-1'

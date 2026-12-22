@@ -1,3 +1,6 @@
+/** Sign-in for both sites: password, second factor, passkey, and registering a method with an enrolment code.
+ *  The server decides the stage (me.stage); this file only shows the page for it. */
+
 import { useState, type FormEvent } from "react"
 import { Fingerprint, KeyRound, Loader2, ShieldCheck, Smartphone } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -11,12 +14,14 @@ import { CompanyLogo } from "@/lib/branding"
 import { registerPasskey, signInWithPasskey } from "@/lib/webauthn"
 import { ErrorNote } from "./bits"
 
+/** A cancelled or timed-out passkey prompt gets a plain message; other errors keep their own. */
 function passkeyError(e: unknown) {
   const err = e as Error
   if (err.name === "NotAllowedError") return "The passkey request was cancelled or timed out."
   return err.message
 }
 
+/** The centred card that every sign-in step is shown in. */
 function Frame({ title, description, children, footer }: {
   title: string; description: string; children: React.ReactNode; footer?: React.ReactNode
 }) {
@@ -49,6 +54,7 @@ function Frame({ title, description, children, footer }: {
   )
 }
 
+/** Second step with a six-digit code from an authenticator app. */
 function OtpStep({ onDone }: { onDone: () => void }) {
   const [code, setCode] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -82,6 +88,7 @@ function OtpStep({ onDone }: { onDone: () => void }) {
   )
 }
 
+/** First step with a username and password. withReason adds the field that emergency accounts must fill in. */
 function PasswordForm({ onDone, withReason }: { onDone: () => void; withReason?: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -124,6 +131,7 @@ function PasswordForm({ onDone, withReason }: { onDone: () => void; withReason?:
   )
 }
 
+/** Sign in with a passkey, either after the password or on its own. */
 function PasskeyButton({ label, onDone, reason, variant = "outline" }: {
   label: string; onDone: () => void; reason?: string; variant?: "outline" | "default"
 }) {
@@ -151,6 +159,7 @@ function PasskeyButton({ label, onDone, reason, variant = "outline" }: {
   )
 }
 
+/** A line with a word in the middle, between two ways to sign in. */
 function Divider({ text }: { text: string }) {
   return (
     <div className="after:border-border relative text-center text-xs after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
@@ -255,6 +264,7 @@ function Enroll({ onDone }: { onDone: () => void }) {
   )
 }
 
+/** Picks the step from me.stage: enrolment, second factor, enrolment code form, or the first step of the site. */
 export function LoginPage({ portal }: { portal: "public" | "admin" }) {
   const { me, refresh } = useAuth()
   const [withCode, setWithCode] = useState(false)

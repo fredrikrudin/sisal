@@ -1,3 +1,4 @@
+-- Documentation: security_reports.md
 -- Issuer notes, security reports and held cards (PostgreSQL 13+). Run after directory_links.sql.
 -- At the desk an issuer can add a note to a card order, report something suspicious, and hold the card.
 -- A held card cannot be approved by an issuer or by the one who held it; a full admin releases it,

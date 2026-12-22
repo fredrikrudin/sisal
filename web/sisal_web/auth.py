@@ -48,16 +48,19 @@ GENERIC = "Wrong username or password"
 
 # ------------------------------------------------------------------ helpers
 def _st(request: Request):
+    """The shared app state."""
     return request.app.state
 
 
 def _cookie(response: Response, token: str, s: Session) -> None:
+    """Set the session cookie. __Host- requires Secure, path / and no domain."""
     # Always Secure: browsers also treat http://localhost as secure, so development works too.
     response.set_cookie(COOKIE, token, httponly=True, secure=True, samesite="strict", path="/",
                         max_age=int(s.max_age.total_seconds()))
 
 
 def _limits(st, portal: str, kind: str | None = None) -> tuple[timedelta, timedelta]:
+    """Idle and absolute time limits, from the security policy. Emergency accounts get a shorter absolute limit."""
     p = st.repo.policy
     if portal == "admin":
         hours = st.settings.emergency_max_hours if kind == "emergency" else p["admin_max"]
@@ -66,6 +69,7 @@ def _limits(st, portal: str, kind: str | None = None) -> tuple[timedelta, timede
 
 
 def _new_session(request: Request, response: Response, account: Account | None, stage: str) -> tuple[str, Session]:
+    """Drop any earlier session and start a new one at this stage. Returns the token and the session."""
     st = _st(request)
     old, _ = current(request)
     st.sessions.drop(old)                       # never reuse a token across a change of privilege
@@ -77,6 +81,7 @@ def _new_session(request: Request, response: Response, account: Account | None, 
 
 
 def _step_up(request: Request, response: Response, token: str, s: Session, stage: str) -> None:
+    """Move the session to a new stage, with a new token."""
     st = _st(request)
     s.stage = stage
     new = st.sessions.rotate(token)
@@ -84,6 +89,7 @@ def _step_up(request: Request, response: Response, token: str, s: Session, stage
 
 
 def _origin(request: Request) -> str:
+    """The origin WebAuthn answers must come from."""
     st = _st(request)
     return st.settings.origin(request.headers["host"].split(":")[0])
 
@@ -110,6 +116,7 @@ def _complete(request: Request, response: Response, token: str, s: Session, acc:
 
 
 def _fail(st, acc: Account | None) -> None:
+    """Count a failed attempt. Five in a row lock the account for 15 minutes."""
     if acc:
         acc.failed += 1
         if acc.failed >= 5:
@@ -118,11 +125,13 @@ def _fail(st, acc: Account | None) -> None:
 
 
 def _usable(acc: Account | None, portal: str) -> bool:
+    """May this account sign in on this site now? Active, right kind and not locked."""
     return bool(acc and acc.status == "active" and acc.kind in KINDS[portal]
                 and not (acc.locked_until and acc.locked_until > now()))
 
 
 def _check_csrf(s: Session, request: Request) -> None:
+    """For endpoints that do not go through a *_caller, because the person is not fully signed in yet."""
     from .security import csrf_ok
     if not csrf_ok(s.csrf, request.headers.get("x-csrf-token")):
         raise HTTPException(403, "Missing or wrong CSRF token")
@@ -131,6 +140,8 @@ def _check_csrf(s: Session, request: Request) -> None:
 # ------------------------------------------------------------------- state
 @router.get("/me")
 def me(request: Request):
+    """What the browser needs to choose a page: the stage, the CSRF token and, when signed in, the account, its
+    sign-in methods and its latest changes. The frontend asks for this on every page change."""
     st = _st(request)
     _, s = current(request)
     if not s:
@@ -161,6 +172,7 @@ def me(request: Request):
 
 # ---------------------------------------------------------------- password
 class LoginIn(BaseModel):
+    """reason is needed for emergency accounts only."""
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=200)
     reason: str | None = Field(default=None, max_length=200)
@@ -168,6 +180,10 @@ class LoginIn(BaseModel):
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response):
+    """First step with a password. It never signs anyone in by itself: the session gets the stage 'mfa'.
+
+    An unknown user, a wrong password and an account for the other site all get the same answer.
+    """
     st, portal = _st(request), request.state.portal
     if not st.limiter.hit(f"ip:{request.state.ip}") or not st.limiter.hit(f"user:{body.username.lower()}"):
         raise HTTPException(429, "Too many attempts. Wait 15 minutes.")
@@ -194,6 +210,7 @@ def login(body: LoginIn, request: Request, response: Response):
 
 
 def me_after(request: Request, s: Session, acc: Account) -> dict:
+    """The answer after the password: which second factors this account can use now."""
     st = _st(request)
     return {"stage": "mfa", "csrf": s.csrf, "methods": {
         "totp": bool(acc.totp_enc) and (s.portal == "admin" or st.repo.policy["totp_allowed_for_users"]),
@@ -202,6 +219,7 @@ def me_after(request: Request, s: Session, acc: Account) -> dict:
 
 # --------------------------------------------------------------- enrolment
 class EnrolIn(BaseModel):
+    """The code may be typed with dashes, spaces or lower case."""
     username: str = Field(min_length=1, max_length=100)
     code: str = Field(min_length=20, max_length=40, pattern=r"^[0-9A-Za-z\- ]+$")
 
@@ -224,6 +242,10 @@ def enrol(body: EnrolIn, request: Request, response: Response):
 
 
 def _finish_enrol(request: Request, response: Response, c: Caller, keep: bytes | None, what: str) -> dict:
+    """End an enrolment: log it, remove older methods if it was a replacement, and sign out.
+
+    keep is the credential ID of the new passkey, or None when an app was added.
+    """
     st = _st(request)
     e = next(e for e in st.repo.enrolments if e.id == c.session.enrolment_id)
     st.repo.factor_event(c.account, what + " (enrolment code, ID checked by " + e.issued_by + ")")
@@ -237,15 +259,19 @@ def _finish_enrol(request: Request, response: Response, c: Caller, keep: bytes |
 
 # -------------------------------------------------------------------- TOTP
 class CodeIn(BaseModel):
+    """Six digits from an authenticator app."""
     code: str = Field(pattern=r"^\d{6}$")
 
 
 def _totp(st, acc: Account) -> pyotp.TOTP:
+    """The account's TOTP generator, from its encrypted secret."""
     secret = st.keys.active.decrypt_str(acc.totp_enc, f"account.totp_enc:{acc.ref}")
     return pyotp.TOTP(secret)
 
 
 def _check_code(st, acc: Account, code: str, secret: str | None = None) -> bool:
+    """Check a TOTP code, allowing 30 seconds of clock difference each way. secret is given while the app is being
+    set up."""
     totp = pyotp.TOTP(secret) if secret else _totp(st, acc)
     t = now().timestamp()
     for step in (-1, 0, 1):
@@ -260,6 +286,7 @@ def _check_code(st, acc: Account, code: str, secret: str | None = None) -> bool:
 
 @router.post("/totp")
 def totp_verify(body: CodeIn, request: Request, response: Response):
+    """Second step with an authenticator app, after the password."""
     st = _st(request)
     token, s = current(request)
     if not s or s.stage != "mfa":
@@ -294,6 +321,7 @@ def reauth_totp(body: CodeIn, request: Request, c: Caller = Depends(any_full_cal
 
 @router.post("/totp/setup")
 def totp_setup(request: Request, c: Caller = Depends(fresh_or_enroll)):
+    """Start adding an authenticator app: a new secret and its QR code. Nothing is saved until totp_confirm()."""
     st = _st(request)
     if c.account.kind == "admin":
         raise HTTPException(400, "Admins use passkeys")
@@ -307,6 +335,7 @@ def totp_setup(request: Request, c: Caller = Depends(fresh_or_enroll)):
 
 @router.post("/totp/confirm")
 def totp_confirm(body: CodeIn, request: Request, response: Response, c: Caller = Depends(fresh_or_enroll)):
+    """Save the app once the person has shown a correct code from it."""
     st, s = _st(request), c.session
     if s.challenge_kind != "totp-setup" or not s.challenge:
         raise HTTPException(400, "Start the setup again")
@@ -325,6 +354,7 @@ def totp_confirm(body: CodeIn, request: Request, response: Response, c: Caller =
 
 @router.post("/totp/remove")
 def totp_remove(request: Request, c: Caller = Depends(fresh_or_enroll)):
+    """Remove the app. Refused if it is the only second factor. Signs the account out everywhere else."""
     if c.session.stage != "full":
         raise HTTPException(403, "Not allowed")
     if not c.account.passkeys:
@@ -367,6 +397,7 @@ def passkey_options(request: Request, response: Response):
 
 
 class CredIn(BaseModel):
+    """The answer from the browser. name is for registration and reason for emergency accounts."""
     credential: dict
     name: str | None = Field(default=None, max_length=60)
     reason: str | None = Field(default=None, max_length=200)
@@ -374,6 +405,10 @@ class CredIn(BaseModel):
 
 @router.post("/passkey/verify")
 def passkey_verify(body: CredIn, request: Request, response: Response):
+    """Finish a passkey sign-in, or a step-up when the person was already signed in.
+
+    The challenge works once. A signature counter that does not go up may mean a copied key, so it is refused.
+    """
     st = _st(request)
     token, s = current(request)
     if not s or s.challenge_kind not in ("auth", "reauth") or not s.challenge:
@@ -423,6 +458,7 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
 
 @router.post("/passkey/register/options")
 def register_options(request: Request, c: Caller = Depends(fresh_or_enroll)):
+    """Start registering a passkey. Needs an enrolment session or a recent proof."""
     rp_id, _ = _rp(request)
     st = _st(request)
     opts = generate_registration_options(
@@ -438,6 +474,7 @@ def register_options(request: Request, c: Caller = Depends(fresh_or_enroll)):
 
 @router.post("/passkey/register/verify")
 def register_verify(body: CredIn, request: Request, response: Response, c: Caller = Depends(fresh_or_enroll)):
+    """Save the new passkey. In an enrolment session this also ends the session."""
     st, s = _st(request), c.session
     if s.challenge_kind != "register" or not s.challenge:
         raise HTTPException(400, "Start again")
@@ -460,11 +497,13 @@ def register_verify(body: CredIn, request: Request, response: Response, c: Calle
 
 
 class IdIn(BaseModel):
+    """The credential ID, base64url."""
     id: str = Field(max_length=400)
 
 
 @router.post("/passkey/remove")
 def passkey_remove(body: IdIn, request: Request, c: Caller = Depends(fresh_or_enroll)):
+    """Remove a passkey. The last second factor cannot be removed. Signs the account out everywhere else."""
     if c.session.stage != "full":
         raise HTTPException(403, "Not allowed")
     keep = [p for p in c.account.passkeys if bytes_to_base64url(p.credential_id) != body.id]
@@ -483,6 +522,7 @@ def passkey_remove(body: IdIn, request: Request, c: Caller = Depends(fresh_or_en
 # ------------------------------------------------------------------ logout
 @router.post("/logout")
 def logout(request: Request, response: Response):
+    """Drop the session on the server, close the admin session in the database, and delete the cookie."""
     st = _st(request)
     token, s = current(request)
     if s:

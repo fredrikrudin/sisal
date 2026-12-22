@@ -1,5 +1,6 @@
+-- Documentation: data_access_rights.md
 -- Who may see and change data: role hierarchy + site scope (PostgreSQL 15 or later)
--- Run last, after id06_data.sql, as the owner of the tables.
+-- Run after id06_data.sql, as the owner of the tables.
 -- Applications log in as a role that is a member of app_user, never as the owner.
 BEGIN;
 

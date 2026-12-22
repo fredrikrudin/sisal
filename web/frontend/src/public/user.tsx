@@ -1,3 +1,5 @@
+/** The user view: the card holder's own cards, access, requests and door events. All pages read one overview. */
+
 import { useState } from "react"
 import { CreditCard, DoorOpen, Eye, Hourglass, ShieldAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -13,6 +15,7 @@ import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } fro
 import { CardPreview, type CardLayout } from "@/shared/id-card"
 
 type UserCard = { id: number; card_no: string; design: string; status: string; valid_to: string; end_reason: string | null }
+/** The answer from GET /api/user/overview. */
 export type UserOverview = {
   name: string
   cards: UserCard[]
@@ -26,6 +29,7 @@ const BAND: Record<string, string> = { Employee: "#12407F", Contractor: "#A33B00
 
 const useOverview = () => useApi<UserOverview>("/api/user/overview")
 
+/** One card in the list, with its status and what the holder can do with it. */
 function IdCard({ card, onReport, onPreview }: { card: UserCard; onReport?: () => void; onPreview?: () => void }) {
   const ended = card.status === "ended"
   return (
@@ -56,6 +60,7 @@ function IdCard({ card, onReport, onPreview }: { card: UserCard; onReport?: () =
   )
 }
 
+/** The start page. */
 export function UserHome() {
   const { data, error, loading } = useOverview()
   if (loading && !data) return <Loading />
@@ -93,6 +98,7 @@ export function UserHome() {
   )
 }
 
+/** Own cards: preview, and report one as lost, stolen or damaged. A report ends the card at once. */
 export function UserCards() {
   const { data, error, loading, reload } = useOverview()
   const [report, setReport] = useState<UserCard | null>(null)
@@ -156,6 +162,7 @@ export function UserCards() {
   )
 }
 
+/** Own access and requests, and the form to ask for more. */
 export function UserAccess() {
   const { data, error, loading, reload } = useOverview()
   const catalog = useApi<{ zones: string[]; places: string[] }>("/api/user/catalog")
@@ -240,6 +247,7 @@ export function UserAccess() {
   )
 }
 
+/** The latest door events. */
 export function UserActivity() {
   const { data, error, loading } = useOverview()
   if (loading && !data) return <Loading />

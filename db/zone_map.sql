@@ -1,5 +1,6 @@
+-- Documentation: zone_map.md
 -- CENTRAL database: the map colour + letter/number -> zone -> areas and doors (PostgreSQL 15+)
--- Run last, after cards_to_doors.sql, as the owner of the tables.
+-- Run after cards_to_doors.sql, as the owner of the tables.
 --
 --   card_zone (A, yellow)  1 --- many  zone (Lobby, Canteen)  1 --- many  location and access_point
 --

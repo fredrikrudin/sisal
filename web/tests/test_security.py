@@ -1,3 +1,8 @@
+"""Security and business rules, tested through the HTTP API on demo data.
+
+The order follows the app: edge checks, sign-in, roles, passkeys, business rules, crypto, cards, QR codes, enrolment,
+logo, verification API, and the issuer role with what was built on it. A test's name says which rule it protects.
+"""
 import pytest
 from fastapi.testclient import TestClient
 from conftest import ADMIN, PUBLIC, client, code_for, sign_in
@@ -140,12 +145,14 @@ def test_user_cannot_sign_in_on_admin_site(adm):
 
 # ------------------------------------------------------------- passkeys, admin
 def enrol(c, username, code=None):
+    """Redeem a demo enrolment code. The session can then only register a sign-in method."""
     r = c.post("/api/auth/enrol", json={"username": username, "code": code or DEMO_ENROL[username]})
     assert r.status_code == 200, r.text
     return c.get("/api/auth/me").json()
 
 
 def _enroll_admin(adm, username="adm-erik"):
+    """Register a passkey for a demo admin with their enrolment code. Returns the key."""
     me = enrol(adm, username)
     assert me["stage"] == "enroll"
     assert adm.get("/api/admin/dashboard").status_code == 401     # bootstrap cannot do admin work
@@ -158,6 +165,7 @@ def _enroll_admin(adm, username="adm-erik"):
 
 
 def _passkey_sign_in(c, key, origin, rp_id=None):
+    """Sign in with a passkey, as from a fresh browser. Returns the answer, so refusals can be tested too."""
     c.cookies.clear()                       # a fresh browser
     r = c.post("/api/auth/passkey/options", json={})
     body = r.json()
@@ -223,6 +231,7 @@ def test_user_passwordless_passkey(pub):
 
 # --------------------------------------------------------------- business rules
 def _admin(app):
+    """adm-erik signed in (admin with the setup right). Returns the client and the CSRF token."""
     c = client(app, ADMIN)
     key = _enroll_admin(c)
     _passkey_sign_in(c, key, ADMIN)
@@ -355,6 +364,7 @@ def test_public_passkey_does_not_work_on_admin_site(app):
 
 # ------------------------------------------------------------------ ID cards
 def _card_id(c, card_no):
+    """The id of a card in the print queue, from its card number."""
     return next(x["id"] for x in c.get("/api/admin/cards").json() if x["card_no"] == card_no)
 
 
@@ -457,6 +467,7 @@ def test_staff_scan_needs_admin_and_is_logged(app):
 
 # ------------------------------------------------------- registering a second factor
 def _register_passkey(c, origin, csrf, name="Key"):
+    """Register a passkey in the current session. Returns the key and the answer."""
     key = SoftKey()
     opts = c.post("/api/auth/passkey/register/options", headers={"X-CSRF-Token": csrf})
     assert opts.status_code == 200, opts.text
@@ -587,6 +598,7 @@ def test_admin_enrolment_offers_no_authenticator_app(adm):
 
 # ------------------------------------------------------------------ company logo
 def _png_b64(w=400, h=100, fmt="PNG"):
+    """A test logo as base64, with an empty margin around it."""
     import base64, io
     from PIL import Image, ImageDraw
     im = Image.new("RGBA" if fmt == "PNG" else "RGB", (w, h), (255, 255, 255, 0) if fmt == "PNG" else "white")
@@ -650,6 +662,7 @@ def test_large_bodies_refused(app):
 
 # ------------------------------------------------------- card verification API
 def _verify(c, body, key=None):
+    """Call the card verification API with the demo key, or another one."""
     from sisal_web.seed import DEMO_VERIFY_KEY
     return c.post("/api/verify/v1/card", json=body, headers={"Authorization": f"Bearer {key or DEMO_VERIFY_KEY}", "Origin": ""})
 
@@ -707,6 +720,7 @@ def test_verify_api_wrong_keys_are_limited(app):
 
 # ------------------------------------------------------- issuer role (guard or helpdesk)
 def _issuer(app):
+    """adm-sara signed in (issuer at Site North). Returns the client and the headers for changes."""
     c = client(app, ADMIN)
     key = _enroll_admin(c, "adm-sara")
     _passkey_sign_in(c, key, ADMIN)
@@ -714,6 +728,7 @@ def _issuer(app):
 
 
 def _pid(app, name):
+    """The id of a person, from their name."""
     return next(p.id for p in app.state.repo.people.values() if app.state.repo.name(p.id) == name)
 
 
@@ -990,6 +1005,7 @@ def test_smtp_test_refuses_plaintext_server():
     srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
     port = srv.getsockname()[1]
     def serve():
+        """A mail server that does not offer STARTTLS."""
         conn, _ = srv.accept()
         f = conn.makefile("rwb")
         conn.sendall(b"220 test ESMTP\r\n")

@@ -1,5 +1,6 @@
+-- Documentation: card_zones.md
 -- CENTRAL database: letters and colours for the zones printed on ID cards (PostgreSQL 15+)
--- Run last, after issued_cards.sql, as the owner of the tables.
+-- Run after issued_cards.sql, as the owner of the tables.
 BEGIN;
 
 CREATE TABLE card_zone (

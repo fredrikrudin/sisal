@@ -1,3 +1,4 @@
+-- Documentation: roles_approval_cost.md
 -- Role hierarchy, conflicts, step approval and cost centers (PostgreSQL 13+)
 -- Run after service_layer.sql.
 BEGIN;

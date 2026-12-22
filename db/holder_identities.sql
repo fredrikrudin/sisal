@@ -1,3 +1,4 @@
+-- Documentation: holder_identities.md
 -- Linked identities (Entra ID, BankID ...) and Verifiable Credentials (PostgreSQL 13+)
 -- Run after roles_approval_cost.sql.
 BEGIN;

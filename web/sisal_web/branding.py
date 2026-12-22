@@ -31,6 +31,8 @@ Image.MAX_IMAGE_PIXELS = MAX_SIDE * MAX_SIDE   # refuse decompression bombs
 
 @dataclass
 class Logo:
+    """The finished versions of one uploaded logo, as PNG bytes. version changes with the picture and is used in the
+    URL."""
     web: bytes
     card: bytes
     card_white: bytes
@@ -42,12 +44,14 @@ class Logo:
 
 
 def _png(im: Image.Image) -> bytes:
+    """Encode as a new PNG."""
     out = io.BytesIO()
     im.save(out, "PNG")            # no optimize: fast, and metadata is not copied
     return out.getvalue()
 
 
 def _fit(im: Image.Image, box: tuple[int, int]) -> Image.Image:
+    """A copy scaled down to fit the box. Never scaled up."""
     im = im.copy()
     im.thumbnail(box, Image.Resampling.LANCZOS)
     return im
@@ -65,6 +69,8 @@ def _trim(im: Image.Image) -> Image.Image:
 
 
 def make_logo(data: bytes, who: str) -> Logo:
+    """Turn an uploaded file into a Logo. Raises ValueError, with a message for the user, if it is not a usable
+    picture. who is saved as updated_by."""
     if len(data) > MAX_BYTES:
         raise ValueError("The logo must be at most 2 MB")
     try:
@@ -89,4 +95,5 @@ def make_logo(data: bytes, who: str) -> Logo:
 
 
 def data_url(png: bytes) -> str:
+    """PNG bytes as a data: URL, for embedding in the card."""
     return "data:image/png;base64," + base64.b64encode(png).decode()

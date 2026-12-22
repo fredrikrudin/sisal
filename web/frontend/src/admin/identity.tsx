@@ -1,3 +1,5 @@
+/** The identity check shown before a card or an enrolment code is given out. */
+
 import { Badge } from "@/components/ui/badge"
 import { fmtDate, useApi } from "@/lib/use-api"
 import { CardFront, type CardLayout } from "@/shared/id-card"
@@ -16,12 +18,13 @@ type Identity = {
 
 const ID_DOC: Record<string, string> = { passport: "passport", national_id: "national ID card", driving_licence: "driving licence" }
 
+/** One label and value in the list of facts. */
 function Fact({ k, v }: { k: string; v: React.ReactNode }) {
   return <><dt className="text-muted-foreground">{k}</dt><dd className="font-medium">{v}</dd></>
 }
 
 /** Before a card or an enrolment code: compare the person at the desk with the photo, their latest card
- *  and what SISAL knows. The personnummer is never shown here. Opening it is logged. */
+ *  and what SISAL knows. The personnummer is shown masked only. Opening it is logged. */
 export function IdentityCheck({ personId }: { personId: number }) {
   const { data: d, error } = useApi<Identity>(`/api/admin/people/${personId}/identity`)
   if (error) return <p className="text-destructive text-sm">{error}</p>
