@@ -18,6 +18,27 @@ def everything(request: Request, c: Caller = Depends(settings_caller)):
             "policy": r.policy}
 
 
+class DirectoryIn(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=40)
+    ad_domain: str | None = Field(default=None, max_length=253)
+
+
+@router.get("/directories")
+def directories(request: Request, c: Caller = Depends(settings_caller)):
+    """Entra ID tenant and AD domain per organisation (own company and partners). People inherit them."""
+    return request.app.state.repo.directories()
+
+
+@router.post("/directories/{org}")
+def set_directory(org: str, body: DirectoryIn, request: Request, c: Caller = Depends(settings_caller)):
+    try:
+        return request.app.state.repo.set_directory(c.account, org, body.tenant_id, body.ad_domain)
+    except LookupError:
+        raise HTTPException(404, "No such organisation")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 class DoorIn(BaseModel):
     min_factors: int = Field(ge=1, le=3)
     max_offline_hours: int = Field(ge=0, le=168)

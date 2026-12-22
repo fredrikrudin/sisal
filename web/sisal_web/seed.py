@@ -122,6 +122,24 @@ def seed(repo: DemoRepo) -> None:
     lisa_adm = acct("adm-lisa", lisa, admin_kind="personal")
     erik_adm = repo.account_by_username("adm-erik")
     omar_acc = acct("omar", omar)
+    # Own company and partner directories; people inherit tenant ID and AD domain unless they have their own
+    repo.own_directory = {"tenant_id": "72f988bf-86f1-41af-91ab-2d7cd011db47", "ad_domain": "corp.example.se"}
+    org.tenant_id = "4d1c8a2e-7b3f-4e6a-9c1d-2f5e8b7a9c30"
+    # Directory links (matching only): Anna in AD and Entra ID, Erik in AD, Jonas in the partner's HR system
+    repo.directory_links += [
+        {"id": repo.next_id(), "person_id": anna.id, "kind": "ad", "key": "S-1-5-21-1004336348-1177238915-682003330-1105",
+         "sid": "S-1-5-21-1004336348-1177238915-682003330-1105", "object_guid": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+         "domain": None, "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+        {"id": repo.next_id(), "person_id": anna.id, "kind": "entra",
+         "key": "6b9f2c1e-8d4a-4e3b-9c5f-1a2b3c4d5e6f",
+         "tenant_id": None, "object_id": "6b9f2c1e-8d4a-4e3b-9c5f-1a2b3c4d5e6f",
+         "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+        {"id": repo.next_id(), "person_id": erik.id, "kind": "ad", "key": "S-1-5-21-1004336348-1177238915-682003330-1187",
+         "sid": "S-1-5-21-1004336348-1177238915-682003330-1187", "object_guid": None, "domain": "emea.corp.example.se",
+         "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+        {"id": repo.next_id(), "person_id": jon.id, "kind": "other", "key": "nordbygg hr/NB-20417", "system": "Nordbygg HR",
+         "external_id": "NB-20417", "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+    ]
     sara = repo.add_person("Sara Lund", "19880707-1124", "employee", "Site North")
     sara.role = "Security guard"
     sara_adm = acct("adm-sara", sara, admin_kind="personal", admin_role="issuer", scope_site="Site North")

@@ -22,6 +22,9 @@ def _person(r, p, full=False, issuer=False):
             out["has_pnr"] = False
             if not r.policy["issuer_enrolment"]:          # user accounts only, and only when the setting is on
                 return out
+        if not issuer:
+            out["directory_links"] = r.links_of(p.id)
+            out["directory_defaults"] = r.org_directory(p.id)      # what links inherit unless they have their own
         out["accounts"] = [{"username": a.username, "kind": a.kind, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
                             "code_pending": any(e.account_id == a.id and e.used_at is None and e.expires_at > now()
                                                 for e in r.enrolments)}
@@ -64,6 +67,37 @@ class EnrolmentIn(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     id_check: str = Field(pattern=r"^(passport|national_id|driving_licence)$")
     purpose: str = Field(pattern=r"^(first|recovery)$")
+
+
+class LinkIn(BaseModel):
+    kind: str = Field(pattern=r"^(ad|entra|other)$")
+    sid: str | None = Field(default=None, max_length=100)
+    object_guid: str | None = Field(default=None, max_length=40)
+    domain: str | None = Field(default=None, max_length=253)
+    tenant_id: str | None = Field(default=None, max_length=40)
+    object_id: str | None = Field(default=None, max_length=40)
+    system: str | None = Field(default=None, max_length=50)
+    external_id: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/people/{pid}/directory-links")
+def add_link(pid: int, body: LinkIn, request: Request, c: Caller = Depends(full_admin_caller)):
+    """Link the person to their AD, Entra ID or other account. For matching and sync, never for sign-in."""
+    try:
+        return request.app.state.repo.add_directory_link(c.account, pid, body.kind, body.model_dump(exclude={"kind"}))
+    except LookupError:
+        raise HTTPException(404, "No such person")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete("/people/{pid}/directory-links/{link_id}")
+def remove_link(pid: int, link_id: int, request: Request, c: Caller = Depends(full_admin_caller)):
+    try:
+        request.app.state.repo.remove_directory_link(c.account, pid, link_id)
+    except LookupError:
+        raise HTTPException(404, "No such link")
+    return {"ok": True}
 
 
 @router.get("/people/{pid}/identity")

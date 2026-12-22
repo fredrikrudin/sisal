@@ -15,6 +15,7 @@ import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
 import { CardDialog } from "./cards"
+import { DirectoryLinks, type DirectoryDefaults, type DirectoryLink } from "./directory-links"
 import { EnrolmentDialog, type PersonAccount } from "./enrolment"
 import { IssueActions } from "./issue"
 import { useAuth } from "@/lib/auth"
@@ -62,6 +63,8 @@ type PersonFull = PersonRow & {
   rights: { zone: string; place: string; valid_to: string }[]
   events?: { at: string; door: string; result: string; reason: string }[]   // not for issuers
   accounts?: PersonAccount[]
+  directory_links?: DirectoryLink[]          // full admins only
+  directory_defaults?: DirectoryDefaults
 }
 
 function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: () => void; onChanged: () => void }) {
@@ -134,6 +137,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                 </TableBody></Table>
                 {!p.cards.length && <Empty>No cards.</Empty>}
               </div>
+              {p.directory_links && p.directory_defaults && <DirectoryLinks personId={p.id} links={p.directory_links} defaults={p.directory_defaults} onChanged={() => void reload()} />}
               {p.accounts && <div>
                 <h3 className="mb-2 text-sm font-medium">Sign-in accounts</h3>
                 <Table><TableBody>

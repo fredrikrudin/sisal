@@ -148,6 +148,21 @@ Before an issuer (or admin) issues a card or an enrolment code, the dialog shows
 
 ![Check who this is, when reissuing](docs/screenshots/75-identity-check-reissue.png)
 
+## Directory accounts (AD, Entra ID, other)
+
+A person can be linked to their accounts in other directories. These links are used for matching and sync only. They never let anyone sign in: sign-in identities are a separate thing (`person_identity` in `db/holder_identities.sql`).
+
+- **Active Directory:** the account's SID (`objectSid`, a domain account `S-1-5-21-…-RID`, built-in accounts refused), optionally the `objectGUID`, which stays the same when the account moves to another domain, and the domain.
+- **Entra ID:** the user's object ID and the tenant ID, both GUIDs.
+- **Other:** a system name and the ID that system uses.
+- Values are checked and stored in one form (`sisal_web/directory_ids.py`), so searching People for a SID or GUID finds the person. One directory account can belong to one person only. Full admins only; issuers do not see them. Every change is logged.
+- **The tenant ID and AD domain are set on the organisation** (Settings > Directories), for the own company and for each partner. People inherit them live, so a change reaches everyone without their own value. A person can have their own value where it differs.
+
+Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_tenant_id` and `ad_domain` on `organisation`).
+
+![Directory accounts on a person](docs/screenshots/78-directory-accounts.png)
+![Tenant ID and domain per organisation](docs/screenshots/80-directories-settings.png)
+
 ## Personnummer validation
 
 One validator, `sisal_web/personnummer.py`, is used wherever a personnummer is entered or stored (person records, search, masking). The browser has the same rules in `frontend/src/lib/personnummer.ts` for instant feedback, and the server always has the final say. Both are tested against the same vectors in `tests/personnummer_vectors.json` (`pytest` and `npm run test:pnr`).

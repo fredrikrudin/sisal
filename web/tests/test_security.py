@@ -862,3 +862,73 @@ def test_issuer_sees_identity_details_without_pnr(app):
     assert any(e for e in app.state.repo.audit if "identity details shown" in str(e))
     omar = _pid(app, "Omar Haddad")       # other site
     assert c.get(f"/api/admin/people/{omar}/identity").status_code == 404
+
+
+def test_directory_ids_validated():
+    from sisal_web.directory_ids import DirectoryIdError, guid, normalise, sid
+    assert sid("s-1-5-21-1004336348-1177238915-682003330-1105") == "S-1-5-21-1004336348-1177238915-682003330-1105"
+    assert guid("{3F2504E0-4F89-41D3-9A0C-0305E82C3301}") == "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+    assert guid("3F2504E04F8941D39A0C0305E82C3301") == "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+    for bad in ("S-1-5-18", "S-1-5-21-1-2-3-500", "S-1-5-21-1-2-3-99999999999", "S-1-5-32-544", "not a sid"):
+        with pytest.raises(DirectoryIdError):
+            sid(bad)
+    for bad in ("00000000-0000-0000-0000-000000000000", "3f2504e0-4f89-41d3-9a0c", "zzzzzzzz-4f89-41d3-9a0c-0305e82c3301"):
+        with pytest.raises(DirectoryIdError):
+            guid(bad)
+    with pytest.raises(DirectoryIdError):
+        normalise("other", {"system": "HR", "external_id": "a\x00b"})
+    with pytest.raises(DirectoryIdError):
+        normalise("ad", {"sid": "S-1-5-21-1-2-3-1105", "domain": "not a domain!"})
+
+
+def test_directory_links_admin_only_unique_and_searchable(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    omar = _pid(app, "Omar Haddad")
+    anna = _pid(app, "Anna Lindqvist")
+    r = c.post(f"/api/admin/people/{omar}/directory-links", headers=h,
+               json={"kind": "entra", "tenant_id": "72F988BF-86F1-41AF-91AB-2D7CD011DB47", "object_id": "{11111111-2222-4333-8444-555555555555}"})
+    assert r.status_code == 200 and r.json()["object_id"] == "11111111-2222-4333-8444-555555555555"
+    assert r.json()["tenant_id"] == "72f988bf-86f1-41af-91ab-2d7cd011db47"           # own value, as given
+    # the same AD account cannot belong to two people
+    r = c.post(f"/api/admin/people/{omar}/directory-links", headers=h,
+               json={"kind": "ad", "sid": "S-1-5-21-1004336348-1177238915-682003330-1105"})
+    assert r.status_code == 400 and "another person" in r.json()["detail"]
+    assert c.post(f"/api/admin/people/{omar}/directory-links", headers=h, json={"kind": "ad", "sid": "S-1-5-18"}).status_code == 400
+    # search by SID or GUID finds the person
+    found = c.get("/api/admin/people", params={"q": "S-1-5-21-1004336348-1177238915-682003330-1105"}).json()
+    assert [p["name"] for p in found] == ["Anna Lindqvist"]
+    found = c.get("/api/admin/people", params={"q": "11111111222243338444555555555555"}).json()
+    assert [p["name"] for p in found] == ["Omar Haddad"]
+    links = c.get(f"/api/admin/people/{anna}").json()["directory_links"]
+    assert {l["kind"] for l in links} == {"ad", "entra"}
+    lid = links[0]["id"]
+    assert c.delete(f"/api/admin/people/{anna}/directory-links/{lid}", headers=h).status_code == 200
+    # issuers neither see nor change them
+    ic, ih = _issuer(app)
+    assert "directory_links" not in ic.get(f"/api/admin/people/{anna}").json()
+    assert ic.post(f"/api/admin/people/{anna}/directory-links", headers=ih, json={"kind": "other", "system": "HR", "external_id": "1"}).status_code == 403
+
+
+def test_tenant_and_domain_inherited_from_the_organisation(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    anna, jon = _pid(app, "Anna Lindqvist"), _pid(app, "Jonas Ek")
+    links = {l["kind"]: l for l in c.get(f"/api/admin/people/{anna}").json()["directory_links"]}
+    assert links["entra"]["tenant_inherited"] and links["entra"]["tenant_effective"] == "72f988bf-86f1-41af-91ab-2d7cd011db47"
+    assert links["ad"]["domain_inherited"] and links["ad"]["domain_effective"] == "corp.example.se"
+    # live: a change on the own company reaches Anna at once
+    orgs = {o["ref"]: o for o in c.get("/api/settings/directories").json()}
+    assert orgs["own"]["ad_domain"] == "corp.example.se" and orgs["1"]["name"] == "Nordbygg AB"
+    assert c.post("/api/settings/directories/own", headers=h, json={"tenant_id": "{AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE}", "ad_domain": "NEW.Example.se"}).status_code == 200
+    links = {l["kind"]: l for l in c.get(f"/api/admin/people/{anna}").json()["directory_links"]}
+    assert links["entra"]["tenant_effective"] == "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" and links["ad"]["domain_effective"] == "new.example.se"
+    assert c.post("/api/settings/directories/own", headers=h, json={"tenant_id": "nope"}).status_code == 400
+    # a partner's person inherits the partner's tenant; with no tenant anywhere, Entra needs one
+    r = c.post(f"/api/admin/people/{jon}/directory-links", headers=h, json={"kind": "entra", "object_id": "22222222-3333-4444-8555-666666666666"})
+    assert r.status_code == 200
+    jl = [l for l in c.get(f"/api/admin/people/{jon}").json()["directory_links"] if l["kind"] == "entra"][0]
+    assert jl["tenant_effective"] == "4d1c8a2e-7b3f-4e6a-9c1d-2f5e8b7a9c30" and jl["inherited_from"] == "Nordbygg AB"
+    assert c.post("/api/settings/directories/1", headers=h, json={"tenant_id": None, "ad_domain": None}).status_code == 200
+    r = c.post(f"/api/admin/people/{_pid(app, 'Sami Laine')}/directory-links", headers=h, json={"kind": "entra", "object_id": "33333333-3333-4444-8555-666666666666"})
+    assert r.status_code == 400 and "organisation" in r.json()["detail"]

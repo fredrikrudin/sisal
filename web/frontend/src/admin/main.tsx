@@ -2,8 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users,
-} from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -16,6 +15,7 @@ import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
 import { StaffScan } from "./scan"
+import { DirectoriesPage } from "./directories-page"
 import { BrandingPage } from "./branding-page"
 import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
 
@@ -49,6 +49,7 @@ function App() {
       { to: "/settings/groups", label: "Access groups", icon: <Layers /> },
       { to: "/settings/cards", label: "Cards and sign-in", icon: <CreditCard /> },
       { to: "/settings/branding", label: "Company and logo", icon: <ImageIcon /> },
+      { to: "/settings/directories", label: "Directories", icon: <Network /> },
       { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
@@ -73,6 +74,7 @@ function App() {
             <Route path="/settings/groups" element={<Groups />} />
             <Route path="/settings/cards" element={<CardsAndLogins />} />
             <Route path="/settings/branding" element={<BrandingPage />} />
+            <Route path="/settings/directories" element={<DirectoriesPage />} />
             <Route path="/settings/admins" element={<AdminRights />} />
             <Route path="/settings/sites" element={<Sites />} />
             <Route path="/settings/policy" element={<SecurityPolicy />} />

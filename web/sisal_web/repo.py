@@ -7,6 +7,7 @@ calls in both modes. PgRepo (pg_repo.py) is the PostgreSQL version of the same m
 """
 from __future__ import annotations
 
+import re
 import itertools
 import secrets
 import threading
@@ -168,6 +169,8 @@ class Org:
     zones: list[str]
     cost_center: str
     monthly_fee: int
+    tenant_id: str | None = None      # Entra ID tenant; people of the org inherit it
+    ad_domain: str | None = None      # AD domain (DNS name); people of the org inherit it
 
 
 # --------------------------------------------------------------- the repo
@@ -203,6 +206,8 @@ class DemoRepo:
         self.admin_rights: list[dict] = []
         self.sites: list[dict] = []
         self.emergency_sessions: list[dict] = []
+        self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
+        self.directory_links: list[dict] = []   # person <-> AD / Entra ID / other system (matching only, no sign-in)
         self.issuer_zones = ["Common areas", "Parking"]   # what an issuer may give: public areas and parking
         self.policy = {"second_approver_cards": True, "second_approver_access": True,
                        "issuer_enrolment": False,     # issuers may issue enrolment codes for users at their site
@@ -236,6 +241,8 @@ class DemoRepo:
         text = text.strip()
         if not text:
             return list(self.people.values())
+        if text.upper().startswith("S-1-") or re.fullmatch(r"\{?[0-9a-fA-F-]{32,36}\}?", text):
+            return self.find_by_directory_id(text)
         if sum(c.isdigit() for c in text) >= 10:      # a personnummer: must be valid, then exact match only
             p = self.find_by_pnr(text)                  # PersonnummerError says what is wrong
             return [p] if p else []
@@ -572,6 +579,89 @@ class DemoRepo:
                f'<circle cx="49" cy="50" r="24" fill="hsl({hue},20%,62%)"/><path d="M8 130c4-30 22-42 41-42s37 12 41 42z" fill="hsl({hue},20%,62%)"/>'
                f'<text x="49" y="58" font-family="sans-serif" font-size="20" font-weight="700" text-anchor="middle" fill="#fff">{ini}</text></svg>')
         return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+    # ---- directory links (AD, Entra ID, other)
+    def org_directory(self, person_id: int) -> dict:
+        """Tenant ID and AD domain the person inherits: from their partner organisation, else the own company.
+        Live: a change on the organisation reaches everyone who has no value of their own."""
+        p = self.people[person_id]
+        if p.org_id:
+            o = self.orgs[p.org_id]
+            return {"tenant_id": o.tenant_id, "ad_domain": o.ad_domain, "from": o.name}
+        return {**self.own_directory, "from": self.card_text.get("company") or "Own company"}
+
+    def links_of(self, person_id: int) -> list[dict]:
+        inh = self.org_directory(person_id)
+        out = []
+        for l in self.directory_links:
+            if l["person_id"] != person_id:
+                continue
+            x = dict(l)
+            if l["kind"] == "entra":
+                x["tenant_effective"], x["tenant_inherited"] = (l.get("tenant_id") or inh["tenant_id"]), not l.get("tenant_id")
+            if l["kind"] == "ad":
+                x["domain_effective"], x["domain_inherited"] = (l.get("domain") or inh["ad_domain"]), not l.get("domain")
+            x["inherited_from"] = inh["from"]
+            out.append(x)
+        return out
+
+    def set_directory(self, admin: Account, org: str, tenant_id: str | None, ad_domain: str | None) -> dict:
+        """org: "own" for the own company, or a partner organisation id."""
+        from .directory_ids import domain, guid
+        t = guid(tenant_id, "The tenant ID") if tenant_id and tenant_id.strip() else None
+        d = domain(ad_domain) if ad_domain and ad_domain.strip() else None
+        if org == "own":
+            self.own_directory = {"tenant_id": t, "ad_domain": d}
+            name = "own company"
+        else:
+            o = self.orgs.get(int(org)) if org.isdigit() else None
+            if not o:
+                raise LookupError("No such organisation")
+            o.tenant_id, o.ad_domain, name = t, d, o.name
+        self.log(admin.username, "directory settings changed", f"{name}: tenant {t or '-'}, domain {d or '-'}")
+        return {"tenant_id": t, "ad_domain": d}
+
+    def directories(self) -> list[dict]:
+        own = {"ref": "own", "name": self.card_text.get("company") or "Own company", "kind": "own", **self.own_directory,
+               "people": sum(1 for p in self.people.values() if not p.org_id)}
+        return [own] + [{"ref": str(o.id), "name": o.name, "kind": "partner", "tenant_id": o.tenant_id, "ad_domain": o.ad_domain,
+                         "people": sum(1 for p in self.people.values() if p.org_id == o.id)} for o in self.orgs.values()]
+
+    def add_directory_link(self, admin: Account, person_id: int, kind: str, fields: dict) -> dict:
+        from .directory_ids import normalise
+        if person_id not in self.people:
+            raise LookupError("No such person")
+        link = normalise(kind, fields)
+        if kind == "entra" and not link["tenant_id"] and not self.org_directory(person_id)["tenant_id"]:
+            raise ValueError("Give the tenant ID, or set it on the organisation first")
+        other = next((l for l in self.directory_links if l["kind"] == kind and l["key"] == link["key"]), None)
+        if other:
+            raise ValueError("That account is already linked to " + ("this person" if other["person_id"] == person_id else "another person"))
+        if kind == "ad" and link["object_guid"] and any(l["kind"] == "ad" and l.get("object_guid") == link["object_guid"] for l in self.directory_links):
+            raise ValueError("That objectGUID is already linked")
+        link |= {"id": self.next_id(), "person_id": person_id, "added_by": admin.username, "added_at": now().isoformat()}
+        self.directory_links.append(link)
+        self.log(admin.username, "directory link added", f"person {person_id}: {kind} {link['key']}")
+        return link
+
+    def remove_directory_link(self, admin: Account, person_id: int, link_id: int) -> None:
+        l = next((l for l in self.directory_links if l["id"] == link_id and l["person_id"] == person_id), None)
+        if not l:
+            raise LookupError("No such link")
+        self.directory_links.remove(l)
+        self.log(admin.username, "directory link removed", f"person {person_id}: {l['kind']} {l['key']}")
+
+    def find_by_directory_id(self, text: str) -> list[Person]:
+        """Exact match on a SID or a GUID (AD objectGUID or Entra object ID)."""
+        from .directory_ids import DirectoryIdError, guid, sid
+        t = text.strip()
+        try:
+            v = sid(t) if t.upper().startswith("S-1-") else guid(t)
+        except DirectoryIdError:
+            return []
+        ids = {l["person_id"] for l in self.directory_links
+               if v in (l.get("sid"), l.get("object_guid"), l.get("object_id"))}
+        return [self.people[i] for i in ids]
 
     def pnr_masked(self, person_id: int) -> str | None:
         """YYYYMMDD-X**X (Pezon 2026-12-22): birth date and the first and last of the four final digits.
