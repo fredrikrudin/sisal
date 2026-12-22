@@ -1,0 +1,17 @@
+# The build context is the repository root. Only what the Dockerfile needs is sent;
+# keys, env files and local builds never reach the image.
+*
+!LICENSE
+!THIRD-PARTY-NOTICES.md
+!web/requirements.txt
+!web/requirements-dev.txt
+!web/sisal_web/
+!web/tests/
+!web/frontend/
+web/frontend/node_modules/
+web/frontend/dist/
+**/__pycache__/
+**/*.key
+**/*.env
+**/.env*
+**/*.local

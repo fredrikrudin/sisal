@@ -82,6 +82,8 @@ SISAL_SCHEME=http SISAL_PORT=8000 SISAL_SERVE_STATIC=frontend/dist \
 
 Open http://localhost:8000 for the customer and user views, and http://admin.localhost:8000 for admin and settings. The demo logins are listed in [web/README.md](web/README.md).
 
+Or run the same demo in a container: `cd web && docker compose -f compose.demo.yml up --build`.
+
 Run the tests:
 
 ```bash

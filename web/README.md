@@ -22,6 +22,18 @@ SISAL_SCHEME=http SISAL_PORT=8000 SISAL_SERVE_STATIC=frontend/dist \
 
 Open http://localhost:8000 for the customer and user views, and http://admin.localhost:8000 for admin and settings. Chrome and Firefox resolve `*.localhost` by themselves.
 
+### Or run it in a container
+
+With Docker, nothing else needs to be installed:
+
+```bash
+docker compose -f compose.demo.yml up --build
+```
+
+The addresses and logins are the same. The container runs as an ordinary user with a read-only file system, and it is only reachable from your own computer. Keep it that way: the logins below are public, so never open the demo to a network or enter real people. This image is only for the demo. It is not the production setup.
+
+GitHub Actions tests and builds the image for every change to the web app, but does not publish it. [LICENSE](../LICENSE) allows nobody to run SISAL without written permission. The image carries the license, the third-party notices and the license texts of the frontend packages in `/licenses`.
+
 The demo keeps all data in memory, and it starts over each time the server restarts. Every sign-in needs a second factor. Add each TOTP secret below to an authenticator app.
 
 | Account | Site | Password | TOTP secret | Enrolment code |
@@ -301,5 +313,7 @@ deploy/nginx/       nginx config for both hosts, headers and proxy snippets
 deploy/kong/        Kong OSS config, ready for a future partner API
 deploy/systemd/     hardened service unit
 deploy/postgresql.md TLS and pg_hba setup
+deploy/demo-smoke-test.sh  checks a built demo image
+Dockerfile, compose.demo.yml  the demo in a container
 tests/              pytest, including a software WebAuthn authenticator
 ```

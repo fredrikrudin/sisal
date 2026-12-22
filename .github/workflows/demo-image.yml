@@ -1,0 +1,29 @@
+name: Demo image
+
+# Runs the tests, builds the image and checks it. Nothing is published: a package created by a
+# workflow takes the repository's visibility, and a public package can't be made private again.
+on:
+  pull_request:
+    paths: ["web/**", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
+  push:
+    branches: [main]
+    paths: ["web/**", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-image-${{ github.ref }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f web/Dockerfile --target test .
+      - run: docker build -f web/Dockerfile --target demo -t sisal-demo .
+      - run: web/deploy/demo-smoke-test.sh sisal-demo

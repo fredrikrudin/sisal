@@ -1,0 +1,17 @@
+# SISAL demo on this computer only.   docker compose -f compose.demo.yml up --build
+name: sisal-demo
+
+services:
+  demo:
+    image: sisal-demo
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+      target: demo
+    ports:
+      - "127.0.0.1:8000:8000"     # keep 127.0.0.1: the demo logins are public
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    mem_limit: 512m
