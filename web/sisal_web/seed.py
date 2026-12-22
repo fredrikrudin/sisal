@@ -12,25 +12,52 @@ from .repo import Account, Card, DemoRepo, Event, Org, Request, Right, now
 DEMO = {
     "anna":     ("user",     "demo-anna-2026",     "A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6"),
     "partner":  ("customer", "demo-partner-2026",  "2WDQRKUVREXN74TGXMPPHTDST7VT2KPN"),
-    "adm-erik": ("admin",    "demo-erik-2026",     "JTHSAX67IQG4M6BBMP6W3X7F3YJPC37O"),   # bootstrap: then register a passkey
-    "adm-lisa": ("admin",    "demo-lisa-2026",     "3OZJ73B4XNVWMNSDC4DN74A3D2BCR6GL"),
+    "omar":     ("user",     "demo-omar-2026",     None),     # no second factor yet: enrols with a code
+    "adm-erik": ("admin",    None,                 None),     # admins have no password: enrol a passkey
+    "adm-lisa": ("admin",    None,                 None),
+    "adm-sara": ("admin",    None,                 None),     # issuer: guard at Site North
 }
+# One-time enrolment codes, as the service desk would hand over after an ID check. In production a
+# code lives 30 minutes; the demo ones last 30 days. adm-erik's comes from the setup script.
+DEMO_ENROL = {
+    "adm-erik": "E7RK2-ADM1N-S3T9P-2026Q",
+    "adm-lisa": "B3RG4-ADM1N-K8W2R-2026Q",
+    "omar":     "0MAR5-N3WVS-R7KQ2-2026Q",
+    "adm-sara": "S4RA7-GVARD-N7KQ2-2026Q",
+}
+# Demo key for the card verification API (demo only; real keys are random and shown once)
+DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
+DEMO_TRAINING_KEY = "svk_demo-training-system-2026"     # may set förarbevis clearances
 
 
 def seed(repo: DemoRepo) -> None:
     ph = PasswordHasher()
     k = repo.keys.active
     t = now()
+    # Access zones. "card" = the letter printed for it (zone.card_zone_id). High security has none: never printed.
     repo.zone_list = [
-        {"name": "Office", "color": "#3b82f6", "min_factors": 1},
-        {"name": "Technical", "color": "#f59e0b", "min_factors": 1},
-        {"name": "High security", "color": "#ef4444", "min_factors": 2},
-        {"name": "Parking", "color": "#64748b", "min_factors": 1},
+        {"name": "Common areas", "color": "#F7C600", "min_factors": 1, "card": "A"},
+        {"name": "Office", "color": "#7CC8F2", "min_factors": 1, "card": "B"},
+        {"name": "Operations", "color": "#1B7A48", "min_factors": 1, "card": "C"},
+        {"name": "Technical", "color": "#B3246F", "min_factors": 1, "card": "D"},
+        {"name": "Parking", "color": "#3B2A80", "min_factors": 1, "card": "E"},
+        {"name": "High security", "color": "#ef4444", "min_factors": 2, "card": None},
     ]
+    # The five printed tiles of the agreed card design (card_zone, the colours in card_zones.sql)
+    repo.card_zones = [
+        {"letter": "A", "name": "Common areas", "means": "Entrances, corridors, canteen", "fill": "#F7C600", "ink": "#11181F"},
+        {"letter": "B", "name": "Offices", "means": "Office floors and meeting rooms", "fill": "#7CC8F2", "ink": "#11181F"},
+        {"letter": "C", "name": "Operations", "means": "Work areas and stores", "fill": "#1B7A48", "ink": "#FFFFFF"},
+        {"letter": "D", "name": "Technical", "means": "Workshops, ventilation, electrical rooms", "fill": "#B3246F", "ink": "#FFFFFF"},
+        {"letter": "E", "name": "Vehicles", "means": "Garages, yards, staff parking", "fill": "#3B2A80", "ink": "#FFFFFF"},
+    ]
+    # Issuer texts on the card. Demo values; set your own company, check address, phone and post box in setup.
+    repo.card_text = {"company": "COMPANY", "check_host": "", "lost_phone": "+46 10 000 00 00",
+                      "return_to": "Box 100, 100 00 Stockholm"}
     repo.locations = [
         {"id": 1, "name": "Organisation", "parent": None, "level": 0, "kind": "organisation", "zone": None},
-        {"id": 2, "name": "Site A", "parent": 1, "level": 1, "kind": "site", "zone": "Office"},
-        {"id": 3, "name": "Site B", "parent": 1, "level": 1, "kind": "site", "zone": "Office"},
+        {"id": 2, "name": "Site North", "code": "NTH", "parent": 1, "level": 1, "kind": "site", "zone": "Common areas"},
+        {"id": 3, "name": "Site South", "code": "STH", "parent": 1, "level": 1, "kind": "site", "zone": "Common areas"},
         {"id": 4, "name": "Building A1", "parent": 2, "level": 2, "kind": "building", "zone": None},
         {"id": 5, "name": "Room 101", "parent": 4, "level": 3, "kind": "room", "zone": None},
         {"id": 6, "name": "Server room 102", "parent": 4, "level": 3, "kind": "room", "zone": "High security"},
@@ -50,10 +77,17 @@ def seed(repo: DemoRepo) -> None:
         {"id": 2, "name": "Blue parking", "include": ["type: parking", "label: blue"], "exclude": [], "doors": 1},
         {"id": 3, "name": "Server room", "include": ["Building A1", "zone: High security"], "exclude": [], "doors": 1},
     ]
+    # Card types of the agreed design: band colour, guilloche tint and the label under the name
     repo.designs = [
-        {"id": 1, "name": "Employee", "color": "#0f766e", "valid_years": 3},
-        {"id": 2, "name": "External", "color": "#b45309", "valid_years": 1},
-        {"id": 3, "name": "Visitor", "color": "#6b7280", "valid_years": 0},
+        {"id": 1, "name": "Employee", "type": "employee", "color": "#12407F", "band": "#12407F", "tint": "#D3DEEE", "label": "EMPLOYEE", "valid_years": 2, "standard": True},
+        {"id": 2, "name": "Contractor", "type": "contractor", "color": "#A33B00", "band": "#A33B00", "tint": "#F5DDCF", "label": "CONTRACTOR", "valid_years": 2, "standard": True},
+        {"id": 3, "name": "Visitor", "type": "visitor", "color": "#3A3F45", "band": "#3A3F45", "tint": "#DFE2E5", "label": "ESCORT ONLY", "valid_years": 0},
+        # Proposal (Pezon 2026-12-22: "temporary cards, yet to be designed"): 1 to 365 days, chosen at issue
+        {"id": 4, "name": "Temporary", "type": "temporary", "color": "#006D77", "band": "#006D77", "tint": "#CDE6E8", "label": "TEMPORARY",
+         "valid_years": 0, "max_days": 365},
+        # Proposal (Pezon 2026-12-22): förarbevis, its own card; the zone area shows the permit levels instead
+        {"id": 5, "name": "Förarbevis", "type": "permit", "color": "#F2B705", "band": "#F2B705", "band_text": "#14171A", "label_color": "#7A5900",
+         "tint": "#FBEBB5", "label": "FÖRARBEVIS", "valid_years": 2},
     ]
     repo.providers = [
         {"id": 1, "name": "Entra ID", "kind": "oidc", "use": "Employees", "status": "active"},
@@ -61,48 +95,102 @@ def seed(repo: DemoRepo) -> None:
         {"id": 3, "name": "Freja eID", "kind": "oidc", "use": "Externals", "status": "testing"},
     ]
     repo.sites = [
-        {"id": 1, "name": "Site A", "node": "site-a-1", "last_sync": t - timedelta(minutes=2), "pending": 0, "status": "ok"},
-        {"id": 2, "name": "Site B", "node": "site-b-1", "last_sync": t - timedelta(hours=3), "pending": 14, "status": "late"},
+        {"id": 1, "name": "Site North", "node": "north-1", "last_sync": t - timedelta(minutes=2), "pending": 0, "status": "ok"},
+        {"id": 2, "name": "Site South", "node": "south-1", "last_sync": t - timedelta(hours=3), "pending": 14, "status": "late"},
     ]
 
-    anna = repo.add_person("Anna Lindqvist", "19850412-2384", "employee", "Site A")
-    erik = repo.add_person("Erik Holm", "19790101-1234", "employee", "Site A")
-    lisa = repo.add_person("Lisa Berg", "19900215-5678", "employee", "Site B")
-    omar = repo.add_person("Omar Haddad", "19920330-4321", "employee", "Site B")
+    anna = repo.add_person("Anna Lindqvist", "19850412-2386", "employee", "Site North")
+    erik = repo.add_person("Erik Holm", "19790101-1234", "employee", "Site North")
+    lisa = repo.add_person("Lisa Berg", "19900215-5670", "employee", "Site South")
+    omar = repo.add_person("Omar Haddad", "19920330-4325", "employee", "Site South")
+    for p, role in ((anna, "Security coordinator"), (erik, "Facilities manager"), (lisa, "Site manager"), (omar, "Technician")):
+        p.role = role
     org = Org(1, "Nordbygg AB", t + timedelta(days=200), 12, ["Office", "Technical"], "CC-4410", 2500)
     repo.orgs[org.id] = org
-    pia = repo.add_person("Pia Nordin", None, "external", "Site A", org.id)
-    jon = repo.add_person("Jonas Ek", None, "external", "Site A", org.id)
-    sam = repo.add_person("Sami Laine", None, "external", "Site A", org.id)
+    pia = repo.add_person("Pia Nordin", None, "external", "Site North", org.id)
+    jon = repo.add_person("Jonas Ek", None, "external", "Site North", org.id)
+    sam = repo.add_person("Sami Laine", None, "external", "Site North", org.id)
 
-    def acct(username, person, org_id=None, admin_kind=None, may_setup=False):
+    def acct(username, person, org_id=None, admin_kind=None, may_setup=False, admin_role="admin", scope_site=None):
         kind, pw, secret = DEMO[username]
-        a = Account(repo.next_id(), username, kind, person.id, repo.next_id(), ph.hash(pw),
-                    org_id=org_id, admin_kind=admin_kind, may_setup=may_setup)
-        a.totp_enc = k.encrypt(secret, f"account.totp_enc:{a.ref}")
+        a = Account(repo.next_id(), username, kind, person.id, repo.next_id(), ph.hash(pw) if pw else None,
+                    org_id=org_id, admin_kind=admin_kind, may_setup=may_setup, admin_role=admin_role, scope_site=scope_site)
+        if secret:
+            a.totp_enc = k.encrypt(secret, f"account.totp_enc:{a.ref}")
         repo.accounts[a.id] = a
         return a
 
     acct("anna", anna)
     acct("partner", pia, org_id=org.id)
     acct("adm-erik", erik, admin_kind="personal", may_setup=True)
-    acct("adm-lisa", lisa, admin_kind="personal")
+    lisa_adm = acct("adm-lisa", lisa, admin_kind="personal")
+    erik_adm = repo.account_by_username("adm-erik")
+    omar_acc = acct("omar", omar)
+    # Own company and partner directories; people inherit tenant ID and AD domain unless they have their own
+    repo.own_directory = {"tenant_id": "72f988bf-86f1-41af-91ab-2d7cd011db47", "ad_domain": "corp.example.se"}
+    org.tenant_id = "4d1c8a2e-7b3f-4e6a-9c1d-2f5e8b7a9c30"
+    # Directory links (matching only): Anna in AD and Entra ID, Erik in AD, Jonas in the partner's HR system
+    repo.directory_links += [
+        {"id": repo.next_id(), "person_id": anna.id, "kind": "ad", "key": "S-1-5-21-1004336348-1177238915-682003330-1105",
+         "sid": "S-1-5-21-1004336348-1177238915-682003330-1105", "object_guid": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+         "domain": None, "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+        {"id": repo.next_id(), "person_id": anna.id, "kind": "entra",
+         "key": "6b9f2c1e-8d4a-4e3b-9c5f-1a2b3c4d5e6f",
+         "tenant_id": None, "object_id": "6b9f2c1e-8d4a-4e3b-9c5f-1a2b3c4d5e6f",
+         "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+        {"id": repo.next_id(), "person_id": erik.id, "kind": "ad", "key": "S-1-5-21-1004336348-1177238915-682003330-1187",
+         "sid": "S-1-5-21-1004336348-1177238915-682003330-1187", "object_guid": None, "domain": "emea.corp.example.se",
+         "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+        {"id": repo.next_id(), "person_id": jon.id, "kind": "other", "key": "nordbygg hr/NB-20417", "system": "Nordbygg HR",
+         "external_id": "NB-20417", "added_by": "setup", "added_at": "2026-12-01T09:00:00+00:00"},
+    ]
+    sara = repo.add_person("Sara Lund", "19880707-1124", "employee", "Site North")
+    sara.role = "Security guard"
+    sara_adm = acct("adm-sara", sara, admin_kind="personal", admin_role="issuer", scope_site="Site North")
+    repo.issue_enrolment(sara_adm, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-sara"])
+    repo.issue_enrolment(erik_adm, None, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-erik"])
+    repo.issue_enrolment(lisa_adm, erik_adm, "national_id", "first", timedelta(days=30), DEMO_ENROL["adm-lisa"])
+    repo.add_verify_client("Reception tablet, Site North", ["reason"], "setup", DEMO_VERIFY_KEY)
+    repo.add_verify_client("Training system (demo)", ["permit_clearance"], "setup", DEMO_TRAINING_KEY)
+    repo.issue_enrolment(omar_acc, erik_adm, "driving_licence", "first", timedelta(days=30), DEMO_ENROL["omar"])
 
-    for p, design, n in ((anna, "Employee", "100231"), (erik, "Employee", "100198"), (lisa, "Employee", "100244"),
-                         (omar, "Employee", "100250"), (pia, "External", "E20011"), (jon, "External", "E20012")):
+    # Card numbers: 8 characters without look-alikes (0/O, 1/I), printed as XXXX-XXXX
+    for p, design, n in ((anna, "Employee", "7K4M-92QX"), (erik, "Employee", "3HV8-PT6W"), (lisa, "Employee", "9RZD-4KM2"),
+                         (omar, "Employee", "5QJN-8XC3"), (pia, "Contractor", "C2WF-7HR9"), (jon, "Contractor", "C6TB-3MZ4")):
         repo.cards.append(Card(repo.next_id(), n, p.id, design, "active", t + timedelta(days=400)))
-    repo.cards.append(Card(repo.next_id(), "100102", anna.id, "Employee", "ended", t - timedelta(days=30), "replaced"))
-    repo.cards.append(Card(repo.next_id(), "E20013", sam.id, "External", "ordered", t + timedelta(days=365)))
+    repo.cards.append(Card(repo.next_id(), "4DXP-6NB8", anna.id, "Employee", "ended", t - timedelta(days=30), "replaced"))
+    repo.cards.append(Card(repo.next_id(), "C8KS-2VQ5", sam.id, "Contractor", "ordered", t + timedelta(days=365), ordered_by=pia.id))
+    repo.cards.append(Card(repo.next_id(), "8MRW-5JH7", omar.id, "Employee", "approved", t + timedelta(days=700),
+                           ordered_by=lisa.id, approved_by=anna.id))
+    # Förarbevis levels: EXAMPLE values until Pezon names the real levels and vehicle types
+    ex = lambda *lv: {"levels": [{"code": c, "name": n, "description": ""} for c, n in lv], "example": True}
+    repo.permit_schemes = {
+        "site:Site North": ex(("A", "Pallyftare, låglyftande"), ("B", "Motviktstruck"), ("C", "Skjutstativtruck"),
+                             ("D", "Hjullastare"), ("E", "Personbil inom området")),
+        "site:Site South": ex(("A", "Pallyftare, låglyftande"), ("B", "Motviktstruck"), ("S", "Saxlift")),
+        f"org:{org.id}": ex(("M", "Mobilkran"), ("T", "Teleskoplastare")),
+    }
+    jon_permit = Card(repo.next_id(), "F4RB-7KQ2", jon.id, "Förarbevis", "active", t + timedelta(days=500), kind="permit",
+                      permit={"owner": "site:Site North", "owner_name": "Site North",
+                              "levels": [{"code": "A", "name": "Pallyftare, låglyftande"}, {"code": "B", "name": "Motviktstruck"}]})
+    repo.cards.append(jon_permit)
+    repo.set_clearance(pia.id, "site:Site North", "B", True, "api:Training system (demo)")      # Pia passed counterbalance training
+    jon_photo = repo.people[jon.id]
+    jon_photo.photo_status = "new"
 
-    for p, zone, place, f in ((anna, "Office", "Site A", 1), (anna, "Parking", "Site A", 1), (erik, "Office", "Organisation", 1),
-                              (erik, "High security", "Server room 102", 2), (lisa, "Office", "Site B", 1),
-                              (omar, "Office", "Site B", 1), (pia, "Office", "Site A", 1), (pia, "Technical", "Site A", 1),
-                              (jon, "Office", "Site A", 1)):
-        repo.rights.append(Right(repo.next_id(), p.id, zone, place, t + timedelta(days=random.randint(30, 300)), f))
+    for p, zone, place, f in ((anna, "Common areas", "Organisation", 1), (erik, "Common areas", "Organisation", 1),
+                              (lisa, "Common areas", "Organisation", 1), (omar, "Common areas", "Organisation", 1),
+                              (pia, "Common areas", "Site North", 1), (jon, "Common areas", "Site North", 1),
+                              (omar, "Operations", "Site South", 1), (omar, "Technical", "Site South", 1),
+                              (anna, "Office", "Site North", 1), (anna, "Parking", "Site North", 1), (erik, "Office", "Organisation", 1),
+                              (erik, "High security", "Server room 102", 2), (lisa, "Office", "Site South", 1),
+                              (omar, "Office", "Site South", 1), (pia, "Office", "Site North", 1), (pia, "Technical", "Site North", 1),
+                              (jon, "Office", "Site North", 1)):
+        repo.rights.append(Right(repo.next_id(), p.id, zone, place, t + timedelta(days=365 if zone == "Common areas" else random.Random(f"{p.id}{zone}").randint(100, 300)), f))
 
     repo.requests += [
-        Request(repo.next_id(), anna.id, "Access: Technical", "Site A", "Maintenance of the ventilation project", anna.id, created_at=t - timedelta(hours=5)),
-        Request(repo.next_id(), sam.id, "Access: Office", "Site A", "New external staff member", pia.id, cost_center="CC-4410", created_at=t - timedelta(days=1)),
+        Request(repo.next_id(), anna.id, "Access: Technical", "Site North", "Maintenance of the ventilation project", anna.id, created_at=t - timedelta(hours=5)),
+        Request(repo.next_id(), sam.id, "Access: Office", "Site North", "New external staff member", pia.id, cost_center="CC-4410", created_at=t - timedelta(days=1)),
         Request(repo.next_id(), omar.id, "Access: High security", "Server room 102", "On-call rota for the server room", omar.id, created_at=t - timedelta(hours=2)),
     ]
 
@@ -110,7 +198,7 @@ def seed(repo: DemoRepo) -> None:
     for i in range(60):
         p = rnd.choice([anna, erik, lisa, omar, pia, jon])
         door = rnd.choice(repo.doors)
-        site = "Site B" if door["place"] == "Building B1" else "Site A"
+        site = "Site South" if door["place"] == "Building B1" else "Site North"
         has = any(r.person_id == p.id and r.zone == door["zone"] and r.place in ("Organisation", site, door["place"])
                   for r in repo.rights)
         ok = has and rnd.random() > 0.05
@@ -120,8 +208,8 @@ def seed(repo: DemoRepo) -> None:
 
     repo.admin_rights = [
         {"id": 1, "account": "adm-erik", "role": "Chief", "place": "Organisation", "valid_to": (t + timedelta(days=80)).date().isoformat(), "given_by": "setup", "confirmed_by": "adm-lisa"},
-        {"id": 2, "account": "adm-lisa", "role": "Site administrator", "place": "Site B", "valid_to": (t + timedelta(days=150)).date().isoformat(), "given_by": "adm-erik", "confirmed_by": None},
-        {"id": 3, "account": "adm-omar", "role": "Reception", "place": "Site B", "valid_to": (t + timedelta(days=60)).date().isoformat(), "given_by": "adm-lisa", "confirmed_by": None},
+        {"id": 2, "account": "adm-lisa", "role": "Site administrator", "place": "Site South", "valid_to": (t + timedelta(days=150)).date().isoformat(), "given_by": "adm-erik", "confirmed_by": None},
+        {"id": 3, "account": "adm-sara", "role": "Issuer (guard)", "place": "Site North", "valid_to": (t + timedelta(days=60)).date().isoformat(), "given_by": "adm-lisa", "confirmed_by": None},
     ]
     repo.emergency_sessions = [
         {"id": 1, "account": "adm-emergency-1", "at": t - timedelta(days=2), "reason": "Main admin locked out during door controller outage", "reviewed_by": None},

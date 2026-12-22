@@ -71,11 +71,15 @@ const tones: Record<string, string> = {
   blocked: "bg-destructive/10 text-destructive border-destructive/30",
   offline: "bg-destructive/10 text-destructive border-destructive/30",
   ended: "bg-muted text-muted-foreground",
+  pass: "bg-success/15 text-success border-success/30",
+  warn: "bg-warning/15 text-warning border-warning/30",
+  fail: "bg-destructive/10 text-destructive border-destructive/30",
+  info: "bg-muted text-muted-foreground",
 }
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   return (
-    <Badge variant="outline" className={cn("capitalize", tones[status])}>
+    <Badge variant="outline" className={cn(!label && "capitalize", tones[status])}>
       {label ?? status}
     </Badge>
   )

@@ -2,17 +2,25 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users,
-} from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
+import { BrandingProvider } from "@/lib/branding"
 import { AppShell, type NavGroup } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
+import { CardQueue } from "./cards"
+import { StaffScan } from "./scan"
+import { PermitLevelsPage } from "./permits"
+import { SecurityDashboard } from "./secdash"
+import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
+import { SecurityReports } from "./security-reports"
+import { DirectoriesPage } from "./directories-page"
+import { BrandingPage } from "./branding-page"
 import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
 
 function App() {
@@ -20,11 +28,23 @@ function App() {
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="admin" />
   const setup = !!me.account?.may_setup
-  const groups: NavGroup[] = [
+  const issuer = me.account?.admin_role === "issuer"
+  const groups: NavGroup[] = issuer ? [
+    { label: `Issuer, ${me.account?.scope_site ?? "all sites"}`, items: [
+      { to: "/admin/people", label: "People", icon: <Users /> },
+      { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
+      { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
+      { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
+    ] },
+  ] : [
     { label: "Administration", items: [
       { to: "/admin", label: "Overview", icon: <LayoutDashboard /> },
       { to: "/admin/people", label: "People", icon: <Users /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
+      { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
+      { to: "/admin/reports", label: "Security reports", icon: <ShieldAlert /> },
       { to: "/admin/log", label: "Log", icon: <ScrollText /> },
       { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
     ] },
@@ -35,27 +55,43 @@ function App() {
       { to: "/settings/doors", label: "Doors", icon: <DoorClosed /> },
       { to: "/settings/groups", label: "Access groups", icon: <Layers /> },
       { to: "/settings/cards", label: "Cards and sign-in", icon: <CreditCard /> },
+      { to: "/settings/branding", label: "Company and logo", icon: <ImageIcon /> },
+      { to: "/settings/directories", label: "Directories", icon: <Network /> },
+      { to: "/settings/permits", label: "Förarbevis", icon: <Car /> },
       { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
+      { to: "/settings/database", label: "Database", icon: <Database /> },
+      { to: "/settings/smtp", label: "E-mail", icon: <Mail /> },
+      { to: "/settings/install", label: "Installation check", icon: <ClipboardCheck /> },
     ] })
   const badge = me.account?.admin_kind === "emergency"
     ? <Badge variant="destructive">Emergency account. This session is reviewed.</Badge>
-    : <Badge variant="secondary">Admin</Badge>
+    : <Badge variant="secondary">{issuer ? "Issuer" : "Admin"}</Badge>
   return (
     <Routes>
       <Route element={<AppShell product="Administration" groups={groups} badge={badge} />}>
-        <Route path="/admin" element={<Dashboard />} />
+        <Route path="/admin" element={issuer ? <Navigate to="/admin/people" replace /> : <Dashboard />} />
         <Route path="/admin/people" element={<People />} />
         <Route path="/admin/approvals" element={<Approvals />} />
-        <Route path="/admin/log" element={<AuditLog />} />
+        <Route path="/admin/cards" element={<CardQueue />} />
+        <Route path="/admin/scan/:ref" element={<StaffScan />} />
+        {!issuer && <Route path="/admin/log" element={<AuditLog />} />}
+        {!issuer && <Route path="/admin/reports" element={<SecurityReports />} />}
         <Route path="/admin/security" element={<SecurityPage />} />
+        <Route path="/admin/secdash" element={<SecurityDashboard />} />
         {setup && (
           <>
             <Route path="/settings/places" element={<Places />} />
             <Route path="/settings/doors" element={<Doors />} />
             <Route path="/settings/groups" element={<Groups />} />
             <Route path="/settings/cards" element={<CardsAndLogins />} />
+            <Route path="/settings/branding" element={<BrandingPage />} />
+            <Route path="/settings/directories" element={<DirectoriesPage />} />
+            <Route path="/settings/permits" element={<PermitLevelsPage />} />
+            <Route path="/settings/database" element={<DatabasePage />} />
+            <Route path="/settings/smtp" element={<SmtpPage />} />
+            <Route path="/settings/install" element={<InstallCheckPage />} />
             <Route path="/settings/admins" element={<AdminRights />} />
             <Route path="/settings/sites" element={<Sites />} />
             <Route path="/settings/policy" element={<SecurityPolicy />} />
@@ -70,9 +106,11 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
+      <BrandingProvider>
       <TooltipProvider>
         <BrowserRouter><App /></BrowserRouter>
       </TooltipProvider>
+      </BrandingProvider>
     </AuthProvider>
   </StrictMode>,
 )

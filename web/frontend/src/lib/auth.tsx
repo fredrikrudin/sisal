@@ -12,9 +12,17 @@ export type Me = {
     name: string
     may_setup: boolean
     admin_kind: string | null
+    admin_role: "admin" | "issuer" | null
+    scope_site: string | null
     org: string | null
   }
-  mfa?: { totp: boolean; passkeys: { id: string; name: string; created_at: string; last_used: string | null }[] }
+  mfa?: {
+    totp: boolean
+    passkeys: { id: string; name: string; created_at: string; last_used: string | null }[]
+    fresh: boolean                                   // a factor was proven in the last 5 minutes
+    history: { at: string; what: string; by: string }[]
+  }
+  enrol?: { purpose: "first" | "recovery"; totp_allowed: boolean }
   expires_in?: number
 }
 

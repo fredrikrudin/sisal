@@ -3,7 +3,7 @@
 - Only the SHA-256 of the token is kept, so a dump of the store cannot be replayed.
 - A new token is issued after every step up (password -> MFA -> full), against fixation.
 - Idle and absolute limits; admin sessions are shorter.
-- Stages: 'mfa' (first factor done), 'enroll' (admin bootstrap: may only add a passkey),
+- Stages: 'mfa' (first factor done), 'enroll' (one-time enrolment code: may only add a factor),
   'full' (MFA done). Only 'full' opens the views.
 """
 from __future__ import annotations
@@ -38,6 +38,11 @@ class Session:
     challenge_kind: str | None = None
     db_admin_token: str | None = None                # from open_admin_session()
     reason: str | None = None
+    enrolment_id: int | None = None                  # stage 'enroll': the code that was used
+    verified_at: datetime | None = None              # last time a factor was proven (step-up)
+
+    def fresh(self, minutes: int = 5) -> bool:
+        return bool(self.verified_at and now() - self.verified_at < timedelta(minutes=minutes))
 
     def expired(self) -> bool:
         t = now()
@@ -89,6 +94,15 @@ class SessionStore:
             gone = [k for k, s in self._s.items() if s.account_id == account_id]
             for k in gone:
                 del self._s[k]
+            return len(gone)
+
+    def drop_others(self, account_id: int, keep: str | None) -> int:
+        """Sign the account out everywhere else, e.g. after a second factor is removed."""
+        with self._lock:
+            k = _h(keep) if keep else None
+            gone = [h for h, s in self._s.items() if s.account_id == account_id and h != k]
+            for h in gone:
+                del self._s[h]
             return len(gone)
 
     def sessions_of(self, account_id: int) -> list[Session]:

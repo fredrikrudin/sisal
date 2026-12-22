@@ -3,7 +3,7 @@
 # Layout when this is switched on:
 #   partners  -> https://partner-api.sisal.example.com -> Kong -> FastAPI /api/partner/v1/*
 #   browsers  -> nginx (unchanged)                             -> FastAPI /api/*
-# Kong only ever forwards /api/partner/v1. The browser APIs (/api/auth, /api/user, /api/customer,
+# Kong only ever forwards /api/partner/v1 and /api/verify/v1. The browser APIs (/api/auth, /api/user, /api/customer,
 # /api/admin, /api/settings) are never exposed through Kong.
 # The app must list Kong's address in SISAL_TRUSTED_PROXIES and only then trust X-Consumer-* headers.
 _format_version: "3.0"
@@ -37,6 +37,23 @@ services:
             headers:
               - "Strict-Transport-Security: max-age=63072000"
               - "Cache-Control: no-store"
+
+  # Card verification for partner gates and door systems (see README, "Card verification API").
+  # SISAL checks its own svk_ key in the Authorization header; Kong adds rate limits and the gateway.
+  - name: sisal-verify-api
+    url: http://127.0.0.1:8000/api/verify/v1
+    routes:
+      - name: verify-v1
+        hosts: [partner-api.sisal.example.com]
+        paths: [/verify/v1]
+        methods: [POST]
+        protocols: [https]
+        strip_path: true
+    plugins:
+      - name: rate-limiting
+        config: { minute: 600, policy: local, limit_by: header, header_name: authorization }
+      - name: request-size-limiting
+        config: { allowed_payload_size: 4, size_unit: kilobytes }
 
 consumers:
   - username: nordbygg-ab

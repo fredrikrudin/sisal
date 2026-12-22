@@ -1,0 +1,29 @@
+{
+  "today": "2026-12-22",
+  "valid": [
+    {"in": "19811228-9874", "digits": "198112289874", "masked": "19811228-9**4", "coordination": false, "sex": "male"},
+    {"in": "198112289874",  "digits": "198112289874", "masked": "19811228-9**4", "coordination": false, "sex": "male"},
+    {"in": "811228-9874",   "digits": "198112289874", "masked": "19811228-9**4", "coordination": false, "sex": "male"},
+    {"in": "8112289874",    "digits": "198112289874", "masked": "19811228-9**4", "coordination": false, "sex": "male"},
+    {"in": " 19811228 - 9874 ", "digits": "198112289874", "masked": "19811228-9**4", "coordination": false, "sex": "male"},
+    {"in": "121212-1212",   "digits": "201212121212", "masked": "20121212-1**2", "coordination": false, "sex": "male"},
+    {"in": "121212+1212",   "digits": "191212121212", "masked": "19121212-1**2", "coordination": false, "sex": "male"},
+    {"in": "19850412-2386", "digits": "198504122386", "masked": "19850412-2**6", "coordination": false, "sex": "female"},
+    {"in": "701063-2391",   "digits": "197010632391", "masked": "19701063-2**1", "coordination": true,  "sex": "male"},
+    {"in": "19701063-2391", "digits": "197010632391", "masked": "19701063-2**1", "coordination": true,  "sex": "male"},
+    {"in": "20000229-0005", "digits": "200002290005", "masked": "20000229-0**5", "coordination": false, "sex": "female"}
+  ],
+  "invalid": [
+    {"in": "19811228-9873", "why": "check digit"},
+    {"in": "19850412-2384", "why": "check digit"},
+    {"in": "19900230-0003", "why": "date does not exist"},
+    {"in": "19010229-0004", "why": "date does not exist"},
+    {"in": "19701092-2396", "why": "date does not exist"},
+    {"in": "20300101-0002", "why": "in the future"},
+    {"in": "19811228+9874", "why": "ten-digit form"},
+    {"in": "1981122-9874",  "why": "Write it as"},
+    {"in": "19811228-98745","why": "Write it as"},
+    {"in": "abcdefgh-ijkl", "why": "Write it as"},
+    {"in": "",              "why": "Write it as"}
+  ]
+}

@@ -1,15 +1,17 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { BrowserRouter, Navigate, Route, Routes } from "react-router"
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import { Activity, CreditCard, DoorOpen, FileText, Home, KeyRound, Users, Wallet } from "lucide-react"
 import "@/index.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
+import { BrandingProvider } from "@/lib/branding"
 import { AppShell } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { SecurityPage } from "@/shared/security-page"
 import { CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
+import { ScanPage } from "./scan"
 import { UserAccess, UserActivity, UserCards, UserHome } from "./user"
 
 const userNav = [{ label: "My SISAL", items: [
@@ -30,6 +32,9 @@ const customerNav = [{ label: "Your company", items: [
 
 function App() {
   const { me } = useAuth()
+  // The page behind the QR code on a card: open to anyone, no sign-in
+  if (useLocation().pathname.startsWith("/scan/"))
+    return <Routes><Route path="/scan/:ref" element={<ScanPage />} /></Routes>
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="public" />
   const home = me.account?.kind === "customer" ? "/customer" : "/user"
@@ -61,9 +66,11 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
+      <BrandingProvider>
       <TooltipProvider>
         <BrowserRouter><App /></BrowserRouter>
       </TooltipProvider>
+      </BrandingProvider>
     </AuthProvider>
   </StrictMode>,
 )

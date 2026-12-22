@@ -30,7 +30,7 @@ HEADERS = {
     "X-Frame-Options": "DENY",
 }
 
-PUBLIC_PREFIXES = ("/api/user", "/api/customer")
+PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -76,7 +76,14 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             peer = request.client.host if request.client else ""
             if peer not in s.trusted_proxies or request.headers.get("x-ssl-client-verify") != "SUCCESS":
                 return _deny(403, "A valid client certificate is required")
-        if request.method in UNSAFE:
+        if request.method in UNSAFE and path.startswith("/api/verify/"):
+            # Machine API: a bearer key per system, never a cookie, so Origin/CSRF do not apply. JSON only.
+            if not request.headers.get("content-type", "").startswith("application/json"):
+                return _deny(415, "Send JSON")
+            size = request.headers.get("content-length", "0")
+            if not size.isdigit() or int(size) > 4096 or "transfer-encoding" in request.headers:
+                return _deny(413, "Too large")
+        elif request.method in UNSAFE:
             # The browser says where the request comes from; cross-site writes are refused
             # before the CSRF token is even looked at.
             origin = request.headers.get("origin")
@@ -88,13 +95,17 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
             if has_body and not ctype.startswith("application/json"):
                 return _deny(415, "Send JSON")
+            size = request.headers.get("content-length")
+            limit = 3 * 1024 * 1024 if path == "/api/settings/branding/logo" else 64 * 1024
+            if "transfer-encoding" in request.headers or (size and (not size.isdigit() or int(size) > limit)):
+                return _deny(413, "Too large")
         request.state.portal = portal
         request.state.ip = client_ip(request, s)
         response = await call_next(request)
         for k, v in HEADERS.items():
             response.headers.setdefault(k, v)
         if path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-store"
+            response.headers.setdefault("Cache-Control", "no-store")   # only the logo sets its own
         return response
 
 

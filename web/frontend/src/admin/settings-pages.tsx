@@ -11,10 +11,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
+import { VerifyClients } from "./verify-clients"
 
 type Zone = { name: string; color: string; min_factors: number }
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
-type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean }
+type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean
+  second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean }
 type All = {
   locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null }[]
   zones: Zone[]
@@ -163,6 +165,7 @@ export function CardsAndLogins() {
             <TableRow key={p.id}><TableCell className="font-medium">{p.name}</TableCell><TableCell className="text-muted-foreground">{p.use}</TableCell><TableCell className="text-right"><StatusBadge status={p.status} /></TableCell></TableRow>
           ))}</TableBody></Table>
         </Section>
+        <div className="lg:col-span-2"><VerifyClients /></div>
       </div>
     </>
   )
@@ -255,6 +258,7 @@ export function SecurityPolicy() {
   return (
     <>
       <PageHeader title="Security policy" description="Limits the server enforces. Values outside the safe range are refused." />
+      <div className="grid gap-6">
       <Section title="Sessions and doors">
         <div className="grid max-w-2xl gap-4">
           {msg && (msg.ok ? <p className="text-success text-sm">{msg.text}</p> : <ErrorNote message={msg.text} />)}
@@ -276,6 +280,28 @@ export function SecurityPolicy() {
           <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>
       </Section>
+      <Section title="Second approver" description="When on, another person must approve. Nobody can ever approve their own card or access, whatever is set here.">
+        <div className="grid max-w-2xl gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="sac" className="font-normal">Card orders and reissues need a second person</Label>
+            <Switch id="sac" checked={p.second_approver_cards} onCheckedChange={(v) => setP({ ...p, second_approver_cards: v })} />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="saa" className="font-normal">Access given by an issuer (public areas, parking) needs a second person</Label>
+            <Switch id="saa" checked={p.second_approver_access} onCheckedChange={(v) => setP({ ...p, second_approver_access: v })} />
+          </div>
+        </div>
+      </Section>
+      <Section title="Issuers and sign-in" description="Guards and helpdesk can be allowed to check an ID document and hand out an enrolment code, so a user can register or replace their second factor. Never for admin accounts, and only at the issuer's own site.">
+        <div className="grid max-w-2xl gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="ien" className="font-normal">Issuers may issue enrolment codes for users</Label>
+            <Switch id="ien" checked={p.issuer_enrolment} onCheckedChange={(v) => setP({ ...p, issuer_enrolment: v })} />
+          </div>
+          <div><Button onClick={() => void save()}>Save policy</Button></div>
+        </div>
+      </Section>
+      </div>
     </>
   )
 }

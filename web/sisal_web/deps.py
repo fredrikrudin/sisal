@@ -61,8 +61,16 @@ def admin_caller(request: Request) -> Caller:
     return c
 
 
+def full_admin_caller(c: Caller = Depends(admin_caller)) -> Caller:
+    """Everything an issuer (guard or helpdesk) may not do: blocks, personnummer, the log.
+    Enrolment codes are a setting (issuer_enrolment), checked in the repo."""
+    if c.account.admin_role != "admin":
+        raise HTTPException(403, "Your role cannot do this")
+    return c
+
+
 def settings_caller(c: Caller = Depends(admin_caller)) -> Caller:
-    if not c.account.may_setup:
+    if not c.account.may_setup or c.account.admin_role != "admin":
         raise HTTPException(403, "You have no right to change settings")
     return c
 
@@ -73,3 +81,12 @@ def any_full_caller(request: Request) -> Caller:
 
 def enroll_or_full_caller(request: Request) -> Caller:
     return _caller(request, ("user", "customer", "admin"), stages=("full", "enroll"))
+
+
+def fresh_or_enroll(request: Request) -> Caller:
+    """Changes to second factors: an enrolment session, or a full session whose holder proved a
+    factor in the last 5 minutes (step-up)."""
+    c = _caller(request, ("user", "customer", "admin"), stages=("full", "enroll"))
+    if c.session.stage == "full" and not c.session.fresh():
+        raise HTTPException(403, "Confirm it's you again before you change your sign-in methods")
+    return c

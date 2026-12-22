@@ -6,7 +6,7 @@ This is the web front end for SISAL (Secure Identity System Authenticated Logon)
 |---|---|---|
 | `sisal.example.com` | **User** | Card holders: their cards (report one lost), their access, access requests, their own door log, and their passkeys and authenticator app |
 | `sisal.example.com` | **Customer** | Partner companies: the agreement, their staff, orders and costs. They can register people and order access, but **never grant it** |
-| `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals and the log |
+| `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals, **card printing** and the log |
 | `admin.sisal.example.com` | **Setup and settings** | Places and zones, doors (factors and offline limit), access groups, card designs, identity providers, admin rights (two-person confirmation), emergency-use review, sites and the security policy |
 
 Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on Uvicorn → **PostgreSQL** over TLS 1.3 with client certificates. Kong OSS can be added later for partner APIs (see `deploy/kong/kong.yml`).
@@ -36,20 +36,236 @@ GitHub Actions builds the image for every change on `main` and publishes it to `
 
 The demo keeps all data in memory, and it starts over each time the server restarts. Every sign-in needs a second factor. Add each TOTP secret below to an authenticator app.
 
-| Account | Site | Password | TOTP secret |
-|---|---|---|---|
-| `anna` (user) | public | `demo-anna-2026` | `A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6` |
-| `partner` (customer, Nordbygg AB) | public | `demo-partner-2026` | `2WDQRKUVREXN74TGXMPPHTDST7VT2KPN` |
-| `adm-erik` (admin + settings) | admin | `demo-erik-2026` | `JTHSAX67IQG4M6BBMP6W3X7F3YJPC37O` |
-| `adm-lisa` (admin only) | admin | `demo-lisa-2026` | `3OZJ73B4XNVWMNSDC4DN74A3D2BCR6GL` |
+| Account | Site | Password | TOTP secret | Enrolment code |
+|---|---|---|---|---|
+| `anna` (user) | public | `demo-anna-2026` | `A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6` | |
+| `partner` (customer, Nordbygg AB) | public | `demo-partner-2026` | `2WDQRKUVREXN74TGXMPPHTDST7VT2KPN` | |
+| `omar` (user, no second factor yet) | public | `demo-omar-2026` | | `0MAR5-N3WVS-R7KQ2-2026Q` |
+| `adm-erik` (admin + settings) | admin | none | | `E7RK2-ADM1N-S3T9P-2026Q` |
+| `adm-lisa` (admin only) | admin | none | | `B3RG4-ADM1N-K8W2R-2026Q` |
+| `adm-sara` (issuer, Site North) | admin | none | | `S4RA7-GVARD-N7KQ2-2026Q` |
 
-Admins use the password and code only once, to register a passkey. After that, the password and code stop working, and the admin signs in with the passkey.
+Admins have no password. On the admin site, choose "Use your enrolment code", register a passkey, and sign in with it. Each code works once. Demo codes last 30 days; real codes last 30 minutes.
+
+## Registering a second factor (MFA enrolment)
+
+A password alone can never add a sign-in method. Three rules close the usual gaps:
+
+1. **The first factor, or a replacement for lost ones, needs an ID check in person.** At the service desk an admin checks a passport, national ID card or driving licence, then opens the person and chooses **Enrolment code** (or **Replace lost methods**). SISAL shows a one-time code once: 100 random bits, valid 30 minutes, for that account only. Only its hash is stored, and five wrong tries end it. Nobody can issue a code for themselves, and only an admin with the setup right can issue one for another admin. The issuer, the document type and the purpose are logged.
+2. **The code can do one thing.** It opens a session that may only register one passkey (admins) or a passkey or authenticator app (users and customers). It cannot open any view. After registering, the person is signed out and signs in with the new method. A replacement removes every older passkey and app, and ends every session on the account, for example one on a stolen phone.
+3. **Later changes need a fresh proof (step-up).** Adding or removing a passkey or the app needs a passkey or app code proven in the last 5 minutes. A stolen session cookie cannot add the thief's passkey. Removing a method signs the account out everywhere else.
+
+Every change is shown to the account holder under **Sign-in and security → Recent changes**, with who made it. The very first admin's code comes from the setup script on the server, which is the only issuer that is not a person (`issued_by = setup`).
+
+| Enrolment code | Register | Replace lost methods | Step-up |
+| --- | --- | --- | --- |
+| ![](docs/screenshots/40-enrol-code.png) | ![](docs/screenshots/41-enrol-admin.png) | ![](docs/screenshots/44-code-issued.png) | ![](docs/screenshots/46-step-up.png) |
+
+## ID card preview and printing
+
+The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85.60 mm), Barlow and Barlow Condensed (self-hosted, so the strict CSP stays), and three card types.
+
+| Type | Band | Label under the name | Under the name |
+| --- | --- | --- | --- |
+| Employee | blue `#12407F` | EMPLOYEE | role |
+| Contractor | rust `#A33B00` | CONTRACTOR | company |
+| Visitor | grey `#3A3F45` | ESCORT ONLY | Visitor |
+
+- **Front:** the company and site in the band, with the site code (NTH) on the right; a faded ghost photo with guilloche waves in the type's tint as a copy guard; the photo; "Valid to" day and year; the QR code; the name, the role or company, and the label; then "Access zones" with the card number and five fixed tiles.
+- **Zone tiles A–E**, always in this order and colour (`card_zone` in `card_zones.sql`): A Common areas (yellow), B Offices (light blue), C Operations (green), D Technical (magenta), E Vehicles (purple). A zone the person does not hold shows a dash. A letter is printed only for zones the person can open at their site for at least 90 days. High security has no letter and is never printed.
+- **Back:** how to check the card, how to wear it, the 24-hour number for a lost card, and where to send a found card. The company, check address, phone number and post box are issuer settings (`card_text`); the demo uses placeholders.
+- **QR code:** a link to `https://<public host>/scan/<code>`. The code is 96 random bits (`qr_ref`, as `new_qr_ref()` in `card_scan.sql`), not the card number, so cards cannot be guessed. It is drawn as a single SVG path from the server, with no markup to inject.
+- **Scan page (no sign-in):** green **Active** with the card number and the zones right now, or red **Not active** with a button to call security. Ended, blocked and unknown cards look the same, and the page never shows the name, the photo or the reason. Checks are rate limited and logged without the IP address.
+- **Staff: show photo** opens the same card on the admin host (passkey sign-in), with the photo and the reason. That check is logged.
+- **Preview:** admins see the front and back under Card printing and on each person. Users see their own cards under Cards, and cannot print them.
+- **Steps, as in `issued_cards.sql`:** ordered → approved → printed → handed over (active). The person who ordered the card, and the person who gets it, cannot approve it. Nobody handles their own card. A blocked person, an order not yet approved, or a missing approved photo stops the print.
+- **Print:** the server first logs the print and freezes the layout, so the card says exactly what was recorded and can never be changed afterwards (`printed_enc`). The browser then prints the front and back as two portrait CR80 pages. Card printers such as Zebra, Evolis and HID Fargo take CR80 as the paper size; turn on duplex. A reprint, for example after a printer jam, is allowed until the hand-over and is logged with a count. An active card is never reprinted; issue a new card instead. See [docs/sample-card-print-CR80.pdf](docs/sample-card-print-CR80.pdf).
+- **Hand-over** needs an ID check (passport, national ID card or driving licence). It activates the card and ends any older card of the same kind.
+
+| Front, employee | Front, contractor | Back | Scan: active | Scan: not active |
+| --- | --- | --- | --- | --- |
+| ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
+
+## Issuer role (guard or helpdesk)
+
+An **issuer** is an admin account with a narrower role, for a guard or the helpdesk at one site. It signs in with a passkey like every admin.
+
+| An issuer can | An issuer cannot |
+| --- | --- |
+| Find people at their own site, and see their cards and access | Create a person (no `basic/create` right) |
+| Issue a first card, and reissue one that is lost, stolen, damaged or due for renewal | See a personnummer, block anyone, or read the log |
+| Approve, print and hand over cards, with an ID check | Give any zone other than public areas and parking |
+| Give access to **public areas and parking** at their site, for 1 to 365 days | Handle their own card or access, or use the settings |
+
+- **Reissue:** a lost or stolen card stops at every door the moment the new one is ordered. A damaged or renewed card keeps working until the new card is handed over. Only one card can be on its way at a time.
+- **Second approver, a setting** under **Security policy → Second approver**. Both switches are on by default:
+  - *Card orders and reissues:* when on, someone else must approve the order before it can be printed. When off, the issuer's order is ready to print at once.
+  - *Access given by an issuer:* when on, the issuer's grant waits under **Approvals** until another issuer at the same site, or an admin, approves it. When off, it applies at once.
+  - Whatever the setting, nobody ever approves their own card or access, or a request they made.
+- The demo issuer is `adm-sara` (Sara Lund, guard at Site North). Enrolment code: `S4RA7-GVARD-N7KQ2-2026Q`.
+- In the database: [`db/issuer_role.sql`](../db/issuer_role.sql) adds the `issuer` role with its rights, zone limits per role (`data_role_zone`), the two settings (`approval_policy`), requests that wait for a second person (`limited_access_request`), and an `approve_card()` that follows the setting. Row-level security on `access_right` checks the zone limits too.
+
+| Issuer's view of a person | Reissue a lost card | Give parking | Second approver settings |
+| --- | --- | --- | --- |
+| ![](docs/screenshots/61-issuer-person.png) | ![](docs/screenshots/62-reissue-lost.png) | ![](docs/screenshots/63-give-access.png) | ![](docs/screenshots/66-policy-second-approver.png) |
+
+## Card verification API
+
+There are two ways to check a card:
+
+- **People** scan the QR code with a phone. That opens the public scan page (`/scan/<code>`), described above. No key or sign-in is needed.
+- **Systems** call the verification API. This covers door controllers, reception tablets and partner gates. Each system has its own key, which an admin with the setup right creates under **Setup and settings → Cards and sign-in → Systems that verify cards**. The key is shown once and only its hash is stored. It can be revoked at any time.
+
+```
+POST /api/verify/v1/card
+Authorization: Bearer svk_...
+Content-Type: application/json
+
+{"qr": "1B19D8CF02F004561AEA4A43"}            # the code from the QR, or
+{"credential": "<uuid read from the NFC chip>"}  # the credential's public reference
+{"qr": "...", "door": 2}                         # also: may this card open door 2 now?
+```
+
+```json
+{"active": true, "card_no": "3HV8-PT6W", "checked_at": "...", "valid_to": "...", "site": "Site North",
+ "zones": [{"mark": "A", "held": true, ...}, ...],
+ "door": {"id": 2, "name": "Server room 102", "allowed": true, "factors_needed": 2}}
+```
+
+- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `not_handed_over`, `unknown`).
+- The printed card number is never accepted as input, because it is easy to guess.
+- `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
+- Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
+- Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). Never expose it on the open public site without a gateway.
+- Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope.
+
+### Card types an issuer can issue
+
+- **Standard card**, valid 2 years. It is the employee or contractor card, chosen from the person. A contractor card never runs past the partner agreement.
+- **Temporary card**, valid 1 to 365 days, chosen when the card is issued. The design follows Pezon's direction: the agreed card with a teal band (#006D77), and a red matrix of "TEMPORARY · ENDS <date>" laid diagonally over the whole front, including the photo and name, so it cannot be cut away. The end date and the label are red too. The QR code sits above the matrix so it always scans.
+- Access given by an issuer never outlasts the person's card. A longer request is shortened to the card's end, and an issuer cannot give access to someone without a card.
+
+![Issuing a temporary card](docs/screenshots/70-issue-temporary.png)
+![Temporary card](docs/screenshots/73-temporary-card-matrix.png)
+
+### Enrolment codes from issuers (setting)
+
+Settings > Security policy > "Issuers may issue enrolment codes for users", **off by default**. When it is on, an issuer can check an ID document and hand out an enrolment code (first factor or replace lost factors) for user accounts at their own site. It is never allowed for admin accounts, for people at another site, or for the issuer themselves.
+
+![Issuer handing out an enrolment code](docs/screenshots/74-issuer-enrolment.png)
+
+### Notes, security reports and held cards
+
+When an issuer orders or reissues a card, there are three more fields:
+
+- **Notes:** free text, seen only by staff, never by the person and never printed.
+- **Report security:** tick it if something was suspicious at the desk. Full admins get a report under Administration > Security reports, with the note, the person, the card and the issuer. The overview shows how many are open. The admin closes a report with what was done. The issuer who raised it cannot close it.
+- **Hold card until approval:** the card cannot be printed or handed over until a full admin, not an issuer and not the one who held it, approves it under Card printing. This holds even when the second-approver setting is off.
+
+A report or a hold needs a note of at least 10 characters. Database: `db/security_reports.sql`.
+
+![Report security and hold, at the desk](docs/screenshots/81-issuer-report-hold.png)
+![Security reports for admins](docs/screenshots/82-security-reports.png)
+
+### Checking who is at the desk
+
+Before an issuer (or admin) issues a card or an enrolment code, the dialog shows **Check who this is**: the person's current card as printed (or the last ended one), or the photo on file when there is no card, and the facts SISAL holds: name, personnummer masked as `YYYYMMDD-X**X`, company or title, home site, card numbers, sign-in name and zones. The masking happens on the server, so the full personnummer never reaches the issuer's browser. Every look is written to the log. The same view is under "Check who this is" in the person panel.
+
+![Check who this is, when reissuing](docs/screenshots/75-identity-check-reissue.png)
+
+## Förarbevis (driving permit)
+
+A förarbevis is **its own card**, next to the ID card. It follows the agreed card layout, but the access zone area shows the **levels given** (up to five) and the back lists what each level means. It opens no doors, and a door check with it always says no. The design (yellow band, FÖRARBEVIS label) is a **proposal**.
+
+- **Levels per site or company:** Settings > Förarbevis. The sample levels (truck and loader classes) are **examples**, marked as such, until the real ones are set.
+- **Who issues:** an admin can issue any level. An **issuer** (own site only) can issue a level only when the person is **cleared** for it. An admin clears a person in the förarbevis dialog, or another system, such as a training system, clears them through the API.
+- A förarbevis is never valid longer than the person's ID card, and the person must have one.
+
+```
+POST /api/verify/v1/permit-clearance
+Authorization: Bearer svk_...            (a key with the förarbevis scope, Settings > Cards and sign-in)
+{"person": {"entra_object_id": "..."},   (or "ad_sid", or "system" + "external_id": a linked directory account)
+ "owner": "site:Site North", "level": "B", "cleared": true, "valid_to": "2028-12-31"}
+```
+
+The person is found only through a linked directory account, never by name or personnummer. Every clearance is logged with its source (`admin:<name>` or `api:<system>`). Demo training key: `svk_demo-training-system-2026`. Database: `db/forarbevis.sql`.
+
+![Förarbevis next to the ID card](docs/screenshots/92-forarbevis-card.png)
+![Issuer issuing a cleared level](docs/screenshots/90-permit-issuer.png)
+
+## Directory accounts (AD, Entra ID, other)
+
+A person can be linked to their accounts in other directories. These links are used for matching and sync only. They never let anyone sign in: sign-in identities are a separate thing (`person_identity` in `db/holder_identities.sql`).
+
+- **Active Directory:** the account's SID (`objectSid`, a domain account `S-1-5-21-…-RID`, built-in accounts refused), optionally the `objectGUID`, which stays the same when the account moves to another domain, and the domain.
+- **Entra ID:** the user's object ID and the tenant ID, both GUIDs.
+- **Other:** a system name and the ID that system uses.
+- Values are checked and stored in one form (`sisal_web/directory_ids.py`), so searching People for a SID or GUID finds the person. One directory account can belong to one person only. Full admins only; issuers do not see them. Every change is logged.
+- **The tenant ID and AD domain are set on the organisation** (Settings > Directories), for the own company and for each partner. People inherit them live, so a change reaches everyone without their own value. A person can have their own value where it differs.
+
+Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_tenant_id` and `ad_domain` on `organisation`).
+
+![Directory accounts on a person](docs/screenshots/78-directory-accounts.png)
+![Tenant ID and domain per organisation](docs/screenshots/80-directories-settings.png)
+
+## Database, e-mail and installation check (Settings)
+
+- **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
+- **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
+- **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+
+![Installation check](docs/screenshots/86-install-check.png)
+
+## Security dashboard
+
+Administration > Security dashboard shows what needs attention as panels. **The role decides which panels exist**, on the server, so data never reaches someone without the right:
+
+| Panel | Issuer | Admin | Admin with setup right |
+|---|---|---|---|
+| My security reports | yes | | |
+| Open security reports | | yes | yes |
+| Held cards, lost and stolen cards | own site | yes | yes |
+| Denied at doors (24 h), blocked people, locked and failing sign-ins, sign-in method changes | | yes | yes |
+| Emergency sign-ins to review, personnummer reads, card verification keys, installation check | | | yes |
+
+**Each admin chooses** which of their panels to show and in what order ("Choose panels"). An admin with the setup right also sets the default for each role. A role never gets panels beyond its rights, and if someone's role changes, panels they may no longer see disappear at once.
+
+![Security dashboard](docs/screenshots/84-secdash-admin.png)
+![Choosing panels](docs/screenshots/85-secdash-choose.png)
+
+## Personnummer validation
+
+One validator, `sisal_web/personnummer.py`, is used wherever a personnummer is entered or stored (person records, search, masking). The browser has the same rules in `frontend/src/lib/personnummer.ts` for instant feedback, and the server always has the final say. Both are tested against the same vectors in `tests/personnummer_vectors.json` (`pytest` and `npm run test:pnr`).
+
+Rules, from folkbokföringslagen 18 and 18 a §§ and Skatteverket SKV 704:
+
+- `YYYYMMDD-NNNC` or `YYMMDD-NNNC`, with or without the separator. In the ten-digit form, `+` means the person is 100 or older. That decides the century.
+- The check digit C is the Luhn (mod 10) sum over `YYMMDDNNN`.
+- The birth date must exist and not be in the future.
+- A **samordningsnummer** (coordination number) has 60 added to the day, so the day is 61 to 91. It is accepted the same way.
+- Everything is stored in one form, `YYYYMMDDNNNC`, so a search finds the same person whichever form is typed.
+
+![Invalid personnummer in the search box](docs/screenshots/77-pnr-invalid.png)
+
+## Company name and logo
+
+Under **Setup and settings → Company and logo**, an admin with the setup right uploads, replaces or deletes the logo and sets the company name.
+
+- **Upload:** PNG, JPEG or WebP, up to 2 MB and 4000 px. SVG is refused, because it can carry scripts. The server decodes the picture and writes fresh PNGs, which drops metadata and anything hidden in the file. Empty margins are trimmed, so every logo scales the same way.
+- **Two versions from one picture:** web (fits 512 × 128, shown at most 32 px high in the menu and on the sign-in pages) and card (fits the band's 120 × 20 design px, rendered 4× for a 300 dpi card printer). The card version can be white in one colour, which reads well on every band colour, or in the logo's own colours.
+- **One scale (50–100 %)** sets the size on the pages and on the card together, with a live preview of the menu and of the three card bands at actual size.
+- Without a logo, the band shows the company name, as in the agreed design. A printed card keeps the logo it was printed with, because the logo is embedded in the frozen layout.
+- Anyone can read the logo (`/api/branding/logo/web.png?v=<version>`, cached for a year because the version is in the URL). Changes are logged.
+
+| Settings | Card with logo | Sign-in page |
+| --- | --- | --- |
+| ![](docs/screenshots/50-branding.png) | ![](docs/screenshots/33-card-front-logo.png) | ![](docs/screenshots/52-login-logo.png) |
 
 ## Security, in short
 
 **Sign-in and MFA**
 - Public site: password (argon2id) plus a TOTP code or a passkey. A passkey alone also works, because a passkey with PIN or fingerprint counts as two factors.
-- Admin site: passkey with user verification only. The first sign-in is a one-time bootstrap that can do nothing except register a passkey. In production, `open_admin_session()` in `admin_accounts.sql` opens the admin session in the database, and the database itself refuses fewer than two factors.
+- Admin site: passkey with user verification only. Admins have no password; the first passkey is registered with a one-time enrolment code given after an ID check (see above). In production, `open_admin_session()` in `admin_accounts.sql` opens the admin session in the database, and the database itself refuses fewer than two factors.
 - Each site is its own WebAuthn relying party, so an admin passkey only works on the admin host. Phishing-resistant origin checks, single-use challenges, and detection of cloned keys through the signature counter.
 - Each TOTP code works only once. The TOTP secrets are stored encrypted.
 - An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. A wrong username and a wrong password get the same answer, and take the same time.
@@ -73,17 +289,18 @@ Admins use the password and code only once, to register a passkey. After that, t
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # 37 security and rule tests, with a software passkey
+python -m pytest -q tests                                        # 70 security, rule, card, scan, enrolment, logo, verification and issuer tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
 ## Not done yet (before production)
 
-1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
+1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
 2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
-3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`.
-4. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-5. **An independent penetration test before launch**, as the design concept recommends.
+3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
+4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
+5. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
+6. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 

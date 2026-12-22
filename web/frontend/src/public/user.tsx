@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CreditCard, DoorOpen, Hourglass, ShieldAlert } from "lucide-react"
+import { CreditCard, DoorOpen, Eye, Hourglass, ShieldAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
+import { CardPreview, type CardLayout } from "@/shared/id-card"
 
 type UserCard = { id: number; card_no: string; design: string; status: string; valid_to: string; end_reason: string | null }
 export type UserOverview = {
@@ -20,13 +21,16 @@ export type UserOverview = {
   events: { at: string; door: string; result: string }[]
 }
 
+// Band colours of the agreed card design
+const BAND: Record<string, string> = { Employee: "#12407F", Contractor: "#A33B00", Visitor: "#3A3F45" }
+
 const useOverview = () => useApi<UserOverview>("/api/user/overview")
 
-function IdCard({ card, onReport }: { card: UserCard; onReport?: () => void }) {
+function IdCard({ card, onReport, onPreview }: { card: UserCard; onReport?: () => void; onPreview?: () => void }) {
   const ended = card.status === "ended"
   return (
     <Card className={`relative overflow-hidden py-0 ${ended ? "opacity-60" : ""}`}>
-      <div className={`h-2 ${card.design === "External" ? "bg-amber-600" : "bg-primary"}`} />
+      <div className="h-2" style={{ background: BAND[card.design] ?? BAND.Employee }} />
       <CardContent className="grid gap-4 p-5">
         <div className="flex items-start justify-between">
           <div>
@@ -40,9 +44,12 @@ function IdCard({ card, onReport }: { card: UserCard; onReport?: () => void }) {
             <p className="text-muted-foreground text-xs">{ended ? "Ended" : "Valid to"}</p>
             <p>{ended ? card.end_reason : fmtDate(card.valid_to)}</p>
           </div>
-          {onReport && card.status === "active" && (
-            <Button variant="outline" size="sm" onClick={onReport}><ShieldAlert /> Report lost</Button>
-          )}
+          <div className="flex gap-2">
+            {onPreview && card.status !== "ended" && <Button variant="ghost" size="sm" onClick={onPreview}><Eye /> Preview</Button>}
+            {onReport && card.status === "active" && (
+              <Button variant="outline" size="sm" onClick={onReport}><ShieldAlert /> Report lost</Button>
+            )}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -89,6 +96,7 @@ export function UserHome() {
 export function UserCards() {
   const { data, error, loading, reload } = useOverview()
   const [report, setReport] = useState<UserCard | null>(null)
+  const [preview, setPreview] = useState<CardLayout | null>(null)
   const [reason, setReason] = useState("lost")
   const [err, setErr] = useState<string | null>(null)
   if (loading && !data) return <Loading />
@@ -107,8 +115,20 @@ export function UserCards() {
       <PageHeader title="Cards" description="Report a lost card at once. It stops working at every door as soon as the sites receive the block." />
       <ErrorNote message={err} />
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {data.cards.map((c) => <IdCard key={c.id} card={c} onReport={() => setReport(c)} />)}
+        {data.cards.map((c) => (
+          <IdCard key={c.id} card={c} onReport={() => setReport(c)}
+            onPreview={() => void api.get<{ layout: CardLayout }>(`/api/user/cards/${c.id}/preview`).then((r) => setPreview(r.layout), (e) => setErr((e as Error).message))} />
+        ))}
       </div>
+      <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Your card</DialogTitle>
+            <DialogDescription>How your card looks. Cards are printed by security staff, never by yourself.</DialogDescription>
+          </DialogHeader>
+          {preview && <CardPreview layout={preview} />}
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!report} onOpenChange={(o) => !o && setReport(null)}>
         <DialogContent>
           <DialogHeader>

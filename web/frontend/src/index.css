@@ -107,3 +107,15 @@
   * { @apply border-border outline-ring/50; }
   body { @apply bg-background text-foreground antialiased; }
 }
+
+/* ---------------------------------------------------------------- card printing */
+.sisal-print { display: none; }
+@media print {
+  @page { size: 53.98mm 85.6mm; margin: 0; }   /* CR80 portrait: the card is drawn at 204 × 324 px = 53.98 × 85.6 mm */
+  html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
+  body > *:not(.sisal-print) { display: none !important; }
+  .sisal-print { display: block; }
+  .sisal-print-page { width: 53.98mm; height: 85.6mm; overflow: hidden; break-after: page; page-break-after: always; }
+  .sisal-print-page:last-child { break-after: auto; page-break-after: auto; }
+  .sisal-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
