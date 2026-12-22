@@ -1,3 +1,5 @@
+/** Sign-in and security, the same page on both sites: passkeys, authenticator app and recent changes. */
+
 import { useState } from "react"
 import { Fingerprint, Plus, Smartphone, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -12,6 +14,7 @@ import { fmtDate, fmtTime } from "@/lib/use-api"
 import { confirmWithPasskey, registerPasskey } from "@/lib/webauthn"
 import { Empty, ErrorNote, PageHeader, Section, StatusBadge } from "./bits"
 
+/** Every change goes through guarded(), which asks for a fresh proof first. The server enforces the same rule. */
 export function SecurityPage() {
   const { me, refresh } = useAuth()
   const [error, setError] = useState<string | null>(null)

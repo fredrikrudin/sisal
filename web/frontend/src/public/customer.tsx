@@ -1,3 +1,5 @@
+/** The customer view: a partner company sees its agreement, staff, orders and costs. It can ask, never grant. */
+
 import { useState } from "react"
 import { CalendarClock, Hourglass, UserPlus, Users, Wallet } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -18,9 +20,12 @@ type Overview = {
   orders: { id: number; person: string; what: string; status: string; created_at: string }[]
   costs: { item: string; qty: number; unit: number; total: number }[]
 }
+/** All customer pages read one overview. */
 const useOverview = () => useApi<Overview>("/api/customer/overview")
+/** An amount in Swedish kronor, without decimals. */
 const sek = (n: number) => n.toLocaleString("sv-SE", { style: "currency", currency: "SEK", maximumFractionDigits: 0 })
 
+/** The agreement and the main numbers. */
 export function CustomerHome() {
   const { data, error, loading } = useOverview()
   if (loading && !data) return <Loading />
@@ -42,6 +47,7 @@ export function CustomerHome() {
   )
 }
 
+/** The staff, and the form to register a new person. Registering creates a request that an admin decides on. */
 export function CustomerStaff() {
   const { data, error, loading, reload } = useOverview()
   const [open, setOpen] = useState(false)
@@ -112,6 +118,7 @@ export function CustomerStaff() {
   )
 }
 
+/** Requests for the staff and how they went. */
 export function CustomerOrders() {
   const { data, error, loading } = useOverview()
   if (loading && !data) return <Loading />
@@ -140,6 +147,7 @@ export function CustomerOrders() {
   )
 }
 
+/** The monthly costs. */
 export function CustomerCosts() {
   const { data, error, loading } = useOverview()
   if (loading && !data) return <Loading />

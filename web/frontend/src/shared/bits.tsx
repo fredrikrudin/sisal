@@ -1,3 +1,5 @@
+/** Small building blocks shared by every page, so headings, errors and status colours look the same everywhere. */
+
 import type { ReactNode } from "react"
 import { AlertCircle, Loader2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -5,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 
+/** Title and description at the top of a page, with optional buttons on the right. */
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -17,6 +20,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   )
 }
 
+/** Shown while the first data is on its way. */
 export function Loading() {
   return (
     <div className="text-muted-foreground flex items-center gap-2 py-12 text-sm">
@@ -25,6 +29,7 @@ export function Loading() {
   )
 }
 
+/** An error message. Shows nothing when there is no message, so it can always be placed on the page. */
 export function ErrorNote({ message }: { message: string | null | undefined }) {
   if (!message) return null
   return (
@@ -35,6 +40,7 @@ export function ErrorNote({ message }: { message: string | null | undefined }) {
   )
 }
 
+/** One number on an overview page. tone colours it when it needs attention. */
 export function Stat({ label, value, hint, icon, tone }: {
   label: string; value: ReactNode; hint?: string; icon?: ReactNode; tone?: "warn" | "bad" | "good"
 }) {
@@ -55,6 +61,7 @@ export function Stat({ label, value, hint, icon, tone }: {
   )
 }
 
+/** The colour for each status word from the API. Add a new status here; an unknown one gets the neutral look. */
 const tones: Record<string, string> = {
   active: "bg-success/15 text-success border-success/30",
   approved: "bg-success/15 text-success border-success/30",
@@ -77,6 +84,7 @@ const tones: Record<string, string> = {
   info: "bg-muted text-muted-foreground",
 }
 
+/** A status with its colour. label replaces the word that is shown, not the colour. */
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   return (
     <Badge variant="outline" className={cn(!label && "capitalize", tones[status])}>
@@ -85,6 +93,7 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
   )
 }
 
+/** A titled card on a page, with an optional button in the corner. */
 export function Section({ title, description, children, action }: {
   title: string; description?: string; children: ReactNode; action?: ReactNode
 }) {
@@ -102,6 +111,7 @@ export function Section({ title, description, children, action }: {
   )
 }
 
+/** What a list says when it has no rows. */
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="text-muted-foreground py-6 text-center text-sm">{children}</p>
 }

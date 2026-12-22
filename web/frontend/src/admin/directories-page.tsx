@@ -1,3 +1,5 @@
+/** Settings: Entra tenant ID and AD domain for the own company and each partner. */
+
 import { useEffect, useState } from "react"
 import { Save } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -13,6 +15,7 @@ type Org = { ref: string; name: string; kind: "own" | "partner"; tenant_id: stri
 const GUID = /^\{?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\}?$/i
 const DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.?$/i
 
+/** One organisation with its two fields and a save button. */
 function Row({ o, onSaved }: { o: Org; onSaved: (text: string) => void }) {
   const [t, setT] = useState(o.tenant_id ?? "")
   const [d, setD] = useState(o.ad_domain ?? "")

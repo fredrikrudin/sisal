@@ -23,10 +23,12 @@ _SYSTEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{1,49}$")
 
 
 class DirectoryIdError(ValueError):
+    """The value is not a valid directory ID. The message is written for the person who typed it."""
     pass
 
 
 def guid(value: str, what: str = "GUID") -> str:
+    """A GUID in lower case with dashes. Accepts braces and missing dashes; refuses the empty GUID."""
     m = _GUID.match((value or "").strip())
     if not m:
         raise DirectoryIdError(f"{what} must be a GUID, like 0f8fad5b-d9cb-469f-a165-70867728950e")
@@ -37,6 +39,7 @@ def guid(value: str, what: str = "GUID") -> str:
 
 
 def sid(value: str) -> str:
+    """A domain account SID in its normal form. Refuses built-in accounts (RID under 1000)."""
     m = _SID.match((value or "").strip())
     if not m:
         raise DirectoryIdError("The SID must be a domain account SID, like S-1-5-21-1004336348-1177238915-682003330-1105")
@@ -52,6 +55,7 @@ _DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0
 
 
 def domain(value: str) -> str:
+    """A DNS domain name in lower case, without a trailing dot."""
     d = (value or "").strip().lower().rstrip(".")
     if len(d) > 253 or not _DOMAIN.fullmatch(d):
         raise DirectoryIdError("The domain must be a DNS name, like corp.example.se")
@@ -59,6 +63,7 @@ def domain(value: str) -> str:
 
 
 def other(system: str, external_id: str) -> tuple[str, str]:
+    """The system name and ID for a directory SISAL has no special rules for, cleaned and checked."""
     s = unicodedata.normalize("NFKC", system or "").strip()
     v = unicodedata.normalize("NFKC", external_id or "").strip()
     if not _SYSTEM.match(s):

@@ -1,3 +1,5 @@
+/** The frame around every signed-in page: menu, name, idle timer and sign-out. The menus are set in main.tsx. */
+
 import { useEffect, useState, type ReactNode } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
 import { LogOut, ShieldCheck, Timer } from "lucide-react"
@@ -14,10 +16,12 @@ import { CompanyLogo } from "@/lib/branding"
 export type NavItem = { to: string; label: string; icon: ReactNode }
 export type NavGroup = { label: string; items: NavItem[] }
 
+/** The first letters of the first two names. */
 function initials(name: string) {
   return name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()
 }
 
+/** Counts down to the idle limit. For information only: the server ends the session. */
 function SessionTimer({ seconds }: { seconds?: number }) {
   const [left, setLeft] = useState(seconds ?? 0)
   const { pathname } = useLocation()
@@ -35,6 +39,7 @@ function SessionTimer({ seconds }: { seconds?: number }) {
   )
 }
 
+/** Menu and header. Asks the server for /me on every page change, which also counts as activity. */
 export function AppShell({ product, groups, badge }: { product: string; groups: NavGroup[]; badge?: ReactNode }) {
   const { me, logout, refresh } = useAuth()
   const { pathname } = useLocation()

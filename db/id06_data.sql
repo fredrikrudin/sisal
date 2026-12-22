@@ -1,3 +1,4 @@
+-- Documentation: id06_data.md
 -- Stored ID06 information. For reference only: nothing here gives access.
 -- Replaces external_cards_id06.sql. Run after holder_identities.sql (PostgreSQL 13+).
 BEGIN;

@@ -7,6 +7,7 @@ export type PnrResult = { ok: true; value: Personnummer } | { ok: false; error: 
 
 const FORM = /^(\d{2})?(\d{2})(\d{2})(\d{2})([-+]?)(\d{3})(\d)$/
 
+/** Is the check digit right? Takes the ten digits YYMMDDNNNC. */
 export function luhnOk(ten: string): boolean {
   let total = 0
   for (let i = 0; i < ten.length; i++) {
@@ -18,6 +19,7 @@ export function luhnOk(ten: string): boolean {
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0")
 
+/** Check a number in any accepted form. today can be set in tests. */
 export function parsePersonnummer(value: string, today: Date = new Date()): PnrResult {
   const s = (value ?? "").normalize("NFKC").trim().replace(/\s/g, "")
   const m = FORM.exec(s)

@@ -13,6 +13,7 @@ pytestmark = pytest.mark.skipif(not D, reason="set SISAL_TEST_PG_DIR to run")
 
 
 def _settings(**kw):
+    """Settings for the test server. Keyword arguments replace single values."""
     base = dict(db_host="localhost", db_port=5433, db_ca_file=f"{D}/ca.crt",
                 db_cert_file=f"{D}/client.crt", db_key_file=f"{D}/client.key")
     return Settings(**(base | kw))

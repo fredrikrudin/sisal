@@ -1,3 +1,5 @@
+/** Card printing: the queue, and the dialog that takes one card from order to hand-over. */
+
 import { useCallback, useState } from "react"
 import { Check, Eye, Printer, ShieldAlert, UserCheck } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -13,6 +15,7 @@ import { useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bits"
 import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
 
+/** A card from _card_out() in views/admin.py. The may_ values choose the buttons; the server checks again. */
 export type AdminCard = {
   id: number; card_no: string; status: string; person: string; person_id: number; design: string; print_count: number
   layout: CardLayout; frozen: boolean; may_print: boolean; print_blockers: string[]; may_approve: boolean; may_hand_over: boolean
@@ -100,6 +103,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
   )
 }
 
+/** Cards that are ordered, approved or printed, but not yet handed over. */
 export function CardQueue() {
   const { data, error, reload } = useApi<AdminCard[]>("/api/admin/cards")
   const [open, setOpen] = useState<number | null>(null)

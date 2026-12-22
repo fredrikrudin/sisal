@@ -1,6 +1,9 @@
+/** Who is signed in, for the whole app. */
+
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import { api, onUnauthorised, setCsrf } from "./api"
 
+/** The answer from GET /api/auth/me. Which parts are present depends on the stage. */
 export type Me = {
   stage: "anon" | "mfa" | "enroll" | "full"
   portal: "public" | "admin"
@@ -29,6 +32,7 @@ export type Me = {
 type Ctx = { me: Me | null; refresh: () => Promise<Me>; logout: () => Promise<void> }
 const AuthContext = createContext<Ctx | null>(null)
 
+/** Loads /me at the start, and again when a call finds that the session has ended. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const refresh = useCallback(async () => {
@@ -49,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={{ me, refresh, logout }}>{children}</AuthContext.Provider>
 }
 
+/** me (null until loaded), refresh() after a sign-in step or a change, and logout(). */
 export function useAuth() {
   const c = useContext(AuthContext)
   if (!c) throw new Error("useAuth outside AuthProvider")

@@ -20,6 +20,7 @@ from .config import Settings
 
 
 def conninfo(s: Settings, user: str) -> str:
+    """The connection string for one login. Raises RuntimeError without a CA file: the server must be verified."""
     if not s.db_ca_file:
         raise RuntimeError("SISAL_DB_CA_FILE is required: the database server must be verified")
     parts = {
@@ -41,7 +42,9 @@ def conninfo(s: Settings, user: str) -> str:
 
 
 class Database:
+    """Two connection pools, one per login. Used in production mode only."""
     def __init__(self, s: Settings):
+        """Open both pools and check that they use TLS 1.3. Raises if they do not, so the app does not start."""
         from psycopg_pool import ConnectionPool
         self.portal = ConnectionPool(conninfo(s, s.db_user_portal), min_size=1, max_size=10, open=True,
                                      check=ConnectionPool.check_connection)
@@ -60,6 +63,11 @@ class Database:
 
     @contextmanager
     def transaction(self, *, admin: bool, actor_id: int, admin_session: str | None = None) -> Iterator:
+        """One transaction as this actor. Every database call for a request belongs inside it.
+
+        admin chooses the login. admin_session is the token from open_admin_session(); without it the database gives
+        no admin rights. Both settings end with the transaction.
+        """
         pool = self.admin if admin else self.portal
         with pool.connection() as c, c.transaction():
             c.execute("SELECT set_config('app.actor_id', %s, true), set_config('app.admin_session', %s, true)",
@@ -75,9 +83,11 @@ class Database:
                                  (account_id, method, factors, reason)).fetchone()[0])
 
     def end_admin_session(self, actor_id: int, token: str) -> None:
+        """Close the admin session in the database at sign-out."""
         with self.transaction(admin=True, actor_id=actor_id, admin_session=token) as c:
             c.execute("SELECT end_admin_session()")
 
     def close(self) -> None:
+        """Close both pools."""
         self.portal.close()
         self.admin.close()

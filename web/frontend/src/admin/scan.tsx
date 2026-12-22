@@ -1,3 +1,5 @@
+/** The admin side of a scanned QR code. */
+
 import { useState } from "react"
 import { useParams } from "react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -8,6 +10,7 @@ import { CardDialog } from "./cards"
 
 type StaffScan = { card_id: number; active: boolean; reason: string; card_no: string }
 
+/** What each reason from scan_staff() means. Any other value is the reason the card ended. */
 const reasons: Record<string, string> = {
   ok: "The card is active.", blocked: "The person is blocked.", expired: "The card has expired.",
   ordered: "The card is ordered but not handed over.", approved: "The card is approved but not printed.",

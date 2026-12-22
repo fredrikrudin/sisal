@@ -17,24 +17,31 @@ OAEP = padding.OAEP(padding.MGF1(hashes.SHA256()), hashes.SHA256(), None)
 
 
 class DataKey:
+    """Encrypts fields and makes blind indexes with one 256-bit secret. Keep it in memory only."""
     def __init__(self, secret: bytes):
+        """Derive two separate keys from the secret: one for encryption and one for the blind index."""
         if len(secret) != 32:
             raise ValueError("A data key is 32 bytes")
         sub = lambda label: hmac.new(secret, label, hashlib.sha256).digest()
         self._enc, self._idx = AESGCM(sub(b"SISAL field encryption")), sub(b"SISAL blind index")
 
     def encrypt(self, value: str | bytes, where: str) -> bytes:
+        """Encrypt a value for one exact place, for example 'person.name_enc:<row UUID>'."""
         data = value.encode() if isinstance(value, str) else value
         nonce = os.urandom(12)
         return nonce + self._enc.encrypt(nonce, data, where.encode())
 
     def decrypt(self, blob: bytes, where: str) -> bytes:
+        """Raises InvalidTag if the value was changed, or belongs to another place than `where`."""
         return self._enc.decrypt(blob[:12], blob[12:], where.encode())
 
     def decrypt_str(self, blob: bytes, where: str) -> str:
+        """As decrypt(), for text."""
         return self.decrypt(blob, where).decode()
 
     def blind_index(self, value: str, field: str) -> bytes:
+        """A keyed hash for exact search. Normalise the value first (see normalise_pnr), or equal values will not
+        match."""
         return hmac.new(self._idx, f"{field}\x00{value}".encode(), hashlib.sha256).digest()
 
 
@@ -49,9 +56,11 @@ class KeyRing:
     """Data keys by key_id. Production unwraps them with the data-keys private key."""
 
     def __init__(self, keys: dict[int, DataKey], active: int):
+        """keys: all keys by key_id. active: the one used for new values."""
         self._keys, self.active_id = keys, active
 
     def get(self, key_id: int) -> DataKey:
+        """The key for a stored key_id. Older values may use an older key than the active one."""
         try:
             return self._keys[key_id]
         except KeyError:
@@ -59,14 +68,17 @@ class KeyRing:
 
     @property
     def active(self) -> DataKey:
+        """The key for encrypting new values."""
         return self._keys[self.active_id]
 
     @classmethod
     def for_demo(cls) -> "KeyRing":
+        """A random key made at start. It is lost when the server stops, like all demo data."""
         return cls({1: DataKey(os.urandom(32))}, 1)
 
     @classmethod
     def unwrap(cls, base: str, wrapped: dict[int, bytes], active: int, passphrase: bytes) -> "KeyRing":
+        """Open the wrapped keys from crypto_key with the private key at <base>.key."""
         with open(base + ".key", "rb") as f:
             private = serialization.load_pem_private_key(f.read(), passphrase)
         return cls({kid: DataKey(private.decrypt(w, OAEP)) for kid, w in wrapped.items()}, active)

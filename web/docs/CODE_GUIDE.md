@@ -1,0 +1,123 @@
+# Code guide
+
+For someone who opens the SISAL code for the first time. It says where things are, how a request travels through the code, and where to make common changes. What the product does is described in [web/README.md](../README.md), and the database scripts in [db/README.md](../../db/README.md).
+
+## Read in this order
+
+1. [`sisal_web/main.py`](../sisal_web/main.py): how the app is put together.
+2. [`sisal_web/security.py`](../sisal_web/security.py) and [`deps.py`](../sisal_web/deps.py): what every request must pass, and who may call what.
+3. [`sisal_web/repo.py`](../sisal_web/repo.py): the data and all business rules.
+4. One view, for example [`views/user.py`](../sisal_web/views/user.py), next to its page [`public/user.tsx`](../frontend/src/public/user.tsx).
+5. [`tests/test_security.py`](../tests/test_security.py): each test's name says which rule it protects.
+
+## Two modes
+
+| Mode | Data | State |
+|---|---|---|
+| `demo` (default) | `DemoRepo`: sample data in memory, new at every start | Works |
+| `production` | PostgreSQL through `db.py` | **Does not start yet.** `create_app()` stops with an error until a PostgreSQL version of `DemoRepo` (called `PgRepo` in the docs) exists |
+
+The scripts in `db/` hold the same rules for the database. The demo never runs them, so **a rule changed in `repo.py` must also be changed in `db/`**, and the other way round.
+
+## How a request travels
+
+```
+browser
+  │  lib/api.ts adds the CSRF token
+nginx                         production only: TLS, client certificate on the admin host, rate limits
+  │
+security.EdgeMiddleware       known host, right API for the host, same origin, JSON only, size
+  │
+views/*.py or auth.py         the pydantic model checks the form of the input
+  │  Depends(…_caller)        deps.py: signed in, right kind of account and role, CSRF, not blocked
+  │
+repo.py                       the business rule, the change, and a line in the log
+  │
+JSON back                     repo errors become HTTP codes in the view
+```
+
+`/api/verify/` is for machines. It takes a bearer key instead of a cookie, so origin and CSRF checks do not apply there.
+
+### Who may call what
+
+| Address | Host | Dependency | Who |
+|---|---|---|---|
+| `/api/auth/…` | both | `current`, `any_full_caller`, `fresh_or_enroll` | Depends on the stage of the session |
+| `/api/user/…` | public | `user_caller` | Card holders, own data only |
+| `/api/customer/…` | public | `customer_caller` | Partner companies, own company only |
+| `/api/scan/…` | public | none | Anyone with the QR code |
+| `/api/admin/…` | admin | `admin_caller` | All admins, issuers included. The repo limits issuers to their own site |
+| `/api/admin/…` (overview, blocks, personnummer, log, reports, clearances, directory links) | admin | `full_admin_caller` | Admins who are not issuers |
+| `/api/settings/…` | admin | `settings_caller` | Admins with the setup right |
+| `/api/branding` | both | none | Anyone: the sign-in page shows the logo |
+| `/api/verify/v1/…` | both | `verify_client` | Systems with a key |
+
+### Session stages
+
+`anon` → `mfa` (password accepted) → `full` (second factor accepted). An enrolment code gives `enroll` instead, which can only register one sign-in method. Only `full` opens a view. The token is replaced at every step.
+
+Changing sign-in methods also needs a factor proven in the last 5 minutes (`Session.fresh()`).
+
+## Map of the Python code (`web/sisal_web/`)
+
+| File | Contents |
+|---|---|
+| `main.py` | `create_app()`: settings, shared state, middleware, views, error answers |
+| `config.py` | Settings from `SISAL_*`, and `check()`, which refuses weak production settings |
+| `security.py` | Edge checks, security headers, CSRF comparison, rate limiter |
+| `sessions.py` | Sessions in memory, stored under the hash of the token |
+| `deps.py` | The `…_caller` dependencies: who is calling, and may they |
+| `auth.py` | Sign-in, second factors, passkeys, enrolment, step-up |
+| `repo.py` | `DemoRepo`: data model and business rules |
+| `seed.py` | Sample data and the demo accounts |
+| `crypto.py` | Field encryption and blind index, compatible with `tools/sisal_keys.py` |
+| `personnummer.py` | Checks personnummer and samordningsnummer |
+| `directory_ids.py` | Checks AD, Entra ID and other directory IDs |
+| `branding.py` | Turns an uploaded logo into safe PNGs |
+| `secdash.py` | Panels on the security dashboard, and which role sees which |
+| `install.py` | Installation check, and the database and e-mail tests |
+| `db.py` | PostgreSQL connections (production) |
+| `views/` | Endpoints, one file per view |
+
+`tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
+
+## Conventions
+
+- **Rules live in `repo.py`, never only in a view or a page.** Buttons are hidden for comfort; the server decides.
+- **Errors:** the repo raises `LookupError` (does not exist), `PermissionError` (a rule forbids it) or `ValueError` (wrong input). The message is shown to the user, so write it for them. Views turn them into 404, 403 or 400; some older views use 400 for all three.
+- **Nobody acts for themselves.** Every approval, hand-over and grant compares `admin.person_id` with the person and with whoever asked.
+- **Issuers** are admins with a narrower role. A new admin function must either use `full_admin_caller` or check `in_scope()`.
+- **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names or personnummer.
+- **Log** every change with `repo.log()`. A full personnummer is read only through `read_pnr()`, which needs a reason.
+- **Secrets shown once** (enrolment codes, verification keys) are stored only as hashes.
+- **Documentation:** a docstring on every module, class and function, and a comment where the reason is not obvious. Every `.sql` file has a `.md` with the same name.
+
+## Common changes
+
+**A new admin function**
+
+1. Write the rule as a method on `DemoRepo`. Raise errors as above, and log the change.
+2. Add the endpoint in `views/admin.py` with the right dependency, and a pydantic model with limits on every field.
+3. Add the page or button in `frontend/src/admin/`, and the route in `admin/main.tsx`.
+4. Test the rule and who may not use it in `tests/test_security.py`.
+5. Make the same change in `db/`, with its `.md`.
+
+**A new setting in the security policy:** the default in `DemoRepo.__init__`, the limit in `update_policy()`, the field in `PolicyIn` (`views/settings.py`), and the switch or number in `SecurityPolicy` (`admin/settings-pages.tsx`).
+
+**A new dashboard panel:** a `p_…` function and an entry in `PANELS` and `DEFAULTS` in `secdash.py`, and a case in `Body()` in `admin/secdash.tsx`.
+
+**A new environment variable:** the field in `Settings` and the line in `from_env()`. If a wrong value would weaken security, also test it in `check()`.
+
+**A change to the personnummer rules:** both `personnummer.py` and `frontend/src/lib/personnummer.ts`, and a case in `tests/personnummer_vectors.json`, which tests both.
+
+## Tests
+
+From `web/`:
+
+```bash
+python -m pytest -q tests                 # rules and security, on demo data
+(cd frontend && npm run test:pnr)         # the personnummer rules in the browser code
+(cd frontend && npm run lint && npm run build)
+```
+
+The five tests in `test_db_tls.py` are skipped unless `SISAL_TEST_PG_DIR` points to certificates for a real PostgreSQL server. The header of that file says how to set it up. `tests/softkey.py` is a passkey in software, so passkey sign-in is tested without hardware.

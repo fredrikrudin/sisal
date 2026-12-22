@@ -31,6 +31,7 @@ DEMO_TRAINING_KEY = "svk_demo-training-system-2026"     # may set förarbevis cl
 
 
 def seed(repo: DemoRepo) -> None:
+    """Fill the repo with sample people, cards, rights, requests and door events. Names and numbers are made up."""
     ph = PasswordHasher()
     k = repo.keys.active
     t = now()
@@ -112,6 +113,7 @@ def seed(repo: DemoRepo) -> None:
     sam = repo.add_person("Sami Laine", None, "external", "Site North", org.id)
 
     def acct(username, person, org_id=None, admin_kind=None, may_setup=False, admin_role="admin", scope_site=None):
+        """A demo account for a person, with the password and TOTP secret from DEMO."""
         kind, pw, secret = DEMO[username]
         a = Account(repo.next_id(), username, kind, person.id, repo.next_id(), ph.hash(pw) if pw else None,
                     org_id=org_id, admin_kind=admin_kind, may_setup=may_setup, admin_role=admin_role, scope_site=scope_site)

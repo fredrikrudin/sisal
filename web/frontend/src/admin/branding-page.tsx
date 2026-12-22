@@ -1,3 +1,5 @@
+/** Settings: company name, logo and its scale. Server side: sisal_web/branding.py. */
+
 import { useEffect, useRef, useState } from "react"
 import { ImageUp, Save, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"

@@ -1,3 +1,4 @@
+-- Documentation: external_cards_id06.md
 -- Cards issued by others, with ID06 as the first scheme (PostgreSQL 13+)
 -- Run after holder_identities.sql.
 BEGIN;

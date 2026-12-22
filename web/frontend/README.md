@@ -1,32 +1,52 @@
-# React + TypeScript + Vite
+# SISAL frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The pages for the four SISAL views, in React 19, TypeScript, Tailwind 4 and shadcn/ui, built with Vite. The server side and the rules are described in the [code guide](../docs/CODE_GUIDE.md).
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm ci               # install exactly what package-lock.json says
+npm run dev          # development server; sends /api to http://127.0.0.1:8000
+npm run build        # type check and build to dist/
+npm run lint         # oxlint
+npm run test:pnr     # personnummer rules, same cases as the Python tests
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+For `npm run dev`, start the API with the port the browser sees, because the server checks where each request comes from:
+
+```bash
+cd web && SISAL_SCHEME=http SISAL_PORT=5173 uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000
+```
+
+Then open http://localhost:5173 for the public site and http://admin.localhost:5173/admin.html for the admin site. Open addresses other than the first page through the menu: the development server does not know which of the two pages a deep link belongs to.
+
+To see the built pages with sample data, build and start the demo server as described in [web/README.md](../README.md#run-the-demo).
+
+## Two sites, two bundles
+
+| Page | Entry point | Views |
+|---|---|---|
+| `index.html` | `src/public/main.tsx` | User and customer, and the scan page behind the QR code |
+| `admin.html` | `src/admin/main.tsx` | Admin and settings |
+
+Never import anything from `src/admin/` in `src/public/`. That is what keeps admin code off the public site.
+
+## Folders
+
+| Folder | Contents |
+|---|---|
+| `src/public/` | `user.tsx`, `customer.tsx`, `scan.tsx` |
+| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people, approvals and log; `settings-pages.tsx` has most of the settings |
+| `src/shared/` | Used by both sites: sign-in, page frame, sign-in methods, the ID card, small building blocks |
+| `src/lib/` | API calls, who is signed in, passkeys, branding, personnummer |
+| `src/components/ui/` | Components from shadcn/ui. Their documentation is at ui.shadcn.com; keep local changes few, so they can be updated |
+| `scripts/` | `check-pnr.mjs`, run by `npm run test:pnr` |
+
+## How the pages work
+
+- **Reading:** `useApi("/api/…")` gives `data`, `error`, `loading` and `reload`. Call `reload()` after a change.
+- **Changing:** `api.post("/api/…", body)`. It adds the CSRF token and throws an error whose message can be shown with `ErrorNote`.
+- **Who is signed in:** `useAuth()`. The server decides the stage and the role, and the pages only follow.
+- **Rights:** a hidden button is not protection. The server checks every call again.
+- **The ID card** in `shared/id-card.tsx` follows an agreed design, and the same component is used for preview and print. Do not change its measurements without a new agreement.
+- **No inline scripts or outside addresses:** the content security policy allows only our own files. Fonts are bundled.

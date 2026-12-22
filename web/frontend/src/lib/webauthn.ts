@@ -1,6 +1,9 @@
+/** Passkeys in the browser. The server makes the challenge and checks the answer (sisal_web/auth.py). */
+
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 import { api, setCsrf } from "./api"
 
+/** Sign in with a passkey. reason is for emergency accounts. */
 export async function signInWithPasskey(reason?: string) {
   const { options, csrf } = await api.post<{ options: string; csrf: string }>("/api/auth/passkey/options")
   setCsrf(csrf)
@@ -8,6 +11,7 @@ export async function signInWithPasskey(reason?: string) {
   return api.post<{ stage: string }>("/api/auth/passkey/verify", { credential, reason })
 }
 
+/** Register a new passkey. signed_out is true after an enrolment: sign in again with it. */
 export async function registerPasskey(name: string) {
   const { options } = await api.post<{ options: string }>("/api/auth/passkey/register/options")
   const credential = await startRegistration({ optionsJSON: JSON.parse(options) })

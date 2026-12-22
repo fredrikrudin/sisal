@@ -8,12 +8,14 @@ router = APIRouter(prefix="/api/user")
 
 
 def _card(c):
+    """A card for JSON, without the internal steps behind it."""
     return {"id": c.id, "card_no": c.card_no, "design": c.design, "status": c.status,
             "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason}
 
 
 @router.get("/overview")
 def overview(request: Request, c: Caller = Depends(user_caller)):
+    """Everything the user pages show, for the signed-in person only."""
     r, pid = request.app.state.repo, c.account.person_id
     return {"name": r.name(pid),
             "cards": [_card(x) for x in r.cards_of(pid)],
@@ -25,12 +27,14 @@ def overview(request: Request, c: Caller = Depends(user_caller)):
 
 
 class ReportIn(BaseModel):
+    """Which card, and what happened to it."""
     card_id: int
     reason: str = Field(pattern="^(lost|stolen|damaged)$")
 
 
 @router.post("/cards/report")
 def report(body: ReportIn, request: Request, c: Caller = Depends(user_caller)):
+    """Report your own card. It stops at once."""
     try:
         card = request.app.state.repo.report_card(c.account.person_id, body.card_id, body.reason, c.account.username)
     except (LookupError, ValueError) as e:
@@ -39,6 +43,7 @@ def report(body: ReportIn, request: Request, c: Caller = Depends(user_caller)):
 
 
 class RequestIn(BaseModel):
+    """Ask for a zone at a place, and say why."""
     zone: str = Field(min_length=2, max_length=60)
     place: str = Field(min_length=2, max_length=60)
     reason: str = Field(min_length=5, max_length=300)
@@ -46,6 +51,7 @@ class RequestIn(BaseModel):
 
 @router.post("/requests")
 def new_request(body: RequestIn, request: Request, c: Caller = Depends(user_caller)):
+    """Ask for access. An admin decides."""
     r = request.app.state.repo
     if body.zone not in {z["name"] for z in r.zones()} or body.place not in {l["name"] for l in r.locations}:
         raise HTTPException(400, "Unknown zone or place")
@@ -55,6 +61,7 @@ def new_request(body: RequestIn, request: Request, c: Caller = Depends(user_call
 
 @router.get("/catalog")
 def catalog(request: Request, c: Caller = Depends(user_caller)):
+    """The zones and places to choose from: the organisation and its sites."""
     r = request.app.state.repo
     return {"zones": [z["name"] for z in r.zones()], "places": [l["name"] for l in r.locations if l["level"] <= 1]}
 

@@ -1,3 +1,4 @@
+-- Documentation: site_database.md
 -- SITE database: one per site. Its own copy of rights and its own log (PostgreSQL 13+)
 BEGIN;
 CREATE TABLE site_config (

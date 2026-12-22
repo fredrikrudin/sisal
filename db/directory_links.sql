@@ -1,3 +1,4 @@
+-- Documentation: directory_links.md
 -- Directory accounts on the person: Active Directory, Entra ID, other systems (PostgreSQL 13+)
 -- Run after issuer_role.sql.
 --
@@ -44,7 +45,7 @@ CREATE UNIQUE INDEX ux_link_entra   ON person_directory_link (object_id) WHERE k
 CREATE UNIQUE INDEX ux_link_other   ON person_directory_link (lower(system_name), external_id) WHERE kind = 'other';
 CREATE INDEX ix_link_person ON person_directory_link (person_id);
 
--- A link cannot be moved to another person: remove it and add a new one (both are in the history)
+-- A link cannot be moved to another person: remove it and add a new one
 CREATE FUNCTION check_directory_link() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.person_id <> OLD.person_id THEN RAISE EXCEPTION 'A directory link cannot be moved to another person'; END IF;
@@ -65,7 +66,23 @@ BEGIN
   CREATE TRIGGER trg_history AFTER INSERT OR UPDATE ON person_directory_link FOR EACH ROW EXECUTE FUNCTION log_change();
 END $$;
 
--- Full admins (app_admin) read and change links; issuers and the user side never see them
+-- Links are really deleted, so the history must keep what was removed (log_change() covers insert and update only)
+CREATE FUNCTION log_link_removed() RETURNS trigger LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  INSERT INTO change_history (table_name, row_ref, operation, changed_fields, old_values, new_values, actor_ref)
+  SELECT TG_TABLE_NAME, OLD.public_ref, TG_OP, ARRAY(SELECT jsonb_object_keys(to_jsonb(OLD))), to_jsonb(OLD), '{}', a.public_ref
+    FROM actor a WHERE a.id = current_setting('app.actor_id')::bigint;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Unknown actor'; END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_removed AFTER DELETE ON person_directory_link FOR EACH ROW EXECUTE FUNCTION log_link_removed();
+
+-- Links belong to the 'identity' data class, like the personnummer. Issuers have no right to that class.
+ALTER TABLE person_directory_link ENABLE ROW LEVEL SECURITY;
+CREATE POLICY p_read   ON person_directory_link FOR SELECT TO app_admin USING (may_person('identity','read',person_id));
+CREATE POLICY p_add    ON person_directory_link FOR INSERT TO app_admin WITH CHECK (may_person('identity','create',person_id));
+CREATE POLICY p_remove ON person_directory_link FOR DELETE TO app_admin USING (may_person('identity','update',person_id));
 REVOKE ALL ON person_directory_link FROM PUBLIC;
 GRANT SELECT, INSERT, DELETE ON person_directory_link TO app_admin;
 GRANT UPDATE (entra_tenant_id, ad_domain) ON organisation TO app_admin;     -- setup right is checked by the app

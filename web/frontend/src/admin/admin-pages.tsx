@@ -1,3 +1,5 @@
+/** The main admin pages: overview, people, approvals and log. */
+
 import { looksLikePersonnummer, parsePersonnummer } from "@/lib/personnummer"
 import { useState } from "react"
 import { Ban, Check, CreditCard, Eye, Hourglass, KeyRound, Search, ShieldAlert, Siren, X } from "lucide-react"
@@ -26,6 +28,7 @@ type Dash = {
   recent: { at: string; person: string; door: string; result: string; reason: string }[]
 }
 
+/** What needs attention, and the latest door events. Not for issuers. */
 export function Dashboard() {
   const { data, error } = useApi<Dash>("/api/admin/dashboard")
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
@@ -69,6 +72,8 @@ type PersonFull = PersonRow & {
   directory_defaults?: DirectoryDefaults
 }
 
+/** Everything about one person, in a panel from the side. The server leaves out what an issuer may not see,
+ *  so a missing part (events, directory_links) means "not allowed", not "empty". */
 function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: () => void; onChanged: () => void }) {
   const { data, reload } = useApi<PersonFull>(id ? `/api/admin/people/${id}` : null)
   const [pnrOpen, setPnrOpen] = useState(false)
@@ -212,6 +217,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
   )
 }
 
+/** Search. Ten or more digits are read as a personnummer and checked before anything is sent. */
 export function People() {
   const [q, setQ] = useState("")
   const [query, setQuery] = useState("")
@@ -256,6 +262,7 @@ export function People() {
 
 type Req = { id: number; person: string; what: string; place: string; reason: string; requested_by: string; cost_center: string | null; status: string; created_at: string; own: boolean }
 
+/** Access requests: waiting and decided. Card orders are approved under Card printing instead. */
 export function Approvals() {
   const { data, error, reload } = useApi<Req[]>("/api/admin/requests")
   const [err, setErr] = useState<string | null>(null)
@@ -312,6 +319,7 @@ export function Approvals() {
 
 type Log = { changes: { at: string; who: string; what: string; detail: string }[]; sensitive_reads: { at: string; by: string; person: string; reason: string }[] }
 
+/** Changes, and readings of personnummer. Not for issuers. */
 export function AuditLog() {
   const { data, error } = useApi<Log>("/api/admin/log")
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />

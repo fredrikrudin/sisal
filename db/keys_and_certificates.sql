@@ -1,5 +1,6 @@
+-- Documentation: keys_and_certificates.md
 -- CENTRAL database: register of keys and certificates, instead of an HSM (PostgreSQL 15+)
--- Run last, after zone_map.sql, as the owner of the tables. Private keys are never stored here.
+-- Run after zone_map.sql, as the owner of the tables. Private keys are never stored here.
 BEGIN;
 INSERT INTO data_class VALUES ('keys','Register of keys and certificates');
 

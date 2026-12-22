@@ -22,11 +22,13 @@ PASS, WARN, FAIL, INFO = "pass", "warn", "fail", "info"
 
 
 def _check(cid: str, area: str, title: str, status: str, detail: str, fix: str = "") -> dict:
+    """One row in the installation check. fix is what to do about it, empty when nothing is needed."""
     return {"id": cid, "area": area, "title": title, "status": status, "detail": detail, "fix": fix}
 
 
 # ------------------------------------------------------------------ files and certificates
 def file_state(path: str | None, secret: bool = False) -> dict:
+    """Does the file exist, and who can read it? With secret=True, too_open is set if others than the owner can."""
     if not path:
         return {"path": None, "exists": False}
     p = Path(path)
@@ -40,6 +42,7 @@ def file_state(path: str | None, secret: bool = False) -> dict:
 
 
 def cert_expiry(path: str | None) -> datetime | None:
+    """When a certificate file (PEM or DER) ends, or None if it is missing or cannot be read."""
     if not path or not Path(path).is_file():
         return None
     try:
@@ -52,6 +55,7 @@ def cert_expiry(path: str | None) -> datetime | None:
 
 
 def _cert_check(cid: str, area: str, title: str, path: str | None) -> dict | None:
+    """Fail when expired, warn under 30 days, else pass. None if there is no certificate to check."""
     exp = cert_expiry(path)
     if not exp:
         return None
@@ -65,6 +69,7 @@ def _cert_check(cid: str, area: str, title: str, path: str | None) -> dict | Non
 
 # ------------------------------------------------------------------ database
 def db_config(s: Settings) -> dict:
+    """What the Database settings page shows. Paths and states only, never file contents or passwords."""
     return {"in_use": s.mode == "production", "mode": s.mode, "host": s.db_host, "port": s.db_port, "name": s.db_name,
             "user_portal": s.db_user_portal, "user_admin": s.db_user_admin,
             "auth": "client certificate" if s.db_cert_file and s.db_key_file else "password file" if s.db_password_file else "not set",
@@ -100,6 +105,7 @@ def db_test(s: Settings) -> list[dict]:
 
 
 def _short(e: Exception) -> str:
+    """The first line of an error, shortened, for showing on a page."""
     t = str(e).splitlines()[0] if str(e) else ""
     return t.replace("password", "p***")[:200]
 

@@ -1,5 +1,6 @@
+-- Documentation: cards_to_doors.md
 -- CENTRAL database: sends valid cards to the sites, so doors check the card and not only the person (PostgreSQL 15+)
--- Run last, after card_scan.sql. Every site must have the new site_database.sql at the same time.
+-- Run after card_scan.sql. Every site must have the new site_database.sql at the same time.
 BEGIN;
 
 -- As before, plus one row per valid card. Card rows use an all-zero door reference.
@@ -29,6 +30,7 @@ BEGIN
       FROM issued_card c JOIN credential k ON k.id = c.credential_id AND k.status = 1
       JOIN person p ON p.id = c.person_id
      WHERE c.status = 'active' AND c.valid_to > now()
+       AND c.kind = 'id'                                        -- a förarbevis opens no doors
        AND c.person_id IN (SELECT person_id FROM rights)        -- only people who can enter this site
   ), diff AS (
     INSERT INTO site_change
