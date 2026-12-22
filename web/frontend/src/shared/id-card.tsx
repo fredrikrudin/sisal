@@ -74,7 +74,7 @@ function Ghost({ top, height, photo }: { top: number; height: number; photo: str
 
 function Qr({ qr }: { qr: CardLayout["qr"] }) {
   return (
-    <div style={{ width: 72, height: 72, boxSizing: "border-box", padding: 4, background: "#ffffff" }}>
+    <div style={{ position: "relative", zIndex: 2, width: 72, height: 72, boxSizing: "border-box", padding: 4, background: "#ffffff" }}>
       <svg role="img" aria-label="QR code for checking the card" width={64} height={64} viewBox={`0 0 ${qr.size} ${qr.size}`}
         shapeRendering="crispEdges" style={{ display: "block" }}>
         <path fill="#000000" d={qr.d} />
@@ -98,11 +98,30 @@ export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]
   )
 }
 
-/** The band. A temporary card (proposal) gets diagonal stripes, so it is told apart at a distance. */
-function bandFill(l: Pick<CardLayout, "type" | "band">) {
-  return l.type === "temporary"
-    ? `repeating-linear-gradient(135deg, ${l.band} 0 9px, color-mix(in srgb, ${l.band} 78%, #000) 9px 18px)`
-    : l.band
+function bandFill(l: Pick<CardLayout, "band">) {
+  return l.band
+}
+
+const TEMP_RED = "#D0021B"
+
+/** Temporary card: a red matrix of TEMPORARY and the end date over the whole front (Pezon 2026-12-22).
+ *  It runs over the photo and name, so it cannot be cut away; the QR code sits above it and stays clean. */
+function TempMatrix({ validTo }: { validTo: string }) {
+  const d = new Date(validTo + "T00:00:00")
+  const date = `${String(d.getDate()).padStart(2, "0")} ${d.toLocaleString("en-GB", { month: "short" }).toUpperCase()} ${d.getFullYear()}`
+  const line = Array(4).fill(`TEMPORARY · ENDS ${date}`).join("   ·   ")
+  const rows = Array.from({ length: 34 }, (_, i) => i)
+  return (
+    <svg aria-hidden="true" width={W} height={H} viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", left: 0, top: 0, zIndex: 1, pointerEvents: "none", mixBlendMode: "multiply" }}>
+      <g transform={`rotate(-30 ${W / 2} ${H / 2})`} fill={TEMP_RED} fillOpacity={0.3}
+        style={{ fontFamily: cond, fontSize: 7.5, fontWeight: 700, letterSpacing: 0.6 }}>
+        {rows.map((i) => (
+          <text key={i} x={-260 + (i % 2) * 40} y={-60 + i * 14}>{line}</text>
+        ))}
+      </g>
+    </svg>
+  )
 }
 
 /** Company in the band: the logo when there is one (same scale as on the web pages), else the name. */
@@ -114,6 +133,7 @@ export function BandLogo({ layout: l }: { layout: Pick<CardLayout, "logo" | "log
 }
 
 export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
+  const temp = l.type === "temporary"
   return (
     <div style={face(zoom, rounded)} data-card-face="front">
       <Ghost top={44} height={280} photo={l.photo} />
@@ -135,8 +155,8 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
         </div>
         <div style={{ width: 72, height: 130, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
           <div>
-            <div style={{ fontSize: 8, lineHeight: "10px", fontWeight: 600 }}>Valid to {l.valid_day}</div>
-            <div style={{ fontFamily: cond, fontSize: 36, lineHeight: "36px", fontWeight: 700 }}>{l.valid_year}</div>
+            <div style={{ fontSize: 8, lineHeight: "10px", fontWeight: 600, color: temp ? TEMP_RED : undefined }}>Valid to {l.valid_day}</div>
+            <div style={{ fontFamily: cond, fontSize: 36, lineHeight: "36px", fontWeight: 700, color: temp ? TEMP_RED : undefined }}>{l.valid_year}</div>
           </div>
           <Qr qr={l.qr} />
         </div>
@@ -145,7 +165,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
         <h1 style={{ margin: 0, fontSize: 22, lineHeight: "25px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</h1>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6, fontSize: 10, lineHeight: "14px", fontWeight: 600 }}>
           <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.role}</span>
-          <span style={{ fontWeight: 700, color: l.band, whiteSpace: "nowrap" }}>{l.label}</span>
+          <span style={{ fontWeight: 700, color: temp ? TEMP_RED : l.band, whiteSpace: "nowrap" }}>{l.label}</span>
         </div>
       </div>
       <div style={{ position: "absolute", left: 12, right: 12, bottom: 12 }}>
@@ -155,6 +175,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
         </div>
         <ZoneTiles zones={l.zones} />
       </div>
+      {temp && <TempMatrix validTo={l.valid_to} />}
     </div>
   )
 }

@@ -130,11 +130,11 @@ Content-Type: application/json
 ### Card types an issuer can issue
 
 - **Standard card**, valid 2 years. It is the employee or contractor card, chosen from the person. A contractor card never runs past the partner agreement.
-- **Temporary card**, valid 1 to 365 days, chosen when the card is issued. The design is a **proposal**: the agreed card with a teal band (#006D77) with diagonal stripes and the label TEMPORARY, so it is told apart at a distance.
+- **Temporary card**, valid 1 to 365 days, chosen when the card is issued. The design follows Pezon's direction: the agreed card with a teal band (#006D77), and a red matrix of "TEMPORARY · ENDS <date>" laid diagonally over the whole front, including the photo and name, so it cannot be cut away. The end date and the label are red too. The QR code sits above the matrix so it always scans.
 - Access given by an issuer never outlasts the person's card. A longer request is shortened to the card's end, and an issuer cannot give access to someone without a card.
 
 ![Issuing a temporary card](docs/screenshots/70-issue-temporary.png)
-![Employee, contractor and temporary card](docs/screenshots/72-card-family-temporary.png)
+![Temporary card](docs/screenshots/73-temporary-card-matrix.png)
 
 ## Company name and logo
 
