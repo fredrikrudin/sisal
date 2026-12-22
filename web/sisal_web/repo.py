@@ -656,7 +656,18 @@ class DemoRepo:
             if not any(c.card_no == n for c in self.cards):
                 return n
 
-    def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None) -> Card:
+    def issuable_designs(self, acc: Account) -> list[str]:
+        """Issuers: the standard card (2 years) and the temporary card (1 to 365 days)."""
+        if self.is_issuer(acc):
+            return ["Standard", "Temporary"]
+        return ["Standard"] + [d["name"] for d in self.designs]
+
+    def card_until(self, person_id: int) -> datetime | None:
+        """The latest end of a card the person has, or has on its way."""
+        ends = [c.valid_to for c in self.cards if c.person_id == person_id and c.status in ("ordered", "approved", "produced", "active")]
+        return max(ends) if ends else None
+
+    def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None, days: int | None = None) -> Card:
         """Issue a first card, or reissue one. A lost or stolen card stops at once;
         a renewed or damaged one keeps working until the new card is handed over."""
         if person_id not in self.people:
@@ -670,10 +681,16 @@ class DemoRepo:
             raise PermissionError("The person is blocked")
         if reason not in ("new", "lost", "stolen", "damaged", "renewal"):
             raise ValueError("Choose why the card is issued")
-        design = design or ("Contractor" if p.kind == "external" else "Employee")
+        design = design or "Standard"
+        if design not in self.issuable_designs(admin):
+            raise PermissionError("An issuer can issue a standard or a temporary card")
+        if design == "Standard":
+            design = "Contractor" if p.kind == "external" else "Employee"
         d = next((d for d in self.designs if d["name"] == design), None)
         if not d:
             raise ValueError("Unknown card design")
+        if d.get("max_days") and not (days and 1 <= days <= d["max_days"]):
+            raise ValueError(f"A temporary card lasts 1 to {d['max_days']} days")
         if any(c.person_id == person_id and c.status in ("ordered", "approved", "produced") for c in self.cards):
             raise ValueError("A card is already on its way for this person")
         if reason in ("lost", "stolen"):
@@ -681,7 +698,12 @@ class DemoRepo:
                 if o.person_id == person_id and o.status == "active":
                     o.status, o.end_reason = "ended", reason
                     self.log(admin.username, f"card ended ({reason})", o.card_no)
-        valid = now() + (timedelta(days=365 * d["valid_years"]) if d["valid_years"] else timedelta(days=1))
+        if d.get("max_days"):
+            valid = now() + timedelta(days=days)
+        else:
+            valid = now() + (timedelta(days=365 * d["valid_years"]) if d["valid_years"] else timedelta(days=1))
+        if p.org_id and self.orgs[p.org_id].agreement_ends < valid:     # never beyond the partner agreement
+            valid = self.orgs[p.org_id].agreement_ends
         c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id)
         self.cards.append(c)
         self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no)
@@ -703,15 +725,20 @@ class DemoRepo:
             raise PermissionError("That place is not at your site")
         if not 1 <= days <= 365:
             raise ValueError("Access can be given for 1 to 365 days")
+        if self.is_issuer(admin):                    # access from an issuer never outlasts the card
+            until = self.card_until(person_id)
+            if not until:
+                raise ValueError("Issue a card first. Access from an issuer ends with the card")
+            days = max(1, min(days, (until - now()).days))
         if self.is_issuer(admin) and self.policy["second_approver_access"]:
             q = Request(self.next_id(), person_id, f"Access: {zone}", place, f"Given at the desk by {admin.username}",
                         admin.person_id, days=days)
             self.requests.append(q)
             self.log(admin.username, "access asked for (second approver)", f"{zone}, {place}, {days} days")
-            return {"status": "pending", "request_id": q.id}
+            return {"status": "pending", "request_id": q.id, "days": days}
         self.rights.append(Right(self.next_id(), person_id, zone, place, now() + timedelta(days=days)))
         self.log(admin.username, "access given", f"person {person_id}: {zone}, {place}, {days} days")
-        return {"status": "given"}
+        return {"status": "given", "days": days}
 
     # ---- settings view
     def confirm_admin_right(self, right_id: int, admin: Account) -> None:

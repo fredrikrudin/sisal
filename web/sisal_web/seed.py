@@ -78,9 +78,12 @@ def seed(repo: DemoRepo) -> None:
     ]
     # Card types of the agreed design: band colour, guilloche tint and the label under the name
     repo.designs = [
-        {"id": 1, "name": "Employee", "type": "employee", "color": "#12407F", "band": "#12407F", "tint": "#D3DEEE", "label": "EMPLOYEE", "valid_years": 3},
-        {"id": 2, "name": "Contractor", "type": "contractor", "color": "#A33B00", "band": "#A33B00", "tint": "#F5DDCF", "label": "CONTRACTOR", "valid_years": 1},
+        {"id": 1, "name": "Employee", "type": "employee", "color": "#12407F", "band": "#12407F", "tint": "#D3DEEE", "label": "EMPLOYEE", "valid_years": 2, "standard": True},
+        {"id": 2, "name": "Contractor", "type": "contractor", "color": "#A33B00", "band": "#A33B00", "tint": "#F5DDCF", "label": "CONTRACTOR", "valid_years": 2, "standard": True},
         {"id": 3, "name": "Visitor", "type": "visitor", "color": "#3A3F45", "band": "#3A3F45", "tint": "#DFE2E5", "label": "ESCORT ONLY", "valid_years": 0},
+        # Proposal (Pezon 2026-12-22: "temporary cards, yet to be designed"): 1 to 365 days, chosen at issue
+        {"id": 4, "name": "Temporary", "type": "temporary", "color": "#006D77", "band": "#006D77", "tint": "#CDE6E8", "label": "TEMPORARY",
+         "valid_years": 0, "max_days": 365},
     ]
     repo.providers = [
         {"id": 1, "name": "Entra ID", "kind": "oidc", "use": "Employees", "status": "active"},

@@ -170,7 +170,7 @@ def grant_options(request: Request, c: Caller = Depends(admin_caller)):
     """What this admin may give, for the forms. Issuers: public areas and parking at their site."""
     r = request.app.state.repo
     return {"role": c.account.admin_role, "zones": r.grantable_zones(c.account), "places": r.grantable_places(c.account),
-            "designs": [d["name"] for d in r.designs],
+            "designs": r.issuable_designs(c.account),
             "second_approver_cards": r.policy["second_approver_cards"],
             "second_approver_access": r.is_issuer(c.account) and r.policy["second_approver_access"]}
 
@@ -178,13 +178,14 @@ def grant_options(request: Request, c: Caller = Depends(admin_caller)):
 class OrderIn(BaseModel):
     reason: str = Field(pattern=r"^(new|lost|stolen|damaged|renewal)$")
     design: str | None = Field(default=None, max_length=30)
+    days: int | None = Field(default=None, ge=1, le=365)      # temporary cards only
 
 
 @router.post("/people/{pid}/cards")
 def order_card(pid: int, body: OrderIn, request: Request, c: Caller = Depends(admin_caller)):
     r = request.app.state.repo
     try:
-        card = r.order_card(pid, c.account, body.reason, body.design)
+        card = r.order_card(pid, c.account, body.reason, body.design, body.days)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except (PermissionError, ValueError) as e:

@@ -14,7 +14,7 @@ export type ZoneTile = { mark: string; fill: string; ink: string; held: boolean 
 export type CardLayout = {
   card_no: string
   name: string
-  type: "employee" | "contractor" | "visitor"
+  type: "employee" | "contractor" | "visitor" | "temporary"
   design: string
   band: string
   tint: string
@@ -98,6 +98,13 @@ export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]
   )
 }
 
+/** The band. A temporary card (proposal) gets diagonal stripes, so it is told apart at a distance. */
+function bandFill(l: Pick<CardLayout, "type" | "band">) {
+  return l.type === "temporary"
+    ? `repeating-linear-gradient(135deg, ${l.band} 0 9px, color-mix(in srgb, ${l.band} 78%, #000) 9px 18px)`
+    : l.band
+}
+
 /** Company in the band: the logo when there is one (same scale as on the web pages), else the name. */
 export function BandLogo({ layout: l }: { layout: Pick<CardLayout, "logo" | "logo_scale" | "company"> }) {
   if (!l.logo)
@@ -113,7 +120,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
       <svg aria-hidden="true" width={W} height={280} viewBox="0 0 204 280" style={{ position: "absolute", left: 0, top: 44 }}>
         <path d={WAVES} fill="none" stroke={l.tint} strokeWidth={0.5} />
       </svg>
-      <div style={{ position: "relative", height: 44, boxSizing: "border-box", padding: "0 12px", background: l.band, color: "#ffffff",
+      <div style={{ position: "relative", height: 44, boxSizing: "border-box", padding: "0 12px", background: bandFill(l), color: "#ffffff",
         display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
           <BandLogo layout={l} />

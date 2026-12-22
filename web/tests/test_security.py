@@ -769,3 +769,36 @@ def test_issuer_cannot_decide_other_zones(app):
     assert all(q["what"] in ("Access: Common areas", "Access: Parking") for q in reqs)
     tech = next(q for q in app.state.repo.requests if q.what == "Access: Technical")
     assert c.post(f"/api/admin/requests/{tech.id}", json={"approve": True}, headers=h).status_code == 400
+
+
+def test_issuer_card_types_standard_and_temporary(app):
+    c, h = _issuer(app)
+    repo = app.state.repo
+    from sisal_web.repo import now
+    assert c.get("/api/admin/grant-options").json()["designs"] == ["Standard", "Temporary"]
+    sara_site = _pid(app, "Erik Holm")
+    assert c.post(f"/api/admin/people/{sara_site}/cards", json={"reason": "lost", "design": "Visitor"}, headers=h).status_code == 400
+    assert c.post(f"/api/admin/people/{sara_site}/cards", json={"reason": "lost", "design": "Temporary"}, headers=h).status_code == 400  # days needed
+    r = c.post(f"/api/admin/people/{sara_site}/cards", json={"reason": "lost", "design": "Temporary", "days": 14}, headers=h).json()
+    assert r["layout"]["label"] == "TEMPORARY" and r["layout"]["type"] == "temporary"
+    card = repo.card(r["id"])
+    assert 13 <= (card.valid_to - now()).days <= 14
+    # Access from an issuer ends with the card, even when asked for longer
+    repo.policy["second_approver_access"] = False
+    g = c.post(f"/api/admin/people/{sara_site}/access", json={"zone": "Parking", "place": "Site North", "days": 200}, headers=h).json()
+    assert g["status"] == "given" and g["days"] <= 14
+    anna = _pid(app, "Anna Lindqvist")
+    r = c.post(f"/api/admin/people/{anna}/cards", json={"reason": "renewal", "design": "Standard"}, headers=h).json()
+    assert r["layout"]["label"] == "EMPLOYEE" and 729 <= (repo.card(r["id"]).valid_to - now()).days <= 730
+
+
+def test_issuer_access_needs_a_card(app):
+    c, h = _issuer(app)
+    app.state.repo.policy["second_approver_access"] = False
+    omar = _pid(app, "Omar Haddad")          # Site South, out of scope anyway
+    sam = _pid(app, "Sami Laine")
+    for x in app.state.repo.cards:
+        if x.person_id == sam:
+            x.status = "ended"
+    r = c.post(f"/api/admin/people/{sam}/access", json={"zone": "Parking", "place": "Site North", "days": 10}, headers=h)
+    assert r.status_code == 400 and "card" in r.json()["detail"]

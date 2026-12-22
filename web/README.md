@@ -127,6 +127,15 @@ Content-Type: application/json
 - Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). Never expose it on the open public site without a gateway.
 - Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope.
 
+### Card types an issuer can issue
+
+- **Standard card**, valid 2 years. It is the employee or contractor card, chosen from the person. A contractor card never runs past the partner agreement.
+- **Temporary card**, valid 1 to 365 days, chosen when the card is issued. The design is a **proposal**: the agreed card with a teal band (#006D77) with diagonal stripes and the label TEMPORARY, so it is told apart at a distance.
+- Access given by an issuer never outlasts the person's card. A longer request is shortened to the card's end, and an issuer cannot give access to someone without a card.
+
+![Issuing a temporary card](docs/screenshots/70-issue-temporary.png)
+![Employee, contractor and temporary card](docs/screenshots/72-card-family-temporary.png)
+
 ## Company name and logo
 
 Under **Setup and settings → Company and logo**, an admin with the setup right uploads, replaces or deletes the logo and sets the company name.
