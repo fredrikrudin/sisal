@@ -956,3 +956,78 @@ def test_issuer_note_security_report_and_hold(app):
     assert not repo.card(r["id"]).held and repo.card(r["id"]).status == "approved"
     assert a.post(f"/api/admin/security-reports/{reps[0]['id']}/close", headers=ah, json={"outcome": "Called Nordbygg, identity confirmed"}).status_code == 200
     assert a.get("/api/admin/security-reports").json()[0]["status"] == "closed"
+
+
+def test_database_smtp_and_install_check(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    d = c.get("/api/settings/database").json()
+    assert d["sslmode"] == "verify-full" and d["in_use"] is False
+    assert "password" not in str(d).lower().replace("password_file", "")
+    t = c.post("/api/settings/database/test", headers=h).json()
+    assert t[0]["status"] == "fail"                                   # no CA configured in demo
+    # SMTP: plain text refused, password write-only and encrypted
+    assert c.post("/api/settings/smtp", headers=h, json={"host": "smtp.example.se", "security": "none", "from_addr": "a@example.se"}).status_code == 422
+    r = c.post("/api/settings/smtp", headers=h, json={"host": "smtp.example.se", "port": 587, "security": "starttls",
+                                                     "username": "sisal", "password": "S3cret-pw", "from_addr": "sisal@example.se"}).json()
+    assert r["password_set"] and "S3cret-pw" not in str(r) and "password_enc" not in r
+    assert app.state.repo.smtp["password_enc"] != b"S3cret-pw" and app.state.repo.smtp_password() == "S3cret-pw"
+    r = c.post("/api/settings/smtp", headers=h, json={"host": "smtp.example.se", "from_addr": "sisal@example.se"}).json()
+    assert r["password_set"]                                          # empty keeps the old one
+    assert "S3cret-pw" not in c.get("/api/settings/smtp").text
+    chk = c.get("/api/settings/install-check").json()
+    ids = {x["id"]: x["status"] for x in chk["checks"]}
+    assert ids["mode"] == "warn" and ids["hosts"] == "pass" and ids["keys"] == "warn" and ids["demo-secrets"] == "warn"
+    assert set(chk["summary"]) == {"pass", "warn", "fail", "info"}
+    ic, ih = _issuer(app)
+    assert ic.get("/api/settings/install-check").status_code == 403
+
+
+def test_smtp_test_refuses_plaintext_server():
+    """A local server without STARTTLS is refused, never used in plain text."""
+    import socket, threading
+    from sisal_web.install import smtp_test
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+    port = srv.getsockname()[1]
+    def serve():
+        conn, _ = srv.accept()
+        f = conn.makefile("rwb")
+        conn.sendall(b"220 test ESMTP\r\n")
+        while True:
+            line = f.readline()
+            if not line:
+                break
+            if line.upper().startswith((b"EHLO", b"HELO")):
+                conn.sendall(b"250-test\r\n250 AUTH PLAIN\r\n")
+            elif line.upper().startswith(b"QUIT"):
+                conn.sendall(b"221 bye\r\n"); break
+            else:
+                conn.sendall(b"250 ok\r\n")
+        conn.close()
+    threading.Thread(target=serve, daemon=True).start()
+    r = smtp_test({"host": "127.0.0.1", "port": port, "security": "starttls", "username": "u", "from_addr": "a@b.se"}, "pw", timeout=3)
+    srv.close()
+    assert r["status"] == "fail" and "STARTTLS" in r["detail"]
+
+
+def test_security_dashboard_is_role_based_and_flexible(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    d = c.get("/api/admin/secdash").json()
+    assert d["role"] == "setup" and "pnr" in d["shown"] and "install" in d["panels"]
+    ic, ih = _issuer(app)
+    i = c2 = ic.get("/api/admin/secdash").json()
+    assert i["role"] == "issuer" and set(i["shown"]) <= {"my_reports", "held", "lost"}
+    assert not {"pnr", "denied", "install", "reports"} & {p["id"] for p in i["available"]}
+    assert i["role_defaults"] is None
+    # an issuer cannot add panels beyond the role, nor change role defaults
+    assert ic.post("/api/admin/secdash/prefs", headers=ih, json={"panels": ["pnr"]}).status_code == 403
+    assert ic.post("/api/admin/secdash/defaults", headers=ih, json={"role": "issuer", "panels": ["held"]}).status_code == 403
+    assert ic.post("/api/admin/secdash/prefs", headers=ih, json={"panels": ["lost", "held"]}).status_code == 200
+    assert ic.get("/api/admin/secdash").json()["shown"] == ["lost", "held"]
+    # setup admin sets what issuers see by default; an issuer's own choice wins until reset
+    assert c.post("/api/admin/secdash/defaults", headers=h, json={"role": "issuer", "panels": ["held"]}).status_code == 200
+    assert c.post("/api/admin/secdash/defaults", headers=h, json={"role": "issuer", "panels": ["pnr"]}).status_code == 403
+    assert ic.get("/api/admin/secdash").json()["shown"] == ["lost", "held"]
+    assert ic.post("/api/admin/secdash/prefs", headers=ih, json={"panels": None}).status_code == 200
+    assert ic.get("/api/admin/secdash").json()["shown"] == ["held"]

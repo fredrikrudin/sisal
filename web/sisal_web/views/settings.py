@@ -3,6 +3,7 @@ providers, admin rights, sites and security policy. Admin host, passkey, and may
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .. import install
 from ..deps import Caller, settings_caller
 
 router = APIRouter(prefix="/api/settings")
@@ -37,6 +38,70 @@ def set_directory(org: str, body: DirectoryIn, request: Request, c: Caller = Dep
         raise HTTPException(404, "No such organisation")
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ---- database, e-mail and the installation check
+@router.get("/database")
+def database(request: Request, c: Caller = Depends(settings_caller)):
+    """Read only: the connection comes from the server's environment, never from a browser."""
+    return install.db_config(request.app.state.settings)
+
+
+@router.post("/database/test")
+def database_test(request: Request, c: Caller = Depends(settings_caller)):
+    s = request.app.state.settings
+    request.app.state.repo.log(c.account.username, "database connection tested")
+    if not s.db_ca_file:
+        return [install._check("db-config", "Database", "Connection settings", install.FAIL,
+                               "SISAL_DB_CA_FILE is not set, so the server cannot be verified", "Set the SISAL_DB_* values in the service environment")]
+    return install.db_test(s)
+
+
+class SmtpIn(BaseModel):
+    host: str | None = Field(default=None, max_length=253, pattern=r"^[A-Za-z0-9.-]+$")
+    port: int = Field(default=587, ge=1, le=65535)
+    security: str = Field(default="starttls", pattern=r"^(starttls|tls)$")      # never plain text
+    username: str | None = Field(default=None, max_length=200)
+    password: str | None = Field(default=None, max_length=500)                   # write only
+    clear_password: bool = False
+    from_addr: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+    from_name: str | None = Field(default="SISAL", max_length=100, pattern=r"^[^<>\r\n\"]*$")
+
+
+@router.get("/smtp")
+def smtp(request: Request, c: Caller = Depends(settings_caller)):
+    return install.smtp_public(request.app.state.repo.smtp)
+
+
+@router.post("/smtp")
+def set_smtp(body: SmtpIn, request: Request, c: Caller = Depends(settings_caller)):
+    if body.host and not body.from_addr:
+        raise HTTPException(400, "Give the sender address")
+    r = request.app.state.repo
+    r.set_smtp(c.account, body.model_dump())
+    return install.smtp_public(r.smtp)
+
+
+class SmtpTestIn(BaseModel):
+    to: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
+@router.post("/smtp/test")
+def smtp_test(body: SmtpTestIn, request: Request, c: Caller = Depends(settings_caller)):
+    r = request.app.state.repo
+    r.log(c.account.username, "e-mail tested", body.to or "connection only")
+    return install.smtp_test(r.smtp, r.smtp_password(), body.to)
+
+
+@router.get("/install-check")
+def install_check(request: Request, live: bool = False, c: Caller = Depends(settings_caller)):
+    """pass / warn / fail / info for each part. live=true also connects to the database and the SMTP server."""
+    r = request.app.state.repo
+    checks = install.run_checks(request.app.state.settings, r, live, r.smtp_password() if live else None)
+    if live:
+        r.log(c.account.username, "installation check run (live)")
+    return {"checks": checks, "summary": {k: sum(x["status"] == k for x in checks) for k in ("pass", "warn", "fail", "info")},
+            "live": live}
 
 
 class DoorIn(BaseModel):

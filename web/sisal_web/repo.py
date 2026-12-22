@@ -209,6 +209,10 @@ class DemoRepo:
         self.sites: list[dict] = []
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
+        self.smtp: dict = {"host": None, "port": 587, "security": "starttls", "username": None, "password_enc": None,
+                           "from_addr": None, "from_name": "SISAL"}   # password encrypted with the data key
+        self.dashboard_prefs: dict[int, list[str]] = {}   # account id -> security dashboard panels, in order
+        self.dashboard_defaults: dict[str, list[str]] = {}  # role -> panels; empty = built-in default
         self.security_reports: list[dict] = []   # raised by issuers at the desk; followed up by full admins
         self.directory_links: list[dict] = []   # person <-> AD / Entra ID / other system (matching only, no sign-in)
         self.issuer_zones = ["Common areas", "Parking"]   # what an issuer may give: public areas and parking
@@ -739,6 +743,23 @@ class DemoRepo:
         c.status, c.approved_by = "approved", admin.person_id
         self.log(admin.username, "card approved", c.card_no)
         return c
+
+    def set_smtp(self, admin: Account, values: dict) -> None:
+        """A new password replaces the old one; an empty one keeps it; clear_password removes it."""
+        cfg = dict(self.smtp)
+        for k in ("host", "port", "security", "username", "from_addr", "from_name"):
+            if k in values:
+                cfg[k] = values[k]
+        if values.get("clear_password"):
+            cfg["password_enc"] = None
+        elif values.get("password"):
+            cfg["password_enc"] = self.keys.active.encrypt(values["password"], "smtp.password")
+        self.smtp = cfg
+        self.log(admin.username, "e-mail settings changed", f"{cfg['host']}:{cfg['port']} {cfg['security']}")
+
+    def smtp_password(self) -> str | None:
+        e = self.smtp.get("password_enc")
+        return self.keys.active.decrypt_str(e, "smtp.password") if e else None
 
     def close_security_report(self, admin: Account, report_id: int, outcome: str) -> dict:
         rep = next((x for x in self.security_reports if x["id"] == report_id), None)

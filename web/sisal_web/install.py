@@ -1,0 +1,249 @@
+"""Database and SMTP settings pages, and the installation check.
+
+The database connection comes from the server's environment (systemd), never from the web: a page that could
+point the app at another database would be a way to steal or plant data. The page shows what is configured and
+can test it. SMTP is set here; its password is encrypted with the data key and never sent back to a browser.
+Every check returns pass, warn or fail with a short fix.
+"""
+from __future__ import annotations
+
+import os
+import smtplib
+import socket
+import ssl
+import stat
+from datetime import datetime, timezone
+from email.message import EmailMessage
+from pathlib import Path
+
+from .config import Settings
+
+PASS, WARN, FAIL, INFO = "pass", "warn", "fail", "info"
+
+
+def _check(cid: str, area: str, title: str, status: str, detail: str, fix: str = "") -> dict:
+    return {"id": cid, "area": area, "title": title, "status": status, "detail": detail, "fix": fix}
+
+
+# ------------------------------------------------------------------ files and certificates
+def file_state(path: str | None, secret: bool = False) -> dict:
+    if not path:
+        return {"path": None, "exists": False}
+    p = Path(path)
+    out = {"path": path, "exists": p.is_file()}
+    if out["exists"]:
+        mode = stat.S_IMODE(p.stat().st_mode)
+        out["mode"] = oct(mode)
+        out["too_open"] = bool(secret and mode & 0o077)
+        out["readable"] = os.access(p, os.R_OK)
+    return out
+
+
+def cert_expiry(path: str | None) -> datetime | None:
+    if not path or not Path(path).is_file():
+        return None
+    try:
+        from cryptography import x509
+        data = Path(path).read_bytes()
+        c = x509.load_pem_x509_certificate(data) if b"BEGIN" in data else x509.load_der_x509_certificate(data)
+        return c.not_valid_after_utc
+    except Exception:
+        return None
+
+
+def _cert_check(cid: str, area: str, title: str, path: str | None) -> dict | None:
+    exp = cert_expiry(path)
+    if not exp:
+        return None
+    days = (exp - datetime.now(timezone.utc)).days
+    if days < 0:
+        return _check(cid, area, title, FAIL, f"Expired {exp.date()}", "Renew the certificate now")
+    if days < 30:
+        return _check(cid, area, title, WARN, f"Expires {exp.date()} ({days} days)", "Renew within the month")
+    return _check(cid, area, title, PASS, f"Valid to {exp.date()}")
+
+
+# ------------------------------------------------------------------ database
+def db_config(s: Settings) -> dict:
+    return {"in_use": s.mode == "production", "mode": s.mode, "host": s.db_host, "port": s.db_port, "name": s.db_name,
+            "user_portal": s.db_user_portal, "user_admin": s.db_user_admin,
+            "auth": "client certificate" if s.db_cert_file and s.db_key_file else "password file" if s.db_password_file else "not set",
+            "sslmode": "verify-full", "tls_min": "TLSv1.3",
+            "ca_file": file_state(s.db_ca_file), "cert_file": file_state(s.db_cert_file),
+            "key_file": file_state(s.db_key_file, secret=True), "password_file": file_state(s.db_password_file, secret=True),
+            "cert_expires": (lambda e: e.isoformat() if e else None)(cert_expiry(s.db_cert_file))}
+
+
+def db_test(s: Settings) -> list[dict]:
+    """Connects as each of the two logins, then asks the server about this very connection."""
+    from .db import conninfo
+    out = []
+    for label, user, role in (("Customer and user views", s.db_user_portal, "app_user"), ("Admin and settings", s.db_user_admin, "app_admin")):
+        try:
+            import psycopg
+            with psycopg.connect(conninfo(s, user)) as c:
+                ssl_row = c.execute("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()").fetchone()
+                ver = c.execute("SHOW server_version").fetchone()[0]
+                member = c.execute("SELECT pg_has_role(current_user, %s, 'member')", (role,)).fetchone()[0]
+                owns = c.execute("SELECT count(*) FROM pg_tables WHERE tableowner = current_user").fetchone()[0]
+            ok_tls = bool(ssl_row and ssl_row[0] and ssl_row[1] == "TLSv1.3")
+            status = PASS if ok_tls and member and not owns else FAIL
+            detail = (f"PostgreSQL {ver}, {ssl_row[1] if ssl_row else 'no TLS'} {ssl_row[2] if ssl_row else ''}, "
+                      f"{'member of ' + role if member else 'NOT a member of ' + role}"
+                      f"{'' if not owns else f', owns {owns} tables (must own none)'}")
+            out.append(_check(f"db-{role}", "Database", f"{label} ({user})", status, detail,
+                              "" if status == PASS else "Use TLS 1.3, grant only the app role, and let another role own the tables"))
+        except Exception as e:     # never echo the connection string: it may hold a password
+            out.append(_check(f"db-{role}", "Database", f"{label} ({user})", FAIL, f"Could not connect: {type(e).__name__}: {_short(e)}",
+                              "Check host, certificates and pg_hba (hostssl ... cert)"))
+    return out
+
+
+def _short(e: Exception) -> str:
+    t = str(e).splitlines()[0] if str(e) else ""
+    return t.replace("password", "p***")[:200]
+
+
+# ------------------------------------------------------------------ SMTP
+def smtp_public(cfg: dict) -> dict:
+    """What a browser may see: never the password, only whether one is set."""
+    return {k: v for k, v in cfg.items() if k != "password_enc"} | {"password_set": bool(cfg.get("password_enc"))}
+
+
+def smtp_test(cfg: dict, password: str | None, to: str | None = None, timeout: float = 8) -> dict:
+    """Connects with a verified TLS certificate, signs in, and sends one test mail if asked."""
+    if not cfg.get("host"):
+        return _check("smtp", "E-mail", "SMTP server", WARN, "Not set up", "Set the server under Settings > E-mail")
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    steps = []
+    try:
+        if cfg["security"] == "tls":
+            srv = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=timeout, context=ctx)
+            steps.append("TLS")
+        else:
+            srv = smtplib.SMTP(cfg["host"], cfg["port"], timeout=timeout)
+            srv.ehlo()
+            if not srv.has_extn("starttls"):
+                srv.quit()
+                return _check("smtp", "E-mail", "SMTP server", FAIL, "The server does not offer STARTTLS", "Use a server that encrypts")
+            srv.starttls(context=ctx)
+            srv.ehlo()
+            steps.append("STARTTLS")
+        with srv:
+            if cfg.get("username"):
+                srv.login(cfg["username"], password or "")
+                steps.append("signed in")
+            if to:
+                m = EmailMessage()
+                m["From"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>'
+                m["To"], m["Subject"] = to, "SISAL test mail"
+                m.set_content("This is a test from the SISAL installation check. No action is needed.")
+                srv.send_message(m)
+                steps.append(f"test mail sent to {to}")
+        return _check("smtp", "E-mail", "SMTP server", PASS, f"{cfg['host']}:{cfg['port']}: " + ", ".join(steps))
+    except ssl.SSLCertVerificationError as e:
+        return _check("smtp", "E-mail", "SMTP server", FAIL, f"Certificate not trusted: {e.verify_message}", "The server needs a valid certificate")
+    except smtplib.SMTPAuthenticationError:
+        return _check("smtp", "E-mail", "SMTP server", FAIL, "Sign-in refused", "Check the user name and password")
+    except (OSError, smtplib.SMTPException, socket.timeout) as e:
+        return _check("smtp", "E-mail", "SMTP server", FAIL, f"{type(e).__name__}: {_short(e)}", "Check host, port and firewall")
+
+
+# ------------------------------------------------------------------ the whole installation
+def run_checks(s: Settings, repo, live: bool = False, smtp_password: str | None = None) -> list[dict]:
+    """live=True also connects to the database and the SMTP server."""
+    c: list[dict] = []
+    demo = s.mode != "production"
+    c.append(_check("mode", "Installation", "Mode", WARN if demo else PASS,
+                    "Demo: sample data in memory, nothing is saved, the database is not used" if demo else "Production: PostgreSQL",
+                    "Set SISAL_MODE=production when the database is ready" if demo else ""))
+    c.append(_check("https", "Network", "HTTPS", PASS if s.scheme == "https" else WARN,
+                    f"{s.origin(s.public_host)} and {s.origin(s.admin_host)}",
+                    "" if s.scheme == "https" else "Plain http is only for local testing"))
+    c.append(_check("hosts", "Network", "Separate admin host", PASS if s.public_host != s.admin_host else FAIL,
+                    f"Public {s.public_host}, admin {s.admin_host}"))
+    c.append(_check("mtls", "Network", "Client certificate on the admin host", PASS if s.require_admin_client_cert else WARN,
+                    "Required" if s.require_admin_client_cert else "Not required",
+                    "" if s.require_admin_client_cert else "Set SISAL_REQUIRE_ADMIN_CLIENT_CERT=1 and verify certificates in nginx"))
+    odd = [p for p in s.trusted_proxies if p not in ("127.0.0.1", "::1")]
+    c.append(_check("proxies", "Network", "Trusted proxies", WARN if odd else PASS,
+                    ", ".join(s.trusted_proxies), "Only the nginx address should be trusted" if odd else ""))
+
+    # database files
+    d = db_config(s)
+    if demo and not s.db_ca_file:
+        c.append(_check("db-config", "Database", "Connection settings", INFO, "Not set (not needed in demo mode)"))
+    else:
+        problems = []
+        if not d["ca_file"]["exists"]:
+            problems.append("CA file missing")
+        if d["auth"] == "not set":
+            problems.append("no client certificate or password file")
+        for k in ("key_file", "password_file"):
+            if d[k].get("too_open"):
+                problems.append(f"{k.replace('_', ' ')} can be read by others ({d[k]['mode']})")
+        c.append(_check("db-config", "Database", "Connection settings", FAIL if problems else PASS,
+                        "; ".join(problems) or f"{s.db_host}:{s.db_port}/{s.db_name}, {d['auth']}, verify-full, TLS 1.3",
+                        "Fix the files named, and chmod 600 secret files" if problems else ""))
+        x = _cert_check("db-cert", "Database", "Database client certificate", s.db_cert_file)
+        if x:
+            c.append(x)
+        if live:
+            c += db_test(s)
+
+    # keys
+    if s.data_key_base:
+        key, crt = file_state(s.data_key_base + ".key", secret=True), file_state(s.data_key_base + ".crt")
+        bad = [n for n, f in (("private key", key), ("certificate", crt)) if not f["exists"]]
+        if key.get("too_open"):
+            bad.append(f"private key readable by others ({key['mode']})")
+        c.append(_check("keys", "Keys", "Data keys", FAIL if bad else PASS, "; ".join(bad) or s.data_key_base,
+                        "Run sisal_keys.py, and chmod 600 the key" if bad else ""))
+        x = _cert_check("keys-cert", "Keys", "Data-keys certificate", s.data_key_base + ".crt")
+        if x:
+            c.append(x)
+    else:
+        c.append(_check("keys", "Keys", "Data keys", WARN if demo else FAIL,
+                        "A throwaway demo key made at start" if demo else "SISAL_DATA_KEY_BASE is not set",
+                        "Create keys with tools/sisal_keys.py and set SISAL_DATA_KEY_BASE"))
+
+    # e-mail
+    cfg = repo.smtp
+    if live and cfg.get("host"):
+        c.append(smtp_test(cfg, smtp_password))
+    else:
+        c.append(_check("smtp", "E-mail", "SMTP server", WARN if not cfg.get("host") else INFO,
+                        "Not set up: no mail is sent when a sign-in method changes" if not cfg.get("host") else f"{cfg['host']}:{cfg['port']} (not tested)",
+                        "Set it under Settings > E-mail" if not cfg.get("host") else "Run the live test"))
+
+    # people and policy
+    admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin"]
+    setup = [a for a in admins if a.may_setup and a.passkeys]
+    c.append(_check("admins", "Admins", "Admins with the setup right", PASS if len(setup) >= 2 else WARN,
+                    f"{len(setup)} with a passkey", "" if len(setup) >= 2 else "Have at least two, so nobody is alone with the keys"))
+    nokey = [a.username for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and not a.passkeys]
+    c.append(_check("admin-passkeys", "Admins", "Admins without a passkey", WARN if nokey else PASS,
+                    ", ".join(nokey) or "None", "Give them an enrolment code, or disable the accounts" if nokey else ""))
+    open_em = [x for x in repo.emergency_sessions if not x["reviewed_by"]]
+    c.append(_check("emergency", "Admins", "Emergency sign-ins not reviewed", WARN if open_em else PASS, str(len(open_em)),
+                    "Review them under Settings > Admin rights" if open_em else ""))
+    from .seed import DEMO_ENROL, DEMO_VERIFY_KEY
+    demo_left = any(e.used_at is None for e in repo.enrolments if e.issued_by == "setup") or repo.verify_client(DEMO_VERIFY_KEY)
+    c.append(_check("demo-secrets", "Installation", "Demo codes and keys", (WARN if demo else FAIL) if demo_left else PASS,
+                    "Demo enrolment codes or the demo verification key still work" if demo_left else "None left",
+                    "Revoke the demo verification key and let demo codes expire" if demo_left else ""))
+    off = [n for n, k in (("card orders", "second_approver_cards"), ("issuer access", "second_approver_access")) if not repo.policy[k]]
+    c.append(_check("two-person", "Policy", "Second approver", WARN if off else PASS,
+                    "Off for " + " and ".join(off) if off else "On for card orders and issuer access",
+                    "Turn it on under Settings > Security policy" if off else ""))
+    if repo.policy.get("issuer_enrolment"):
+        c.append(_check("issuer-enrol", "Policy", "Issuers may issue enrolment codes", INFO, "On (user accounts at their own site)"))
+    placeholders = [n for k, v, n in (("company", "COMPANY", "company name"), ("lost_phone", "+46 10 000 00 00", "lost-card phone")) if repo.card_text.get(k) == v]
+    c.append(_check("card-text", "Cards", "Company details on the card", WARN if placeholders else PASS,
+                    "Still the sample " + " and ".join(placeholders) if placeholders else "Set",
+                    "Set them under Settings > Company and logo" if placeholders else ""))
+    reps = sum(x["status"] == "open" for x in repo.security_reports)
+    c.append(_check("reports", "Security", "Open security reports", WARN if reps else PASS, str(reps),
+                    "Follow them up on the security dashboard" if reps else ""))
+    return c

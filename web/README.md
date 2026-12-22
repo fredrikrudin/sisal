@@ -176,6 +176,31 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 ![Directory accounts on a person](docs/screenshots/78-directory-accounts.png)
 ![Tenant ID and domain per organisation](docs/screenshots/80-directories-settings.png)
 
+## Database, e-mail and installation check (Settings)
+
+- **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
+- **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
+- **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+
+![Installation check](docs/screenshots/86-install-check.png)
+
+## Security dashboard
+
+Administration > Security dashboard shows what needs attention as panels. **The role decides which panels exist**, on the server, so data never reaches someone without the right:
+
+| Panel | Issuer | Admin | Admin with setup right |
+|---|---|---|---|
+| My security reports | yes | | |
+| Open security reports | | yes | yes |
+| Held cards, lost and stolen cards | own site | yes | yes |
+| Denied at doors (24 h), blocked people, locked and failing sign-ins, sign-in method changes | | yes | yes |
+| Emergency sign-ins to review, personnummer reads, card verification keys, installation check | | | yes |
+
+**Each admin chooses** which of their panels to show and in what order ("Choose panels"). An admin with the setup right also sets the default for each role. A role never gets panels beyond its rights, and if someone's role changes, panels they may no longer see disappear at once.
+
+![Security dashboard](docs/screenshots/84-secdash-admin.png)
+![Choosing panels](docs/screenshots/85-secdash-choose.png)
+
 ## Personnummer validation
 
 One validator, `sisal_web/personnummer.py`, is used wherever a personnummer is entered or stored (person records, search, masking). The browser has the same rules in `frontend/src/lib/personnummer.ts` for instant feedback, and the server always has the final say. Both are tested against the same vectors in `tests/personnummer_vectors.json` (`pytest` and `npm run test:pnr`).

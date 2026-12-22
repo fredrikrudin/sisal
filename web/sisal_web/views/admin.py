@@ -101,6 +101,44 @@ def remove_link(pid: int, link_id: int, request: Request, c: Caller = Depends(fu
     return {"ok": True}
 
 
+@router.get("/secdash")
+def security_dashboard(request: Request, c: Caller = Depends(admin_caller)):
+    """Panels this admin's role may see, in the order the admin chose. Role-based on the server."""
+    from .. import secdash
+    return secdash.build(request.app.state.repo, c.account, request.app.state.settings)
+
+
+class PanelsIn(BaseModel):
+    panels: list[str] | None = Field(default=None, max_length=20)     # None = back to the role's default
+
+
+@router.post("/secdash/prefs")
+def secdash_prefs(body: PanelsIn, request: Request, c: Caller = Depends(admin_caller)):
+    from .. import secdash
+    try:
+        secdash.set_prefs(request.app.state.repo, c.account, body.panels)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    return {"ok": True}
+
+
+class RoleDefaultIn(BaseModel):
+    role: str = Field(pattern=r"^(issuer|admin|setup)$")
+    panels: list[str] = Field(max_length=20)
+
+
+@router.post("/secdash/defaults")
+def secdash_defaults(body: RoleDefaultIn, request: Request, c: Caller = Depends(admin_caller)):
+    from .. import secdash
+    try:
+        secdash.set_role_default(request.app.state.repo, c.account, body.role, body.panels)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
 @router.get("/security-reports")
 def security_reports(request: Request, c: Caller = Depends(full_admin_caller)):
     """Reports raised at the desk. Full admins only; the person never sees them."""

@@ -2,7 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert } from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -15,6 +15,8 @@ import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
 import { StaffScan } from "./scan"
+import { SecurityDashboard } from "./secdash"
+import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
 import { SecurityReports } from "./security-reports"
 import { DirectoriesPage } from "./directories-page"
 import { BrandingPage } from "./branding-page"
@@ -31,6 +33,7 @@ function App() {
       { to: "/admin/people", label: "People", icon: <Users /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
       { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
     ] },
   ] : [
@@ -39,6 +42,7 @@ function App() {
       { to: "/admin/people", label: "People", icon: <Users /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
       { to: "/admin/reports", label: "Security reports", icon: <ShieldAlert /> },
       { to: "/admin/log", label: "Log", icon: <ScrollText /> },
       { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
@@ -55,6 +59,9 @@ function App() {
       { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
+      { to: "/settings/database", label: "Database", icon: <Database /> },
+      { to: "/settings/smtp", label: "E-mail", icon: <Mail /> },
+      { to: "/settings/install", label: "Installation check", icon: <ClipboardCheck /> },
     ] })
   const badge = me.account?.admin_kind === "emergency"
     ? <Badge variant="destructive">Emergency account. This session is reviewed.</Badge>
@@ -70,6 +77,7 @@ function App() {
         {!issuer && <Route path="/admin/log" element={<AuditLog />} />}
         {!issuer && <Route path="/admin/reports" element={<SecurityReports />} />}
         <Route path="/admin/security" element={<SecurityPage />} />
+        <Route path="/admin/secdash" element={<SecurityDashboard />} />
         {setup && (
           <>
             <Route path="/settings/places" element={<Places />} />
@@ -78,6 +86,9 @@ function App() {
             <Route path="/settings/cards" element={<CardsAndLogins />} />
             <Route path="/settings/branding" element={<BrandingPage />} />
             <Route path="/settings/directories" element={<DirectoriesPage />} />
+            <Route path="/settings/database" element={<DatabasePage />} />
+            <Route path="/settings/smtp" element={<SmtpPage />} />
+            <Route path="/settings/install" element={<InstallCheckPage />} />
             <Route path="/settings/admins" element={<AdminRights />} />
             <Route path="/settings/sites" element={<Sites />} />
             <Route path="/settings/policy" element={<SecurityPolicy />} />
