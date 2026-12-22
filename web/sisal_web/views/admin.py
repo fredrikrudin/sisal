@@ -62,6 +62,15 @@ class EnrolmentIn(BaseModel):
     purpose: str = Field(pattern=r"^(first|recovery)$")
 
 
+@router.get("/people/{pid}/identity")
+def identity(pid: int, request: Request, c: Caller = Depends(admin_caller)):
+    """For checking the person at the desk before a card or a code: photo, latest card, known facts. Logged."""
+    try:
+        return request.app.state.repo.identity_check(c.account, pid)
+    except LookupError:
+        raise HTTPException(404, "No such person")
+
+
 @router.post("/people/{pid}/enrolment")
 def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = Depends(admin_caller)):
     """After checking an ID document in person: a one-time code to register a second factor.

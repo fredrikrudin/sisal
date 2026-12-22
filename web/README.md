@@ -142,6 +142,12 @@ Settings > Security policy > "Issuers may issue enrolment codes for users", **of
 
 ![Issuer handing out an enrolment code](docs/screenshots/74-issuer-enrolment.png)
 
+### Checking who is at the desk
+
+Before an issuer (or admin) issues a card or an enrolment code, the dialog shows **Check who this is**: the person's current card as printed (or the last ended one), or the photo on file when there is no card, and the facts SISAL holds: name, personnummer masked as `YYYYMMDD-X**X`, company or title, home site, card numbers, sign-in name and zones. The masking happens on the server, so the full personnummer never reaches the issuer's browser. Every look is written to the log. The same view is under "Check who this is" in the person panel.
+
+![Check who this is, when reissuing](docs/screenshots/75-identity-check-reissue.png)
+
 ## Company name and logo
 
 Under **Setup and settings → Company and logo**, an admin with the setup right uploads, replaces or deletes the logo and sets the company name.

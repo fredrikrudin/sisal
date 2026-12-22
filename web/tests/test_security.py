@@ -822,3 +822,19 @@ def test_issuer_enrolment_codes_are_a_setting(app):
     assert c.post(f"/api/admin/people/{erik}/enrolment", json={**body, "username": "adm-erik"}, headers=h).status_code == 403
     omar = _pid(app, "Omar Haddad")
     assert c.post(f"/api/admin/people/{omar}/enrolment", json={**body, "username": "omar", "purpose": "first"}, headers=h).status_code in (403, 404)
+
+
+def test_issuer_sees_identity_details_without_pnr(app):
+    c, h = _issuer(app)
+    anna = _pid(app, "Anna Lindqvist")
+    r = c.get(f"/api/admin/people/{anna}/identity").json()
+    assert r["photo"].startswith("data:image/") and r["old_card"]["card_no"] == "7K4M-92QX"
+    assert r["facts"]["name"] == "Anna Lindqvist"
+    import re
+    m = r["facts"]["pnr_masked"]
+    assert re.fullmatch(r"\d{8}-\d\*\*\d", m)
+    full = app.state.repo.read_pnr(app.state.repo.account_by_username("adm-erik"), anna, "test of the masking only")
+    assert full not in str(r) and full.replace("-", "") not in str(r) and m[:8] == full[:8] and m[-1] == full[-1]
+    assert any(e for e in app.state.repo.audit if "identity details shown" in str(e))
+    omar = _pid(app, "Omar Haddad")       # other site
+    assert c.get(f"/api/admin/people/{omar}/identity").status_code == 404

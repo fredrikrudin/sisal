@@ -566,7 +566,50 @@ class DemoRepo:
         return {"card_id": c.id, "active": reason == "ok", "reason": reason, "card_no": c.card_no}
 
     def photo(self, person_id: int) -> str | None:
-        return None    # demo: no photos stored; production decrypts person_photo.image_enc to a data: URL
+        """Demo: a drawn stand-in with the initials. Production decrypts person_photo.image_enc to a data: URL."""
+        import base64
+        ini = "".join(w[0] for w in self.name(person_id).split()[:2]).upper()
+        hue = (person_id * 47) % 360
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 98 130"><rect width="98" height="130" fill="hsl({hue},25%,82%)"/>'
+               f'<circle cx="49" cy="50" r="24" fill="hsl({hue},20%,62%)"/><path d="M8 130c4-30 22-42 41-42s37 12 41 42z" fill="hsl({hue},20%,62%)"/>'
+               f'<text x="49" y="58" font-family="sans-serif" font-size="20" font-weight="700" text-anchor="middle" fill="#fff">{ini}</text></svg>')
+        return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+    def pnr_masked(self, person_id: int) -> str | None:
+        """YYYYMMDD-X**X (Pezon 2026-12-22): birth date and the first and last of the four final digits.
+        Masked here on the server, so the full number never reaches the browser."""
+        p = self.people[person_id]
+        if not p.pnr_enc:
+            return None
+        v = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
+        return f"{v[:8]}-{v[8]}**{v[11]}"
+
+    def identity_check(self, admin: Account, person_id: int) -> dict:
+        """What the person at the desk can be checked against: the photo on file, their latest card as printed,
+        and facts SISAL already holds. The personnummer only masked (YYYYMMDD-X**X). Every look is logged."""
+        if person_id not in self.people or not self.in_scope(admin, person_id):
+            raise LookupError("No such person")
+        p = self.people[person_id]
+        cards = sorted(self.cards_of(person_id), key=lambda c: c.id)
+        old = next((c for c in reversed(cards) if c.status == "active"), None) \
+            or next((c for c in reversed(cards) if c.status == "ended"), None)
+        who = lambda pid: self.name(pid) if pid in self.people else None
+        accounts = [a for a in self.accounts.values() if a.person_id == person_id and a.kind != "admin"]
+        self.log(admin.username, "identity details shown", f"person {person_id}")
+        return {
+            "photo": self.photo(person_id) if p.photo_status == "approved" else None,
+            "photo_status": p.photo_status,
+            "old_card": None if not old else {"status": old.status, "end_reason": old.end_reason, "card_no": old.card_no,
+                                              "layout": self.card_layout(old), "handed_over_by": who(old.handed_over_by),
+                                              "id_check": old.id_check},
+            "facts": {"name": self.name(person_id), "pnr_masked": self.pnr_masked(person_id), "kind": p.kind, "org": self.orgs[p.org_id].name if p.org_id else None,
+                      "role": p.role, "home_site": p.home_site,
+                      "cards": [{"card_no": c.card_no, "status": c.status, "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason}
+                                for c in reversed(cards)],
+                      "accounts": [{"username": a.username, "passkeys": len(a.passkeys), "app": bool(a.totp_enc)} for a in accounts],
+                      "zones": sorted({r.zone for r in self.rights_of(person_id)}),
+                      "blocked": p.blocked},
+        }
 
     def print_blockers(self, c: Card, admin: Account) -> list[str]:
         p = self.people[c.person_id]

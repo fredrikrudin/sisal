@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api"
 import { fmtTime } from "@/lib/use-api"
 import { ErrorNote } from "@/shared/bits"
+import { IdentityCheck } from "./identity"
 
 export type PersonAccount = { username: string; kind: string; passkeys: number; totp: boolean; code_pending: boolean }
 
@@ -33,7 +34,7 @@ export function EnrolmentDialog({ personId, name, account, onClose, onIssued }: 
 
   return (
     <Dialog open={!!account} onOpenChange={(o) => !o && close()}>
-      <DialogContent>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{hasFactor ? "Replace lost sign-in methods" : "Issue an enrolment code"}</DialogTitle>
           <DialogDescription>
@@ -52,6 +53,7 @@ export function EnrolmentDialog({ personId, name, account, onClose, onIssued }: 
           </div>
         ) : (
           <div className="grid gap-4">
+            <IdentityCheck personId={personId} />
             <ErrorNote message={err} />
             {hasFactor && (
               <Alert variant="destructive"><AlertDescription>

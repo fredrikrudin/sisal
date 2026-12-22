@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CreditCard, DoorOpen } from "lucide-react"
+import { CreditCard, DoorOpen, ScanFace } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
 import { ErrorNote } from "@/shared/bits"
+import { IdentityCheck } from "./identity"
 
 type Options = { role: string; zones: string[]; places: string[]; designs: string[]; second_approver_cards: boolean; second_approver_access: boolean }
 
@@ -29,7 +30,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
   personId: number; name: string; hasActiveCard: boolean; cardOnWay: boolean; kind: string; onDone: (cardId?: number) => void
 }) {
   const { data: o } = useApi<Options>("/api/admin/grant-options")
-  const [open, setOpen] = useState<"card" | "access" | null>(null)
+  const [open, setOpen] = useState<"card" | "access" | "who" | null>(null)
   const [reason, setReason] = useState("")
   const [design, setDesign] = useState("")
   const [zone, setZone] = useState("")
@@ -40,7 +41,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
   const [note, setNote] = useState<string | null>(null)
   const issuer = o?.role === "issuer"
 
-  function start(what: "card" | "access") {
+  function start(what: "card" | "access" | "who") {
     setErr(null); setReason(hasActiveCard ? "" : "new"); setDesign("Standard"); setCardDays(30)
     setZone(""); setPlace(""); setDays(90); setOpen(what)
   }
@@ -71,11 +72,21 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
       <div className="flex flex-wrap gap-2">
         {!cardOnWay && <Button variant="outline" size="sm" onClick={() => start("card")}><CreditCard /> {hasActiveCard ? "Reissue card" : "Issue card"}</Button>}
         <Button variant="outline" size="sm" onClick={() => start("access")}><DoorOpen /> Give access</Button>
+        <Button variant="outline" size="sm" onClick={() => start("who")}><ScanFace /> Check who this is</Button>
       </div>
+      <Dialog open={open === "who"} onOpenChange={(v) => !v && setOpen(null)}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Check who this is: {name}</DialogTitle>
+            <DialogDescription>Compare the person at the desk with what SISAL holds. This look is logged.</DialogDescription>
+          </DialogHeader>
+          {open === "who" && <IdentityCheck personId={personId} />}
+        </DialogContent>
+      </Dialog>
       {note && <p className="text-muted-foreground text-sm">{note}</p>}
 
       <Dialog open={open === "card"} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>{hasActiveCard ? "Reissue a card" : "Issue a card"} for {name}</DialogTitle>
             <DialogDescription>
@@ -83,6 +94,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
+            <IdentityCheck personId={personId} />
             <ErrorNote message={err} />
             <Pick label="Why" value={reason} onChange={setReason} items={hasActiveCard
               ? [["lost", "Lost: the old card stops now"], ["stolen", "Stolen: the old card stops now"], ["damaged", "Damaged: the old card works until hand-over"], ["renewal", "Renewal: the old card works until hand-over"]]
