@@ -206,7 +206,7 @@ A guest gets a **temporary card** and access that both end with the visit, at mi
 | Acknowledge | The host | "Yes, my guest", or "I don't know this guest", which stops the card from being printed or handed over and shows in red at the desk |
 | Check-out | The desk | Card and access stop at once. A card that is not given back counts as lost |
 
-- **The card** says GUEST where the photo is, since no photo is taken. A guest who needs parking has a car symbol and the number plate there too. The host's phone number is not printed.
+- **The card** says GUEST in big letters across the photo's place, since no photo is taken. A guest who needs parking has a car symbol and the number plate there too. The host's phone number is not printed.
 - **Parking** needs a number plate. On arrival the desk can correct it, if the guest came in another car.
 - **Guest status** shows who is here, who is expected, every vehicle and whether it may park now. It is for signed-in admins and issuers and updates every 30 seconds.
 - **Settings**, under Security policy: issuers may register guests (on), employees may pre-register (on), a guest's card and access need a second person (on), and the longest visit (30 days).
@@ -215,13 +215,21 @@ A guest gets a **temporary card** and access that both end with the visit, at mi
 
 Demo: sign in as `adm-sara`. Maria Sandell (DEM 01A) is on site and Peter Hallberg (XYZ 98A) is expected. `anna` is their host.
 
-| Guest card with parking | Guests | Guest status |
+| Guest card, with and without parking | Guests | Guest status |
 | --- | --- | --- |
 | ![](docs/screenshots/93-guest-card.png) | ![](docs/screenshots/94-guests.png) | ![](docs/screenshots/95-guest-status.png) |
 
 | Register at the desk | Pre-register, as the host | My guests |
 | --- | --- | --- |
 | ![](docs/screenshots/96-guest-register.png) | ![](docs/screenshots/97-guest-preregister.png) | ![](docs/screenshots/98-my-guests.png) |
+
+### How long guest details are kept
+
+SISAL deletes a guest's details **30 days** after the visit: name, phone numbers, e-mail, number plate, cards and access. The time counts from check-out, or from the last day if the guest never came. The logs stay, without names.
+
+For a **recurring guest** the inviter can choose 30, 60, 90, 180, 270 or 365 days, in the pre-registration form or under **My guests**, also for a guest who was registered at the desk. The choice follows the guest to their next visit to the same person. It never changes how long a card or access lasts.
+
+Kept until it is settled: a guest who has not been checked out, is blocked, or has an open security report. The job runs every hour (`_clean_up()` in `main.py`).
 
 ### E-mail to guest and host
 
@@ -371,10 +379,9 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
 2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
-4. **Automatic deletion of old guest visits.** Decide how long to keep them.
-5. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
-6. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-7. **An independent penetration test before launch**, as the design concept recommends.
+4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
+5. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
+6. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 

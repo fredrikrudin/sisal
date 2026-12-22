@@ -1390,3 +1390,67 @@ def test_each_site_has_its_own_mail_server_or_the_default(app, monkeypatch):
     assert not save(host="new.example.se").json()["password_set"]                             # a new server never gets the old password
     assert c.post("/api/settings/smtp/use-default", json={"site": "Site South"}, headers=h).json()["uses_default"]
     assert "Site South" not in repo.site_smtp
+
+
+def test_guest_details_are_deleted_after_the_visit(app):
+    """30 days after check-out by default. The host can keep a recurring guest for up to 365. The logs keep no name."""
+    from datetime import timedelta
+    from sisal_web.repo import Event, now
+    repo = app.state.repo
+    pub, ph = _anna(app)
+    c, h = _issuer(app)
+    v = pub.post("/api/user/guests", json=_pre(), headers=ph).json()
+    assert v["keep_days"] == 30 and v["delete_at"]                       # would be deleted even if the guest never comes
+    pid, visit = v["person_id"], next(x for x in repo.visits if x.id == v["id"])
+    c.post(f"/api/admin/guests/{v['id']}/arrived", json={}, headers=h)
+    visit.ends = now() - timedelta(days=400)
+    assert repo.delete_at(visit) is None and repo.delete_old_guests() == 0  # not checked out: the card may still be out there
+    c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": True}, headers=h)
+    repo.events.append(Event(now(), pid, "Main entrance", "allow"))
+    visit.ended_at = now() - timedelta(days=29)
+    assert repo.delete_old_guests() == 0
+
+    for bad in (0, 31, 366, 10000):
+        assert pub.post(f"/api/user/guests/{v['id']}/keep", json={"days": bad}, headers=ph).status_code == 400
+        assert pub.post("/api/user/guests", json=_pre(keep_days=bad), headers=ph).status_code == 400
+    assert pub.post(f"/api/user/guests/{v['id']}/keep", json={"days": 365}, headers=ph).json()["keep_days"] == 365
+    visit.ended_at = now() - timedelta(days=364)
+    assert repo.delete_old_guests() == 0
+    again = pub.post("/api/user/guests", json=_pre(person_id=pid), headers=ph).json()
+    assert again["keep_days"] == 365                                     # a recurring guest stays one
+    visit.ended_at = now() - timedelta(days=366)
+    assert len(repo.cards_of(pid)) == 1
+    assert repo.delete_old_guests() == 1 and pid in repo.people          # the old visit goes, the guest is still expected
+    assert not repo.cards_of(pid)                                        # the old card shows the name and number plate
+    pub.post(f"/api/user/guests/{again['id']}/cancel", headers=ph)
+    last = next(x for x in repo.visits if x.id == again["id"])
+    last.ended_at = now() - timedelta(days=366)
+    repo.people[pid].blocked = True
+    assert repo.delete_old_guests() == 0                                 # a block must not disappear with the guest
+    repo.people[pid].blocked = False
+    assert repo.delete_old_guests() == 1 and pid not in repo.people
+    assert not repo.cards_of(pid) and not any(x.person_id == pid for x in repo.rights + repo.requests)
+    assert repo.name(pid) == "Deleted guest" and repo.audit[-1]["detail"] == "1 visits, 1 guests"
+    assert c.get("/api/admin/guests").status_code == 200 and pub.get("/api/user/guests").status_code == 200
+
+
+def test_only_the_host_chooses_how_long_a_guest_is_kept(app):
+    repo = app.state.repo
+    c, h = _issuer(app)
+    other = next(a for a in repo.accounts.values() if a.kind != "admin" and a.username != "anna")
+    v = next(x for x in repo.visits if x.host_person_id == repo.account_by_username("anna").person_id)
+    import pytest as _pytest
+    with _pytest.raises(LookupError):
+        repo.keep_guest(other, v.id, 90)
+
+
+def test_old_guests_are_deleted_while_the_app_runs(app):
+    """The job in main.py starts with the app."""
+    from datetime import timedelta
+    from sisal_web.repo import now
+    v = app.state.repo.visits[0]
+    v.arrived_at, v.ended_at = v.arrived_at or now(), now() - timedelta(days=31)
+    with TestClient(app):
+        import time
+        time.sleep(0.2)
+    assert v not in app.state.repo.visits

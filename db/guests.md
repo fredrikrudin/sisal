@@ -40,6 +40,8 @@ desk:  register_guest() ──────────────────�
 |---|---|
 | `register_guest(...)`, `guest_arrived(visit, plate)`, `order_guest_card(...)`, `check_out_guest(visit, returned)` | Right `guest` at the site. Issuers only while `issuer_guests` is on |
 | `preregister_guest(...)`, `answer_visit(visit, known)`, `cancel_visit(visit)` | The host. Only employees can pre-register |
+| `keep_guest(visit, days)` | The host, for a recurring guest |
+| `delete_old_guests()` | `app_sync`, every night |
 | `guests_now(site)`, `find_vehicle(plate_bidx, site)` | `app_api` |
 | `smtp_for(site)`, `log_mail(...)` | The application, when it sends mail |
 
@@ -52,6 +54,18 @@ desk:  register_guest() ──────────────────�
 - At check-out, a card that is not given back is ended as `lost`, which sends it first in the queue to the doors.
 - A guest has one open visit at a time. A visit cannot be rewritten or extended: end it and register a new one.
 - The ticket code only helps the desk find the visit. It opens nothing.
+
+## How long details are kept
+
+`guest_visit.keep_days` is 30 from the start. The host can choose 30, 60, 90, 180, 270 or 365 for a recurring guest, and the choice follows the guest to their next visit to the same host. It never changes how long a card or access lasts.
+
+`delete_old_guests()` counts from check-out, or from the last day if the guest never came. **Run it every night**, with `app.actor_id` set to a system actor.
+
+| Deleted | Kept |
+|---|---|
+| The visit, with phone numbers, e-mail and number plate | The `person` row, with an empty `name_enc` |
+| The visit's cards, credentials and closed security reports | `change_history` and `access_log`, which hold no names |
+| With the last visit: access rows, directory links and home site | A guest who is not checked out, is blocked or has an open security report, until that is settled |
 
 ## E-mail
 
@@ -85,6 +99,5 @@ UPDATE zone SET is_parking    = true WHERE name = 'Parking';
 
 ## Known gaps
 
-- **Nothing deletes old visits.** Decide how long to keep them, and add a nightly job. The guest's name stays in `person`.
 - `mail_log` is not trimmed. The demo keeps the latest 1,000 rows.
-- A site that has had guests keeps seeing them in search, since `person_location` keeps the row.
+- A site that has had a guest keeps finding them in search until their details are deleted, since `person_location` keeps the row.

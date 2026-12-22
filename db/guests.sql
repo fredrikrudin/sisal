@@ -49,6 +49,7 @@ CREATE TABLE guest_visit (
   ended_at        timestamptz,
   ended_by        bigint      REFERENCES person(id),
   card_returned   boolean,                            -- empty = the guest never had a card
+  keep_days       smallint    NOT NULL DEFAULT 30 CHECK (keep_days IN (30,60,90,180,270,365)),   -- until the details are deleted
   CHECK (ends > first_day::timestamp AT TIME ZONE 'Europe/Stockholm'),
   CHECK ((plate_enc IS NULL) = (plate_bidx IS NULL)),
   CHECK ((ended_at IS NULL) = (ended_by IS NULL)),
@@ -97,12 +98,14 @@ SECURITY DEFINER SET search_path = public, pg_temp AS $$
      AND NOT EXISTS (SELECT 1 FROM external_assignment WHERE person_id = p_person AND status = 1 AND valid_to > now());
 $$;
 
--- What a visit is about never changes; a plate can be corrected, but only on arrival
+-- What a visit is about never changes; a plate can be corrected, but only on arrival. After the end only keep_days changes.
 CREATE FUNCTION protect_visit() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE free text[] := ARRAY['keep_days','updated_at','updated_by','row_version'];
 BEGIN
   IF (NEW.person_id, NEW.location_id, NEW.host_person_id, NEW.first_day, NEW.registered_by, NEW.preregistered, NEW.code)
      IS DISTINCT FROM (OLD.person_id, OLD.location_id, OLD.host_person_id, OLD.first_day, OLD.registered_by, OLD.preregistered, OLD.code)
-     OR NEW.ends > OLD.ends OR OLD.ended_at IS NOT NULL
+     OR NEW.ends > OLD.ends
+     OR (OLD.ended_at IS NOT NULL AND to_jsonb(NEW) - free IS DISTINCT FROM to_jsonb(OLD) - free)
      OR (OLD.arrived_at IS NOT NULL AND (NEW.arrived_at IS DISTINCT FROM OLD.arrived_at OR NEW.plate_bidx IS DISTINCT FROM OLD.plate_bidx))
      OR (OLD.host_answer IS NOT NULL AND NEW.host_answer IS DISTINCT FROM OLD.host_answer) THEN
     RAISE EXCEPTION 'A visit cannot be rewritten or extended; end it and register a new one'; END IF;
@@ -245,11 +248,12 @@ BEGIN
     RAISE EXCEPTION 'The guest is already registered. End the earlier visit first'; END IF;
   INSERT INTO person_location (person_id, location_id) VALUES (who, p_site) ON CONFLICT DO NOTHING;
   INSERT INTO guest_visit (public_ref, person_id, location_id, company_enc, host_person_id, host_name_enc, host_phone_enc, host_email_enc,
-    guest_phone_enc, guest_email_enc, plate_enc, plate_bidx, key_id, code, first_day, ends, registered_by, preregistered, host_answer, arrived_at)
+    guest_phone_enc, guest_email_enc, plate_enc, plate_bidx, key_id, code, first_day, ends, registered_by, preregistered, host_answer, arrived_at, keep_days)
   VALUES (p_ref, who, p_site, p_company_enc, p_host, p_host_name_enc, p_host_phone_enc, p_host_email_enc,
     p_guest_phone_enc, p_guest_email_enc, p_plate_enc, p_plate_bidx, p_key_id, new_ticket_code(), p_first,
     (p_last + 1)::timestamp AT TIME ZONE 'Europe/Stockholm', me(), p_pre,
-    CASE WHEN p_pre THEN 'confirmed' END, CASE WHEN NOT p_pre THEN now() END) RETURNING id INTO i;
+    CASE WHEN p_pre THEN 'confirmed' END, CASE WHEN NOT p_pre THEN now() END,
+    COALESCE((SELECT keep_days FROM guest_visit WHERE person_id = who AND host_person_id = p_host ORDER BY id DESC LIMIT 1), 30)) RETURNING id INTO i;
   INSERT INTO guest_visit_zone SELECT DISTINCT i, z FROM unnest(p_zones) z;
   RETURN i;
 END $$;
@@ -405,6 +409,53 @@ BEGIN
   PERFORM 1 FROM guest_visit WHERE id = p_visit AND host_person_id = me() AND arrived_at IS NULL AND ended_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Only a visit that has not started can be cancelled'; END IF;
   PERFORM close_visit(p_visit, NULL);
+END $$;
+
+---------------------------------------------- How long the details are kept
+-- The host marks a recurring guest, or goes back to 30 days. It applies to every visit of this guest to this host, and
+-- never changes how long a card or access lasts. For a new guest, call it in the same transaction as preregister_guest().
+CREATE FUNCTION keep_guest(p_visit bigint, p_days int) RETURNS void LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v guest_visit;
+BEGIN
+  SELECT * INTO v FROM guest_visit WHERE id = p_visit AND host_person_id = me();
+  IF v.id IS NULL THEN RAISE EXCEPTION 'No such visit'; END IF;
+  IF p_days IS NULL OR p_days NOT IN (30,60,90,180,270,365) THEN RAISE EXCEPTION 'Choose one of 30, 60, 90, 180, 270, 365 days'; END IF;
+  IF v.host_answer = 'denied' AND p_days <> 30 THEN RAISE EXCEPTION 'You have said that you do not know this guest'; END IF;
+  UPDATE guest_visit SET keep_days = p_days WHERE person_id = v.person_id AND host_person_id = v.host_person_id AND keep_days <> p_days;
+END $$;
+
+-- Nightly job: deletes visits whose time is up, with their cards. When a guest has no visit left, their access rows go too
+-- and the name is emptied. The person row stays without a name, since the logs point at it. Counted from check-out, or from
+-- the last day when the guest never came. A guest who is not checked out, is blocked or has an open report is kept.
+CREATE FUNCTION delete_old_guests() RETURNS int LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v record; cr bigint[]; n int := 0;
+BEGIN
+  FOR v IN SELECT * FROM guest_visit g
+            WHERE CASE WHEN ended_at IS NOT NULL THEN ended_at WHEN arrived_at IS NULL THEN ends END + make_interval(days => keep_days) <= now()
+              AND NOT EXISTS (SELECT 1 FROM person_block b WHERE b.person_id = g.person_id AND b.lifted_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM security_report r WHERE r.person_id = g.person_id AND r.status = 'open') FOR UPDATE LOOP
+    DELETE FROM security_report WHERE card_id IN (SELECT id FROM issued_card WHERE visit_id = v.id);
+    UPDATE card_scan SET card_id = NULL WHERE card_id IN (SELECT id FROM issued_card WHERE visit_id = v.id);
+    WITH d AS (DELETE FROM issued_card WHERE visit_id = v.id RETURNING credential_id) SELECT array_agg(credential_id) INTO cr FROM d;
+    DELETE FROM credential WHERE id = ANY (cr);
+    DELETE FROM guest_visit_mail WHERE visit_id = v.id;
+    DELETE FROM guest_visit_zone WHERE visit_id = v.id;
+    DELETE FROM guest_visit WHERE id = v.id;
+    IF NOT EXISTS (SELECT 1 FROM guest_visit WHERE person_id = v.person_id) AND work_ends(v.person_id, now()) IS NULL
+       AND NOT EXISTS (SELECT 1 FROM employment WHERE person_id = v.person_id)
+       AND NOT EXISTS (SELECT 1 FROM external_assignment WHERE person_id = v.person_id) THEN
+      DELETE FROM access_right           WHERE person_id = v.person_id;
+      DELETE FROM access_group_member    WHERE person_id = v.person_id;
+      DELETE FROM limited_access_request WHERE person_id = v.person_id;
+      DELETE FROM person_directory_link  WHERE person_id = v.person_id;
+      DELETE FROM person_location        WHERE person_id = v.person_id;
+      UPDATE person SET name_enc = ''::bytea WHERE id = v.person_id;          -- empty = "Deleted guest"
+    END IF;
+    n := n + 1;
+  END LOOP;
+  RETURN n;
 END $$;
 
 ----------------------------------------------------- Status, and other systems
@@ -573,13 +624,14 @@ REVOKE ALL ON FUNCTION visit_ends(bigint,timestamptz), is_guest(bigint), new_tic
   register_guest(uuid,bigint,bigint,bytea,bigint,bigint,bytea,bytea,bytea,bytea,bytea,bytea,bytea,bytea,smallint,date,int[]),
   preregister_guest(uuid,bigint,bigint,bytea,bigint,bytea,bytea,bytea,bytea,bytea,bytea,bytea,bytea,smallint,date,date),
   guest_arrived(bigint,bytea,bytea), order_guest_card(bigint,bigint,text,bigint,int,bytea,smallint), close_visit(bigint,boolean),
-  check_out_guest(bigint,boolean), answer_visit(bigint,boolean), cancel_visit(bigint), visit_status(bigint), parking_allowed(bigint),
+  check_out_guest(bigint,boolean), answer_visit(bigint,boolean), cancel_visit(bigint), keep_guest(bigint,int), delete_old_guests(), visit_status(bigint), parking_allowed(bigint),
   guests_now(bigint), find_vehicle(bytea,bigint), smtp_for(bigint), log_mail(text,text,text,bigint,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION may_guest(text,bigint), visit_status(bigint), parking_allowed(bigint), smtp_for(bigint),
   preregister_guest(uuid,bigint,bigint,bytea,bigint,bytea,bytea,bytea,bytea,bytea,bytea,bytea,bytea,smallint,date,date),
-  answer_visit(bigint,boolean), cancel_visit(bigint), log_mail(text,text,text,bigint,bigint) TO app_user;
+  answer_visit(bigint,boolean), cancel_visit(bigint), keep_guest(bigint,int), log_mail(text,text,text,bigint,bigint) TO app_user;
 GRANT EXECUTE ON FUNCTION
   register_guest(uuid,bigint,bigint,bytea,bigint,bigint,bytea,bytea,bytea,bytea,bytea,bytea,bytea,bytea,smallint,date,int[]),
   guest_arrived(bigint,bytea,bytea), order_guest_card(bigint,bigint,text,bigint,int,bytea,smallint), check_out_guest(bigint,boolean) TO app_admin;
+GRANT EXECUTE ON FUNCTION delete_old_guests() TO app_sync;
 GRANT EXECUTE ON FUNCTION guests_now(bigint), find_vehicle(bytea,bigint) TO app_api;
 COMMIT;

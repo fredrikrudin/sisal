@@ -48,6 +48,7 @@ def _visit(r, v):
             "preregistered": v.preregistered, "first_day": v.first_day.isoformat(), "last_day": last_day(v).isoformat(),
             "arrived_at": v.arrived_at.isoformat() if v.arrived_at else None, "ended_at": v.ended_at.isoformat() if v.ended_at else None,
             "status": r.visit_status(v), "card_returned": v.card_returned, "registered_by": r.name(v.registered_by),
+            "delete_at": at.isoformat() if (at := r.delete_at(v)) else None,
             "vehicle": {"plate": plate, "parking_allowed": r.parking_allowed(v)} if plate else None,
             "card": {"id": card.id, "card_no": card.card_no, "status": card.status} if card else None,
             "zones": [] if v.ended_at else sorted({x.zone for x in r.rights_of(v.person_id)}) if v.arrived_at else [],

@@ -12,7 +12,7 @@ export type Visit = {
   host_email: string | null; guest_phone: string; guest_email: string | null; code: string; mails: Record<string, string>
   host_in_sisal: boolean; host_answer: "confirmed" | "denied" | null; preregistered: boolean
   first_day: string; last_day: string; arrived_at: string | null; ended_at: string | null; status: VisitState
-  card_returned: boolean | null; registered_by: string; card: { id: number; card_no: string; status: string } | null
+  card_returned: boolean | null; delete_at: string | null; registered_by: string; card: { id: number; card_no: string; status: string } | null
   vehicle: { plate: string; parking_allowed: boolean } | null; zones: string[]; zones_waiting: string[]
 }
 
@@ -61,6 +61,7 @@ export function VisitFacts({ visit: v }: { visit: Visit }) {
         {v.zones_waiting.length > 0 && <><dt className="text-muted-foreground">Access asked for</dt><dd>{v.zones_waiting.join(", ")}</dd></>}
         <dt className="text-muted-foreground">Ticket</dt><dd><span className="font-mono">{v.code}</span>{v.mails.ticket && `, ${mailText[v.mails.ticket]}`}</dd>
         {v.mails.notice && <><dt className="text-muted-foreground">Mail to the host</dt><dd>{mailText[v.mails.notice]}</dd></>}
+        {v.delete_at && <><dt className="text-muted-foreground">Details deleted</dt><dd>{fmtDate(v.delete_at)}</dd></>}
       </dl>
     </section>
   )

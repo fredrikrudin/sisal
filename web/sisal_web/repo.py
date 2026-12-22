@@ -22,6 +22,7 @@ from .personnummer import parse as parse_pnr
 
 now = lambda: datetime.now(timezone.utc)
 LOCAL = ZoneInfo("Europe/Stockholm")      # a visit ends when the day ends here, as in the SQL
+KEEP_DAYS = (30, 60, 90, 180, 270, 365)   # how long a guest's details are kept after the visit; the first is the default
 PARKING = "Parking"                       # the zone a guest needs for a car; then the number plate goes on the card
 
 
@@ -184,6 +185,7 @@ class Card:
     held: bool = False                # held until a full admin approves (issuer's choice)
     kind: str = "id"                  # 'id' = the ID card; 'permit' = förarbevis (driving permit), never opens doors
     permit: dict | None = None        # permits: {"owner", "owner_name", "levels": [{"code", "name"}]}
+    visit_id: int | None = None       # a guest's card belongs to one visit, and is deleted with it
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
     qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
     # The NFC credential's public reference (credential.public_ref), what a reader gets from the chip
@@ -248,6 +250,7 @@ class Visit:
     ended_at: datetime | None = None  # checked out
     ended_by: int | None = None
     card_returned: bool | None = None
+    keep_days: int = KEEP_DAYS[0]     # days after the visit until the details are deleted; the host can choose longer
 
 
 @dataclass
@@ -356,8 +359,10 @@ class DemoRepo:
         return p
 
     def name(self, person_id: int) -> str:
-        """The person's name, decrypted."""
-        p = self.people[person_id]
+        """The person's name, decrypted. The door log can still point at a guest whose details are deleted."""
+        p = self.people.get(person_id)
+        if not p:
+            return "Deleted guest"
         return self.keys.active.decrypt_str(p.name_enc, f"person.name_enc:{p.ref}")
 
     def find_by_pnr(self, pnr: str) -> Person | None:
@@ -1272,7 +1277,7 @@ class DemoRepo:
         if p.org_id and self.orgs[p.org_id].agreement_ends < valid:     # never beyond the partner agreement
             valid = self.orgs[p.org_id].agreement_ends
         c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id,
-                 note=note, held=hold)
+                 note=note, held=hold, visit_id=visit.id if visit else None)
         self.cards.append(c)
         self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no)
         if hold:
@@ -1465,6 +1470,8 @@ class DemoRepo:
                   enc("host_email", host_email), enc("guest_phone", guest_phone), enc("guest_email", guest_email),
                   self.new_ticket_code(), first_day, day_end(last_day), zones, by.person_id, host_person_id)
         self._set_plate(v, plate)
+        v.keep_days = next((x.keep_days for x in reversed(self.visits) if x.person_id == guest.id and x.host_person_id == host_person_id
+                            and host_person_id is not None), KEEP_DAYS[0])     # a recurring guest stays one, for the same host
         self.visits.append(v)
         return v
 
@@ -1588,11 +1595,13 @@ class DemoRepo:
 
     def preregister_guest(self, host: Account, site: str, host_phone: str, host_email: str, guest_phone: str, guest_email: str, first_day: date, last_day: date,
                           name: str | None = None, company: str | None = None, plate: str | None = None,
-                          person_id: int | None = None) -> Visit:
+                          person_id: int | None = None, keep_days: int | None = None) -> Visit:
         """The host registers a guest before they come. It gives public areas, and parking when there is a number plate.
         No card and no access until the desk has met the guest. person_id is for one of the host's earlier guests."""
         if not self.may_preregister(host):
             raise PermissionError("You cannot pre-register guests")
+        if keep_days is not None and keep_days not in KEEP_DAYS:
+            raise ValueError(f"Choose one of {', '.join(map(str, KEEP_DAYS))} days")
         if not (host_email or "").strip() or not (guest_email or "").strip():
             raise ValueError("Write an e-mail address to the guest and to yourself: the ticket and the notice go there")
         if sum(v.preregistered and v.created_at > now() - timedelta(days=1) for v in self.hosted(host.person_id)) >= 20:
@@ -1606,6 +1615,8 @@ class DemoRepo:
         v = self._add_visit(host, site, self.name(host.person_id), host_phone, host_email, guest_phone, guest_email, first_day, last_day, zones, name, company, plate,
                             host.person_id, guest)
         v.preregistered, v.host_answer = True, "confirmed"
+        if keep_days is not None:
+            self._keep(v, keep_days)
         self.log(host.username, "guest pre-registered", f"visit {v.id}, {site}, {first_day} to {last_day}")
         return v
 
@@ -1627,6 +1638,54 @@ class DemoRepo:
         v.ended_at, v.ended_by = now(), host.person_id
         self.log(host.username, "expected guest cancelled", f"visit {v.id}")
         return v
+
+    # ---- how long a guest's details are kept
+    def _keep(self, v: Visit, days: int) -> None:
+        """Set the time on every visit this guest has made to this host, so they are deleted by the same rule."""
+        for x in self.visits:
+            if x.person_id == v.person_id and x.host_person_id == v.host_person_id:
+                x.keep_days = days
+
+    def keep_guest(self, host: Account, visit_id: int, days: int) -> Visit:
+        """The host marks a recurring guest, so their details are kept longer than the default, or goes back to it.
+        It never changes how long a card or access lasts."""
+        v = self._hosted(host, visit_id)
+        if days not in KEEP_DAYS:
+            raise ValueError(f"Choose one of {', '.join(map(str, KEEP_DAYS))} days")
+        if v.host_answer == "denied" and days != KEEP_DAYS[0]:
+            raise ValueError("You have said that you do not know this guest")
+        self._keep(v, days)
+        self.log(host.username, "guest details kept", f"visit {v.id}: {days} days after the visit")
+        return v
+
+    def delete_at(self, v: Visit) -> datetime | None:
+        """When the details of a visit are deleted: keep_days after check-out, or after the last day when the guest
+        never came. None while the guest has not been checked out."""
+        over = v.ended_at or (None if v.arrived_at else v.ends)
+        return over + timedelta(days=v.keep_days) if over else None
+
+    def delete_old_guests(self) -> int:
+        """Delete visits whose time is up, and guests with no visit left: name, cards, access and requests. main.py runs
+        it every hour. A guest who is blocked, or has an open security report, is kept until that is settled. The logs stay,
+        with numbers instead of names. Returns the number of visits deleted."""
+        held = {p.id for p in self.people.values() if p.blocked} | {x["person_id"] for x in self.security_reports if x["status"] == "open"}
+        old = [v for v in self.visits if v.person_id not in held and (at := self.delete_at(v)) and at <= now()]
+        if not old:
+            return 0
+        ids = {v.id for v in old}
+        self.visits = [v for v in self.visits if v.id not in ids]
+        gone = {v.person_id for v in old} - {v.person_id for v in self.visits}
+        gone = {i for i in gone if self.people[i].kind == "guest"}
+        cards = {c.id for c in self.cards if c.visit_id in ids or c.person_id in gone}
+        self.cards = [c for c in self.cards if c.id not in cards]
+        self.rights = [x for x in self.rights if x.person_id not in gone]
+        self.requests = [q for q in self.requests if q.person_id not in gone]
+        self.security_reports = [x for x in self.security_reports if x["card_id"] not in cards and x["person_id"] not in gone]
+        self.directory_links = [x for x in self.directory_links if x["person_id"] not in gone]
+        for i in gone:
+            del self.people[i]
+        self.log("system", "old guest details deleted", f"{len(old)} visits, {len(gone)} guests")
+        return len(old)
 
     # ---- guests and vehicles, for other systems (views/verify.py)
     def visits_open(self, client: VerifyClient, site: str | None) -> list[Visit]:

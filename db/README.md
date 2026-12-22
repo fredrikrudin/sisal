@@ -126,7 +126,6 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 | Issuers can read and change förarbevis clearances | [forarbevis](forarbevis.md#known-gaps) |
 | Nothing checks the clearance when an issuer orders a förarbevis | [forarbevis](forarbevis.md#known-gaps) |
 | A scan of a förarbevis shows zones instead of levels | [forarbevis](forarbevis.md#known-gaps) |
-| Nothing deletes old guest visits | [guests](guests.md#known-gaps) |
 | No application role can block a person or manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
 
 ## Adding or changing a script

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from .. import mailer
 from ..deps import Caller, user_caller
-from ..repo import last_day, today
+from ..repo import KEEP_DAYS, last_day, today
 
 router = APIRouter(prefix="/api/user")
 
@@ -89,6 +89,7 @@ def _hosted(r, v):
             "plate": r.visit_plate(v), "preregistered": v.preregistered, "host_answer": v.host_answer,
             "needs_answer": bool(v.arrived_at and not v.ended_at and v.host_answer is None),
             "guest_phone": r.visit_contacts(v)["guest_phone"], "guest_email": r.visit_contacts(v)["guest_email"],
+            "keep_days": v.keep_days, "delete_at": at.isoformat() if (at := r.delete_at(v)) else None,
             "ticket": v.mails.get("ticket"), "card_no": card.card_no if card else None}
 
 
@@ -100,7 +101,7 @@ def my_guests(request: Request, c: Caller = Depends(user_caller)):
     last = next((v for v in mine if v.preregistered), None)      # my own details, as I gave them last
     return {"visits": [_hosted(r, v) for v in mine[:50]], "may_preregister": r.may_preregister(c.account),
             "sites": [l["name"] for l in r.locations if l.get("code")], "home_site": r.people[c.account.person_id].home_site,
-            "today": today().isoformat(), "max_days": r.policy["guest_max_days"],
+            "today": today().isoformat(), "max_days": r.policy["guest_max_days"], "keep_choices": KEEP_DAYS,
             "phone": r.visit_host(last)["phone"] if last else "", "email": r.visit_contacts(last)["host_email"] if last else ""}
 
 
@@ -117,6 +118,7 @@ class PreregisterIn(BaseModel):
     first_day: date
     last_day: date
     plate: str | None = Field(default=None, max_length=15)
+    keep_days: int | None = None                  # for a recurring guest; None = as before, or the default
 
 
 def _guest_action(r, fn):
@@ -139,10 +141,22 @@ def preregister(body: PreregisterIn, request: Request, tasks: BackgroundTasks, c
     def add():
         """Save the visit, then send the ticket after the answer."""
         v = r.preregister_guest(c.account, body.site, body.phone, body.email, body.guest_phone, body.guest_email, body.first_day,
-                                body.last_day, body.name, body.company, body.plate, body.person_id)
+                                body.last_day, body.name, body.company, body.plate, body.person_id, body.keep_days)
         tasks.add_task(mailer.send, r, v, "ticket")
         return v
     return _guest_action(r, add)
+
+
+class KeepIn(BaseModel):
+    """One of KEEP_DAYS in repo.py."""
+    days: int
+
+
+@router.post("/guests/{vid}/keep")
+def keep(vid: int, body: KeepIn, request: Request, c: Caller = Depends(user_caller)):
+    """How long the details of a recurring guest of mine are kept after a visit."""
+    r = request.app.state.repo
+    return _guest_action(r, lambda: r.keep_guest(c.account, vid, body.days))
 
 
 class AnswerIn(BaseModel):

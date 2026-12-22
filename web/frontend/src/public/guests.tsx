@@ -19,9 +19,9 @@ import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bit
 type MyVisit = {
   id: number; person_id: number; guest: string; company: string | null; site: string; first_day: string; last_day: string; status: string
   plate: string | null; preregistered: boolean; host_answer: string | null; needs_answer: boolean; guest_phone: string; guest_email: string | null
-  ticket: string | null; card_no: string | null
+  ticket: string | null; card_no: string | null; keep_days: number; delete_at: string | null
 }
-type MyGuests = { visits: MyVisit[]; may_preregister: boolean; sites: string[]; home_site: string; today: string; max_days: number; phone: string; email: string }
+type MyGuests = { visits: MyVisit[]; may_preregister: boolean; sites: string[]; home_site: string; today: string; max_days: number; keep_choices: number[]; phone: string; email: string }
 
 const STATUS: Record<string, string> = { expected: "Expected", missed: "Never came", waiting: "At the desk", ready: "At the desk", on_site: "On site", overdue: "Not checked out", ended: "Ended" }
 const TICKET: Record<string, string> = { sent: "Ticket sent", failed: "Ticket could not be sent", not_set_up: "No ticket: e-mail is not set up" }
@@ -35,11 +35,22 @@ export function GuestsToAnswer() {
   return <Alert className="mb-6"><AlertDescription><span>{n === 1 ? "A guest of yours" : `${n} guests of yours`} came to the desk. <Link className="underline" to="/user/guests">See who, and acknowledge it</Link></span></AlertDescription></Alert>
 }
 
+/** How long a guest's details are kept after the visit. Longer than the default is for people who come back. */
+function KeepSelect({ value, choices, onChange, label, id }: { value: number; choices: number[]; onChange: (d: number) => void; label?: string; id?: string }) {
+  return (
+    <Select value={String(value)} onValueChange={(d) => onChange(Number(d))}>
+      <SelectTrigger id={id} size={label ? "sm" : "default"} className={label ? "" : "w-full"} aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectContent>{choices.map((d, i) => <SelectItem key={d} value={String(d)}>{d} days{i === 0 && " (default)"}</SelectItem>)}</SelectContent>
+    </Select>
+  )
+}
+
 /** The pre-registration form. again is an earlier guest. */
 function PreregisterDialog({ data, again, onClose, onDone }: { data: MyGuests; again: MyVisit | null; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ name: again?.guest ?? "", company: again?.company ?? "", guest_phone: again?.guest_phone ?? "", guest_email: again?.guest_email ?? "",
     site: data.home_site, phone: data.phone, email: data.email, first_day: data.today, last_day: data.today, plate: "" })
   const [car, setCar] = useState(false)
+  const [keep, setKeep] = useState(again?.keep_days ?? data.keep_choices[0])
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v })
@@ -47,7 +58,7 @@ function PreregisterDialog({ data, again, onClose, onDone }: { data: MyGuests; a
     && [f.email, f.guest_email].every((e) => e.includes("@")) && f.first_day && f.last_day >= f.first_day && (!car || f.plate.trim().length >= 2)
   async function save() {
     setErr(null); setBusy(true)
-    try { await api.post("/api/user/guests", { ...f, person_id: again?.person_id, plate: car ? f.plate : null }); onDone() }
+    try { await api.post("/api/user/guests", { ...f, person_id: again?.person_id, plate: car ? f.plate : null, keep_days: keep }); onDone() }
     catch (e) { setErr((e as Error).message); setBusy(false) }
   }
   const field = (k: keyof typeof f, label: string, type = "text", more: React.ComponentProps<typeof Input> = {}) => (
@@ -75,6 +86,9 @@ function PreregisterDialog({ data, again, onClose, onDone }: { data: MyGuests; a
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>{data.sites.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
             </Select></div>
+          <div className="grid gap-2 sm:col-span-2"><Label htmlFor="p-keep">Delete the guest's details after the visit</Label>
+            <KeepSelect id="p-keep" value={keep} choices={data.keep_choices} onChange={setKeep} />
+            <p className="text-muted-foreground text-xs">Choose longer for a recurring guest. It does not change how long the card works.</p></div>
           <label className="flex items-center gap-3 text-sm sm:col-span-2"><Switch checked={car} onCheckedChange={setCar} /><Car className="size-4" /> The guest comes by car and needs parking</label>
           {car && field("plate", "Number plate", "text", { maxLength: 15, placeholder: "ABC 123", className: "font-mono uppercase" })}
         </form>
@@ -114,7 +128,7 @@ export function UserGuests() {
       ))}
       <Card className="py-0">
         {data.visits.length > 0 && <Table>
-          <TableHeader><TableRow><TableHead>Guest</TableHead><TableHead>Site and days</TableHead><TableHead>Parking</TableHead><TableHead>Status</TableHead><TableHead /></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Guest</TableHead><TableHead>Site and days</TableHead><TableHead>Parking</TableHead><TableHead>Status</TableHead><TableHead>Details kept after the visit</TableHead><TableHead /></TableRow></TableHeader>
           <TableBody>{data.visits.map((v) => (
             <TableRow key={v.id}>
               <TableCell><div className="font-medium">{v.guest}</div><div className="text-muted-foreground text-xs">{v.company}</div></TableCell>
@@ -122,6 +136,9 @@ export function UserGuests() {
               <TableCell className="font-mono text-sm">{v.plate}</TableCell>
               <TableCell><StatusBadge status={v.status} label={STATUS[v.status]} />
                 <div className="text-muted-foreground mt-1 text-xs">{v.host_answer === "denied" ? "You don't know this guest" : v.status === "expected" && v.ticket ? TICKET[v.ticket] : ""}</div></TableCell>
+              <TableCell>{v.host_answer === "denied" ? <span className="text-sm">{v.keep_days} days</span>
+                : <KeepSelect value={v.keep_days} choices={data.keep_choices} label={`Keep the details of ${v.guest}`} onChange={(d) => void act(`/api/user/guests/${v.id}/keep`, { days: d })} />}
+                {v.delete_at && <div className="text-muted-foreground mt-1 text-xs">Will be deleted {fmtDate(v.delete_at)}</div>}</TableCell>
               <TableCell className="text-right">
                 {v.status === "expected" && <Button variant="outline" size="sm" onClick={() => void act(`/api/user/guests/${v.id}/cancel`)}><X /> Cancel visit</Button>}
                 {data.may_preregister && !openFor.has(v.person_id) && v.host_answer !== "denied" && <Button variant="outline" size="sm" onClick={() => setForm({ again: v })}>Invite again</Button>}

@@ -145,11 +145,11 @@ function TempMatrix({ validTo }: { validTo: string }) {
   )
 }
 
-/** Where other cards have the photo: GUEST, and with parking a car and its number plate, readable through a windscreen. */
+/** Where other cards have the photo: GUEST across the whole width, taller when there is no car below it. With parking also the car and its number plate, readable through a windscreen. */
 function GuestMark({ plate }: { plate?: string | null }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, color: INK }}>
-      <div style={{ fontFamily: cond, fontSize: 32, lineHeight: "32px", fontWeight: 700, letterSpacing: 1 }}>GUEST</div>
+      <div style={{ fontFamily: cond, fontSize: 40, lineHeight: "40px", fontWeight: 700, transform: plate ? undefined : "scaleY(1.9)" }}>GUEST</div>
       {plate && (
         <>
           <svg role="img" aria-label="Parking allowed" width={62} height={34} viewBox="0 0 62 34">
