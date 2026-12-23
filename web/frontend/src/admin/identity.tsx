@@ -50,7 +50,7 @@ export function IdentityCheck({ personId }: { personId: number }) {
           <figure className="grid justify-items-center gap-1">
             {d.photo
               ? <img src={d.photo} alt={`Photo on file of ${f.name}`} className="h-[130px] w-[98px] rounded object-cover" />
-              : <div className="bg-muted text-muted-foreground flex h-[130px] w-[98px] items-center justify-center rounded text-center text-xs">No approved photo</div>}
+              : <div className="bg-muted text-muted-foreground flex h-[130px] w-[98px] items-center justify-center rounded text-center text-xs">No approved picture</div>}
             <figcaption className="text-muted-foreground text-xs">Photo on file</figcaption>
           </figure>
         )}
@@ -70,7 +70,7 @@ export function IdentityCheck({ personId }: { personId: number }) {
       </div>
       <p className="text-muted-foreground text-xs">
         Compare the face with the photo, and the name and birth date with their ID document. Ask for something only they know, such as their company or old card number.
-        {d.photo_status === "new" && " Their new photo is still waiting for review."}
+        {d.photo_status === "new" && " A new picture of them is waiting for approval."}
       </p>
       <LicenceCheck personId={personId} />
     </section>

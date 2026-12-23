@@ -98,10 +98,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 async def _clean_up(app: FastAPI) -> None:
-    """Every hour: delete the details of guests and the log entries whose time is up, and check that the log is whole.
+    """Every hour: delete the details of guests, the pictures and the log entries whose time is up, and check that the log is whole.
     An error in one job does not stop the others, and the next hour tries again."""
     repo = app.state.repo
-    jobs = (("Old guest details could not be deleted", repo.delete_old_guests), ("Old log entries could not be deleted", repo.delete_old_log),
+    jobs = (("Old guest details could not be deleted", repo.delete_old_guests), ("Old pictures could not be deleted", repo.delete_old_photos),
+            ("Old log entries could not be deleted", repo.delete_old_log),
             ("The security log could not be checked", lambda: _check_log(repo)))
     while True:
         for problem, job in jobs:

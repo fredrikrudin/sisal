@@ -20,6 +20,7 @@ import { VisitFacts, type Visit } from "./visit"
 import { CardDialog } from "./cards"
 import { DirectoryLinks, type DirectoryDefaults, type DirectoryLink } from "./directory-links"
 import { PermitActions } from "./permits"
+import { PersonPicture } from "./photo"
 import { EnrolmentDialog, type PersonAccount } from "./enrolment"
 import { IssueActions } from "./issue"
 import { useAuth } from "@/lib/auth"
@@ -129,6 +130,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   : <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockOpen(true) }}><Ban /> Block</Button>)}
               </div>
               {p.visit && <VisitFacts visit={p.visit} />}
+              {p.kind !== "guest" && <PersonPicture key={p.id} personId={p.id} name={p.name} version={p.cards.map((c) => c.id + c.status).join()} onChanged={() => void reload()} />}
               {!p.blocked && (!p.visit || !["ended", "overdue"].includes(p.visit.status)) && (
                 <IssueActions personId={p.id} name={p.name} kind={p.kind} hasActiveCard={p.cards.some((c) => c.kind === "id" && c.status === "active")}
                   cardOnWay={p.cards.some((c) => c.kind === "id" && ["ordered", "approved", "produced"].includes(c.status))}

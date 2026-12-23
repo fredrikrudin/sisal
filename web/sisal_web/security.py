@@ -26,18 +26,30 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), "
-                          "publickey-credentials-get=(self), publickey-credentials-create=(self)",
+                          "publickey-credentials-get=(self), publickey-credentials-create=(self)",   # admin: see headers()
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "X-Frame-Options": "DENY",
 }
 
+
+
+def headers(portal: str | None) -> dict[str, str]:
+    """The security headers for a host. Only the admin site may use a camera, for the picture on the card."""
+    if portal != "admin":
+        return HEADERS
+    return {**HEADERS, "Permissions-Policy": HEADERS["Permissions-Policy"].replace("camera=()", "camera=(self)")}
+
+
+# Addresses that take a picture, and so a larger request than the rest: at most 2 MB, sent as base64
+PICTURES = {"/api/settings/branding/logo", "/api/admin/photos"}
 PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
 # Look-ups of protected data that go in the security log. The repo itself logs shown personnummer, identity checks and
 # staff scans.
 READS = {
     "/api/admin/people": "people searched", "/api/admin/people/{pid}": "person opened", "/api/admin/cards/{card_id}": "card opened", "/api/admin/cards/{card_id}/consent": "consent opened",
+    "/api/admin/people/{pid}/photos": "pictures opened", "/api/admin/photos": "pictures to review opened",
     "/api/admin/cards": "card queue opened", "/api/admin/requests": "access requests opened",
     "/api/admin/guests": "guests opened", "/api/admin/security-reports": "security reports opened", "/api/admin/log": "log opened",
     "/api/verify/v1/guests": "guests read by a system", "/api/verify/v1/vehicle": "vehicle looked up by a system",
@@ -166,13 +178,13 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             if has_body and not ctype.startswith("application/json"):
                 return _deny(415, "Send JSON")
             size = request.headers.get("content-length")
-            limit = 3 * 1024 * 1024 if path == "/api/settings/branding/logo" else 64 * 1024
+            limit = 3 * 1024 * 1024 if path in PICTURES else 64 * 1024
             if "transfer-encoding" in request.headers or (size and (not size.isdigit() or int(size) > limit)):
                 return _deny(413, "Too large")
         request.state.portal = portal
         request.state.ip = client_ip(request, s)
         response = await call_next(request)
-        for k, v in HEADERS.items():
+        for k, v in headers(portal).items():
             response.headers.setdefault(k, v)
         if path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")   # only the logo sets its own

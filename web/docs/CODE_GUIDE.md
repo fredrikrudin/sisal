@@ -76,6 +76,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `personnummer.py` | Checks personnummer and samordningsnummer |
 | `directory_ids.py` | Checks AD, Entra ID and other directory IDs |
 | `branding.py` | Turns an uploaded logo into safe PNGs |
+| `photos.py` | Checks a picture for the card and makes the JPEG that is stored |
 | `seclog.py` | The security log: entries, hash chain, retention, and the copy to a log server |
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
@@ -94,6 +95,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Issuers** are admins with a narrower role. A new admin function must either use `full_admin_caller` or check `in_scope()`.
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
 - **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. Never change an earlier answer.
+- **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
 - **Log** every change with `repo.log()`, and refusals with `result="denied"`. `EdgeMiddleware` adds the IP address, and logs refused requests, look-ups listed in `READS` and admin changes that the repo did not log. A new page that shows personal data needs a line in `READS` ([SECURITY_LOG.md](SECURITY_LOG.md)). A full personnummer is read only through `read_pnr()`, which needs a reason.
@@ -124,6 +126,12 @@ A USB scanner types like a keyboard. `lib/scanner.ts` listens for fast typing on
 
 A scan never changes anything by itself. It finds a card or a visit, and the ordinary buttons and rules take over.
 
+## Camera at the desk
+
+`lib/camera.ts` starts and stops the camera, explains errors and calculates the frame. `admin/photo.tsx` has the dialog (`PhotoDialog`), the choice in the card form (`PhotoChoice`) and the comparison for the approver. The still is taken from the video into a canvas in the browser, and only the framed part is sent, after OK. The server checks and encodes it again in `photos.py`. Requests larger than 64 KB are allowed only for the addresses in `PICTURES` in `security.py`, and nginx has the same list.
+
+To try it without a camera, start Chrome with `--use-fake-device-for-media-stream`.
+
 ## Tests
 
 From `web/`:
@@ -132,6 +140,7 @@ From `web/`:
 python -m pytest -q tests                 # rules and security, on demo data
 (cd frontend && npm run test:pnr)         # the personnummer rules in the browser code
 (cd frontend && npm run test:scanner)     # reading scans, and the scanner test
+(cd frontend && npm run test:camera)      # framing the picture, and what is said when a camera fails
 (cd frontend && npm run lint && npm run build)
 ```
 

@@ -94,13 +94,51 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 - **Scan page (no sign-in):** green **Active** with the card number and the zones right now, or red **Not active** with a button to call security. Ended, blocked and unknown cards look the same, and the page never shows the name, the photo or the reason. Checks are rate limited and logged without the IP address.
 - **Staff: show photo** opens the same card on the admin host (passkey sign-in), with the photo and the reason. That check is logged.
 - **Preview:** admins see the front and back under Card printing and on each person. Users see their own cards under Cards, and cannot print them.
-- **Steps, as in `issued_cards.sql`:** ordered → approved → printed → handed over (active). The person who ordered the card, and the person who gets it, cannot approve it. Nobody handles their own card. A blocked person, an order not yet approved, or a missing approved photo stops the print.
+- **Steps, as in `issued_cards.sql`:** ordered → approved → printed → handed over (active). The person who ordered the card, and the person who gets it, cannot approve it. Nobody handles their own card. A blocked person, an order not yet approved, or a missing or unapproved [picture](#the-picture-on-the-card) stops the print.
 - **Print:** the server first logs the print and freezes the layout, so the card says exactly what was recorded and can never be changed afterwards (`printed_enc`). The browser then prints the front and back as two portrait CR80 pages. Card printers such as Zebra, Evolis and HID Fargo take CR80 as the paper size; turn on duplex. A reprint, for example after a printer jam, is allowed until the hand-over and is logged with a count. An active card is never reprinted; issue a new card instead. See [docs/sample-card-print-CR80.pdf](docs/sample-card-print-CR80.pdf).
 - **Hand-over** needs the holder's [consent](#consent-from-the-card-holder) and an ID check (passport, national ID card or driving licence). It activates the card and ends any older card of the same kind.
 
 | Front, employee | Front, contractor | Back | Scan: active | Scan: not active |
 | --- | --- | --- | --- | --- |
 | ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
+
+## The picture on the card
+
+The desk takes the picture with a **camera attached to the computer**, such as an ordinary USB webcam, or imports a file. Admins and issuers can do it, for people at their site.
+
+| Step | What happens |
+|---|---|
+| 1. Take or import | A live picture with an oval for the face, and **Take picture**. Or **Import a file instead** (JPEG, PNG or WebP). With several cameras there is a list, and the computer remembers the choice |
+| 2. OK? | The picture as it will be on the card. Drag it, or come closer. **OK, use it** stores it. **Take a new one** goes back. Nothing leaves the browser before OK |
+| 3. Stored or new | The form for issuing or reissuing a card asks: **Use the stored picture**, with its date, or **Use a new picture** |
+| 4. Approval | Whoever approves the card sees the stored and the new picture side by side, and approves both in one step, or rejects the picture |
+
+| Take | OK? |
+| --- | --- |
+| ![Live picture with an oval for the face](docs/screenshots/118-take-picture.png) | ![Is the picture OK?](docs/screenshots/119-picture-ok.png) |
+| **Stored or new, when reissuing** | **Approval** |
+| ![The choice in the reissue form](docs/screenshots/120-reissue-picture.png) | ![Stored and new picture side by side](docs/screenshots/121-approve-picture.png) |
+
+- **Nobody approves a picture they took**, and nobody takes their own. Otherwise one person at the desk could put a stranger's face on someone's card. This follows the setting *second approver for cards*: when it is off, a new picture is stored at once.
+- The stored picture is used until the new one is approved. A picture can also be taken from the person's panel, without a card. Then it waits under **Card printing → New pictures**.
+- A card on its way can get another picture until it is printed (**New picture for this card**). A printed card never changes.
+- Someone without a stored picture needs one before the first card is ordered. **Guests have no picture.**
+- **Stored:** a new JPEG of at most 600 × 800 pixels, encrypted. The time, place and other data in an imported file are dropped. SISAL does no face recognition.
+- **Deleted:** a rejected picture at once. A replaced one, or one that was never approved, after 30 days, but never while a card with it is in use. The stored picture stays with the person.
+- **Logged:** taken, imported, approved, rejected, deleted and looked at, with numbers and never names.
+- The picture is taken before the holder answers about [consent](#consent-from-the-card-holder), which comes at the hand-over at the latest. Tell your data protection officer.
+
+![New pictures that wait for approval](docs/screenshots/122-new-pictures.png)
+
+### Setting up the camera
+
+- **The page must use https.** Browsers allow no camera otherwise, except on `localhost`.
+- The first time, the browser asks. Choose **Allow**. On managed computers, IT can allow it for the admin site in advance (`VideoCaptureAllowedUrls` in Chrome and Edge).
+- Close Teams, Zoom and other programs that use the camera. SISAL says so if the camera is busy.
+- Only the admin site may use a camera. The public site tells the browser to refuse it (`Permissions-Policy`). In nginx, the name of the admin site is in the `$sisal_camera` map in `sisal.conf`; change it together with `server_name`.
+- At least 640 × 480 pixels works. Full HD is better.
+
+This has been tested with simulated cameras in Chromium, **not yet with a real webcam**. Database: [`db/card_photo.sql`](../db/card_photo.md).
 
 ## Consent from the card holder
 
@@ -514,7 +552,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # security, rule, card, guest, scan, enrolment, logo, verification, issuer and security log tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, picture, guest, scan, enrolment, logo, verification, issuer and security log tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 

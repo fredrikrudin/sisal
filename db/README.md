@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 24")]
+  central[("Central database<br/>scripts 1 to 25")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -70,10 +70,11 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 22 | [consent](consent.md) | Consent saved with the card, notice about logging |
 | 23 | [security_log](security_log.md) | The security log (NIS2), protection of all logs, retention time |
 | 24 | [guest_scan](guest_scan.md) | Check guests in and out by scan, a setting |
+| 25 | [card_photo](card_photo.md) | Pictures from a camera or a file, stored or new at reissue |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql`, `consent.sql` and `security_log.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql` and `card_photo.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql
@@ -150,10 +151,12 @@ Read the **last** version. The first one is no longer in use.
 | `prepare_site()` | 8 | 13 cards_to_doors |
 | `fetch_package()` | 8 | 9 sync_roles_and_priorities |
 | `order_card()` | 11 | 12 card_zones |
-| `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests |
-| `work_ends()`, `protect_card()` | 11 | 21 guests |
+| `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests, 25 card_photo |
+| `review_photo()` | 11 | 25 card_photo |
+| `work_ends()` | 11 | 21 guests |
+| `protect_card()` | 11 | 21 guests, 25 card_photo |
 | `fill_card_zones()` | 12 | 21 guests |
-| `card_print_data()` | 12 | 15 card_scan |
+| `card_print_data()` | 12 | 15 card_scan, 25 card_photo |
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
 
 ## Known gaps

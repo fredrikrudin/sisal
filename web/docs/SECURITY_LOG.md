@@ -30,9 +30,9 @@ Two things that are often said are not in the regulation:
 |---|---|
 | Sign-in | Signed in and out, failed sign-in and why, account locked, sign-in methods and enrolment codes |
 | Refused | Calls without a sign-in or a right, the wrong site, cross-site calls, unknown hosts, wrong API keys, too many attempts |
-| Change | Cards, access, blocks, clearances and settings, with the old and new value for the security policy |
+| Change | Cards, pictures for cards, access, blocks, clearances and settings, with the old and new value for the security policy |
 | Admin action | Everything else that is changed on the admin site, so that no use of admin rights is missed |
-| Look-up | A person, card, guest list, approval list, security report or the log is opened, a personnummer is shown, an identity check is done, or a system reads guests |
+| Look-up | A person, their pictures, a card, guest list, approval list, security report or the log is opened, a personnummer is shown, an identity check is done, or a system reads guests |
 | System | Start and stop, server errors, deleted old entries, problems with the log itself |
 
 Each entry has a number, the time in UTC, the account or system, the IP address, the site (public or admin), the result and a short detail.
