@@ -17,6 +17,7 @@ DEMO = {
     "adm-erik": ("admin",    None,                 None),     # admins have no password: enrol a passkey
     "adm-lisa": ("admin",    None,                 None),
     "adm-sara": ("admin",    None,                 None),     # issuer: guard at Site North
+    "adm-maja": ("admin",    None,                 None),     # full admin with the setup right, Site South only
 }
 # One-time enrolment codes, as the service desk would hand over after an ID check. In production a
 # code lives 30 minutes; the demo ones last 30 days. adm-erik's comes from the setup script.
@@ -25,6 +26,7 @@ DEMO_ENROL = {
     "adm-lisa": "B3RG4-ADM1N-K8W2R-2026Q",
     "omar":     "0MAR5-N3WVS-R7KQ2-2026Q",
     "adm-sara": "S4RA7-GVARD-N7KQ2-2026Q",
+    "adm-maja": "M4JA8-S0VTH-W3KQ2-2026Q",
 }
 # Demo key for the card verification API (demo only; real keys are random and shown once)
 DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
@@ -45,6 +47,8 @@ def seed(repo: DemoRepo) -> None:
         {"name": "Technical", "color": "#B3246F", "min_factors": 1, "card": "D"},
         {"name": "Parking", "color": "#3B2A80", "min_factors": 1, "card": "E"},
         {"name": "High security", "color": "#ef4444", "min_factors": 2, "card": None},
+        # A zone that only Site South has. Its letter is that of Common areas, so the card needs no new one
+        {"name": "Harbour", "color": "#F7C600", "min_factors": 1, "card": "A", "site": "Site South", "issuers": True},
     ]
     # The five printed tiles of the agreed card design (card_zone, the colours in card_zones.sql)
     repo.card_zones = [
@@ -76,9 +80,9 @@ def seed(repo: DemoRepo) -> None:
         {"id": 5, "name": "B1 turnstile", "kind": "turnstile", "zone": "Office", "place": "Building B1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
     ]
     repo.groups = [
-        {"id": 1, "name": "Building A1, not server room", "include": ["Building A1"], "exclude": ["Server room 102"], "doors": 2},
-        {"id": 2, "name": "Blue parking", "include": ["type: parking", "label: blue"], "exclude": [], "doors": 1},
-        {"id": 3, "name": "Server room", "include": ["Building A1", "zone: High security"], "exclude": [], "doors": 1},
+        {"id": 1, "name": "Building A1, not server room", "include": ["Building A1"], "exclude": ["Server room 102"], "doors": 2, "site": "Site North"},
+        {"id": 2, "name": "Blue parking", "include": ["type: parking", "label: blue"], "exclude": [], "doors": 1, "site": "Site North"},
+        {"id": 3, "name": "Server room", "include": ["Building A1", "zone: High security"], "exclude": [], "doors": 1, "site": "Site North"},
     ]
     # Card types of the agreed design: band colour, guilloche tint and the label under the name
     repo.designs = [
@@ -108,17 +112,17 @@ def seed(repo: DemoRepo) -> None:
     omar = repo.add_person("Omar Haddad", "19920330-4325", "employee", "Site South")
     for p, role in ((anna, "Security coordinator"), (erik, "Facilities manager"), (lisa, "Site manager"), (omar, "Technician")):
         p.role = role
-    org = Org(1, "Nordbygg AB", t + timedelta(days=200), 12, ["Office", "Technical"], "CC-4410", 2500)
+    org = Org(1, "Nordbygg AB", t + timedelta(days=200), 12, ["Office", "Technical"], "CC-4410", 2500, sites=["Site North", "Site South"])
     repo.orgs[org.id] = org
     pia = repo.add_person("Pia Nordin", None, "external", "Site North", org.id)
     jon = repo.add_person("Jonas Ek", None, "external", "Site North", org.id)
     sam = repo.add_person("Sami Laine", None, "external", "Site North", org.id)
 
-    def acct(username, person, org_id=None, admin_kind=None, may_setup=False, admin_role="admin", scope_site=None):
+    def acct(username, person, org_id=None, admin_kind=None, may_setup=False, admin_role="admin", scope_sites=None, until=None):
         """A demo account for a person, with the password and TOTP secret from DEMO."""
         kind, pw, secret = DEMO[username]
         a = Account(repo.next_id(), username, kind, person.id, repo.next_id(), ph.hash(pw) if pw else None,
-                    org_id=org_id, admin_kind=admin_kind, may_setup=may_setup, admin_role=admin_role, scope_site=scope_site)
+                    org_id=org_id, admin_kind=admin_kind, may_setup=may_setup, admin_role=admin_role, scope_sites=scope_sites, admin_until=until and (t + timedelta(days=until)).date())
         if secret:
             a.totp_enc = k.encrypt(secret, f"account.totp_enc:{a.ref}")
         repo.accounts[a.id] = a
@@ -126,8 +130,8 @@ def seed(repo: DemoRepo) -> None:
 
     acct("anna", anna)
     acct("partner", pia, org_id=org.id)
-    acct("adm-erik", erik, admin_kind="personal", may_setup=True)
-    lisa_adm = acct("adm-lisa", lisa, admin_kind="personal")
+    acct("adm-erik", erik, admin_kind="personal", may_setup=True, until=80)
+    lisa_adm = acct("adm-lisa", lisa, admin_kind="personal", until=150)
     erik_adm = repo.account_by_username("adm-erik")
     omar_acc = acct("omar", omar)
     # Own company and partner directories; people inherit tenant ID and AD domain unless they have their own
@@ -150,11 +154,15 @@ def seed(repo: DemoRepo) -> None:
     ]
     sara = repo.add_person("Sara Lund", "19880707-1124", "employee", "Site North")
     sara.role = "Security guard"
-    sara_adm = acct("adm-sara", sara, admin_kind="personal", admin_role="issuer", scope_site="Site North")
+    sara_adm = acct("adm-sara", sara, admin_kind="personal", admin_role="issuer", scope_sites=["Site North"], until=60)
+    maja = repo.add_person("Maja Ström", "19830512-1231", "employee", "Site South")
+    maja.role = "Site security manager"
+    maja_adm = acct("adm-maja", maja, admin_kind="personal", may_setup=True, scope_sites=["Site South"], until=200)
+    repo.issue_enrolment(maja_adm, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-maja"])
     repo.issue_enrolment(sara_adm, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-sara"])
     repo.issue_enrolment(erik_adm, None, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-erik"])
     repo.issue_enrolment(lisa_adm, erik_adm, "national_id", "first", timedelta(days=30), DEMO_ENROL["adm-lisa"])
-    repo.add_verify_client("Reception tablet, Site North", ["reason"], "setup", DEMO_VERIFY_KEY)
+    repo.add_verify_client("Reception tablet, Site North", ["reason"], "setup", DEMO_VERIFY_KEY, sites=["Site North"])
     repo.add_verify_client("Training system (demo)", ["permit_clearance"], "setup", DEMO_TRAINING_KEY)
     repo.issue_enrolment(omar_acc, erik_adm, "driving_licence", "first", timedelta(days=30), DEMO_ENROL["omar"])
 
@@ -194,7 +202,7 @@ def seed(repo: DemoRepo) -> None:
                               (omar, "Operations", "Site South", 1), (omar, "Technical", "Site South", 1),
                               (anna, "Office", "Site North", 1), (anna, "Parking", "Site North", 1), (erik, "Office", "Organisation", 1),
                               (erik, "High security", "Server room 102", 2), (lisa, "Office", "Site South", 1),
-                              (omar, "Office", "Site South", 1), (pia, "Office", "Site North", 1), (pia, "Technical", "Site North", 1),
+                              (omar, "Office", "Site South", 1), (maja, "Office", "Site South", 1), (erik, "Harbour", "Site South", 1), (pia, "Office", "Site North", 1), (pia, "Technical", "Site North", 1),
                               (jon, "Office", "Site North", 1)):
         repo.rights.append(Right(repo.next_id(), p.id, zone, place, t + timedelta(days=365 if zone == "Common areas" else random.Random(f"{p.id}{zone}").randint(100, 300)), f))
 
@@ -213,6 +221,7 @@ def seed(repo: DemoRepo) -> None:
     repo.requests += [
         Request(repo.next_id(), anna.id, "Access: Technical", "Site North", "Maintenance of the ventilation project", anna.id, created_at=t - timedelta(hours=5)),
         Request(repo.next_id(), sam.id, "Access: Office", "Site North", "New external staff member", pia.id, cost_center="CC-4410", created_at=t - timedelta(days=1)),
+        Request(repo.next_id(), anna.id, "Access: Harbour", "Site South", "Safety round at the quay", anna.id, created_at=t - timedelta(hours=3)),
         Request(repo.next_id(), omar.id, "Access: High security", "Server room 102", "On-call rota for the server room", omar.id, created_at=t - timedelta(hours=2)),
     ]
 
@@ -228,11 +237,15 @@ def seed(repo: DemoRepo) -> None:
         repo.events.append(Event(t - timedelta(minutes=37 * (60 - i)), p.id, door["name"], "allow" if ok else "deny", reason))
     repo.events.append(Event(t - timedelta(minutes=4), None, "Server room 102", "deny", "unknown card"))
 
+    until = lambda username: repo.account_by_username(username).admin_until.isoformat()
     repo.admin_rights = [
-        {"id": 1, "account": "adm-erik", "role": "Chief", "place": "Organisation", "valid_to": (t + timedelta(days=80)).date().isoformat(), "given_by": "setup", "confirmed_by": "adm-lisa"},
-        {"id": 2, "account": "adm-lisa", "role": "Site administrator", "place": "Site South", "valid_to": (t + timedelta(days=150)).date().isoformat(), "given_by": "adm-erik", "confirmed_by": None},
-        {"id": 3, "account": "adm-sara", "role": "Issuer (guard)", "place": "Site North", "valid_to": (t + timedelta(days=60)).date().isoformat(), "given_by": "adm-lisa", "confirmed_by": None},
+        {"id": 1, "account": "adm-erik", "role": "admin", "setup": True, "sites": None, "valid_to": until("adm-erik"), "given_by": "setup", "confirmed_by": "adm-lisa", "status": "active"},
+        {"id": 2, "account": "adm-lisa", "role": "admin", "setup": False, "sites": None, "valid_to": until("adm-lisa"), "given_by": "adm-erik", "confirmed_by": None, "status": "waiting"},
+        {"id": 3, "account": "adm-sara", "role": "issuer", "setup": False, "sites": ["Site North"], "valid_to": until("adm-sara"), "given_by": "adm-lisa", "confirmed_by": None, "status": "waiting"},
+        {"id": 4, "account": "adm-maja", "role": "admin", "setup": True, "sites": ["Site South"], "valid_to": until("adm-maja"), "given_by": "adm-erik", "confirmed_by": "adm-lisa", "status": "active"},
     ]
+    # Site South is stricter than the default: shorter visits
+    repo.site_policy["Site South"] = {"guest_max_days": 14}
     repo.emergency_sessions = [
         {"id": 1, "account": "adm-emergency-1", "at": t - timedelta(days=2), "reason": "Main admin locked out during door controller outage", "reviewed_by": None},
     ]

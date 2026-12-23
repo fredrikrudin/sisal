@@ -9,6 +9,7 @@ Guests and their visits: who they visit, a phone number to that person, a tempor
 | Data class added | `guest` |
 | Next | [consent](consent.md) |
 | Role added | `app_api`, for other systems that ask about guests and vehicles |
+| Changed later by | [guest_scan](guest_scan.md) and [sites](sites.md): settings, zones, blocks and e-mail server per site |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f guests.sql

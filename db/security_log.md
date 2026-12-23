@@ -8,6 +8,7 @@ The security log for NIS2: every sign-in, refused attempt, change, admin action 
 | Needs | [guests](guests.md). It runs after [consent](consent.md), but does not use it. **Set `app.actor_id` first**, or the script fails |
 | Same rules in the app | [`web/sisal_web/seclog.py`](../web/sisal_web/seclog.py) computes the same hashes |
 | Background | [Security log (NIS2)](../web/docs/SECURITY_LOG.md): the rules, what is logged, and what must be logged outside SISAL |
+| Changed later by | [sites](sites.md): each entry says which site it belongs to, and the site's admins can read it |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f security_log.sql
@@ -29,7 +30,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f security_log.s
 | `set_log_retention(months)` | `app_admin` with the right `admin` `update` everywhere |
 | `delete_old_security_log()` | `app_sync`, every night |
 
-Reading `security_event` needs `app_admin` and the right `log` `read` everywhere, as for the change history.
+Reading `security_event` needs `app_admin` and the right `log` `read` everywhere. Since [sites](sites.md), the right at one site is enough for the entries of that site.
 
 ## Rules worth knowing
 
@@ -40,7 +41,7 @@ Reading `security_event` needs `app_admin` and the right `log` `read` everywhere
 - **A shorter retention time waits 30 days** before it deletes anything extra, so that a hijacked admin account cannot wipe its traces.
 - The triggers stop the owner of the tables too, but the owner and a superuser can turn them off and rebuild the chain. Only the copy on another server shows that. See [the copy](../web/docs/SECURITY_LOG.md#the-copy-on-another-server).
 
-The hash is the SHA-256 of these values in UTF-8, separated by the character U+001F: previous hash, `seq`, time (`2026-12-23T08:00:00.000000Z`), category, event, result, who, IP, portal and detail. The first entry has 64 zeros as the previous hash.
+The hash is the SHA-256 of these values in UTF-8, separated by the character U+001F: previous hash, `seq`, time (`2026-12-23T08:00:00.000000Z`), category, event, result, who, IP, portal, detail and, since [sites](sites.md), the site. The first entry has 64 zeros as the previous hash.
 
 ## Every night
 

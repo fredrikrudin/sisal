@@ -9,19 +9,29 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .. import consent, mailer
-from ..deps import Caller, admin_caller, full_admin_caller, settings_caller
+from ..deps import Caller, admin_caller, full_admin_caller, org_settings_caller
 from ..repo import Account, clean_email, last_day, now, qr_path, today
 
 router = APIRouter(prefix="/api/admin")
 SCANNER_TEST = "SISAL-TEST:https://sisal.test/0123456789/azqwyAZQWY_?&"
 
 
-def _person(r, p, full=False, issuer=False):
-    """A person for JSON. full adds cards, access, door events and accounts. issuer leaves out what an issuer may
-    not see."""
-    out = {"id": p.id, "name": r.name(p.id), "kind": p.kind, "home_site": p.home_site, "blocked": p.blocked,
-           "org": r.orgs[p.org_id].name if p.org_id else None, "has_pnr": p.pnr_enc is not None}
+def _person(r, p, admin, full=False):
+    """A person for JSON. full adds cards, access, door events and accounts. An issuer gets less, and so does an admin of
+    another site than the person's own (limited): only what concerns that admin's sites."""
+    issuer, limited = r.is_issuer(admin), not r.in_scope(admin, p.id)
+    mine = r.site_names(admin)
+    out = {"id": p.id, "name": r.name(p.id), "kind": p.kind, "home_site": p.home_site, "blocked": p.blocked, "limited": limited,
+           "blocked_sites": [s for s in p.blocked_sites if s in mine],
+           "org": r.orgs[p.org_id].name if p.org_id else None, "has_pnr": p.pnr_enc is not None and not limited}
+    if full and limited:
+        return out | {"cards": [], "accounts": [], "sites": mine,
+                      "rights": [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)
+                                 if r.access_here(admin, x.place)],
+                      "events": [{"at": e.at.isoformat(), "door": e.door, "result": e.result, "reason": e.reason}
+                                 for e in r.events_of(p.id, 1000) if r.event_in_scope(admin, e)][:20]}
     if full:
+        out["sites"] = mine
         v = r.last_visit(p.id)
         out["visit"] = _visit(r, v) if v else None
         out["cards"] = [{"id": c.id, "card_no": c.card_no, "status": c.status, "design": c.design, "kind": c.kind,
@@ -33,12 +43,12 @@ def _person(r, p, full=False, issuer=False):
         if issuer:                    # cards and access only: no door log, no personnummer
             del out["events"]
             out["has_pnr"] = False
-            if not r.policy["issuer_enrolment"]:          # user accounts only, and only when the setting is on
+            if not r.policy_for(p.home_site)["issuer_enrolment"]:          # user accounts only, and only when the setting is on
                 return out
         if not issuer:
             out["directory_links"] = r.links_of(p.id)
             out["directory_defaults"] = r.org_directory(p.id)      # what links inherit unless they have their own
-        out["accounts"] = [{"username": a.username, "kind": a.kind, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
+        out["accounts"] = [{"username": a.username, "kind": a.kind, "status": a.status, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
                             "code_pending": any(e.account_id == a.id and e.used_at is None and e.expires_at > now()
                                                 for e in r.enrolments)}
                            for a in r.accounts.values() if a.person_id == p.id and not (issuer and a.kind == "admin")]
@@ -64,38 +74,42 @@ def _visit(r, v):
 
 @router.get("/dashboard")
 def dashboard(request: Request, c: Caller = Depends(full_admin_caller)):
-    """Counts and the ten latest door events, for the overview."""
-    r = request.app.state.repo
-    return {"pending": len(r.pending_requests()),
-            "security_reports": sum(x["status"] == "open" for x in r.security_reports),
-            "blocked": sum(p.blocked for p in r.people.values()),
-            "active_cards": sum(x.status == "active" for x in r.cards),
-            "denied_today": sum(e.result == "deny" for e in r.events),
-            "unreviewed_emergency": sum(not s["reviewed_by"] for s in r.emergency_sessions),
+    """Counts and the ten latest door events at the admin's sites, for the overview."""
+    r, a = request.app.state.repo, c.account
+    events = [e for e in r.events if r.event_in_scope(a, e)]
+    return {"pending": sum(r.may_decide(a, q) for q in r.pending_requests()),
+            "security_reports": sum(x["status"] == "open" and r.in_scope(a, x["person_id"]) for x in r.security_reports),
+            "blocked": sum(p.blocked and r.in_scope(a, p.id) for p in r.people.values()),
+            "active_cards": sum(x.status == "active" and r.in_scope(a, x.person_id) for x in r.cards),
+            "denied_today": sum(e.result == "deny" for e in events),
+            "unreviewed_emergency": sum(not s["reviewed_by"] for s in r.emergency_sessions) if r.everywhere(c.whole) else 0,
             "recent": [{"at": e.at.isoformat(), "person": r.name(e.person_id) if e.person_id else "Unknown card",
-                        "door": e.door, "result": e.result, "reason": e.reason} for e in list(reversed(r.events))[:10]]}
+                        "door": e.door, "result": e.result, "reason": e.reason} for e in list(reversed(events))[:10]]}
 
 
 @router.get("/people")
 def people(request: Request, q: str = Query("", max_length=100), c: Caller = Depends(admin_caller)):
-    """Search. An issuer finds people at their own site only."""
+    """Search. Personnummer and directory accounts only find people that belong to the admin's sites. A name also finds, for
+    full admins, people from other sites who have access here or ask for it."""
     r = request.app.state.repo
     try:
         found = r.search_people(q)
     except ValueError as e:                             # not a valid personnummer or samordningsnummer
         raise HTTPException(400, str(e))
-    return [_person(r, p) for p in found if r.in_scope(c.account, p.id)][:100]
+    named = q.strip().lower()
+    return [_person(r, p, c.account) for p in found
+            if r.in_scope(c.account, p.id) or (named in r.name(p.id).lower() and r.may_see(c.account, p.id))][:100]
 
 
 @router.get("/people/{pid}")
 def person(pid: int, request: Request, c: Caller = Depends(admin_caller)):
-    """One person with everything this admin may see. For an issuer, a person at another
-    site gives 404, as if they did not exist."""
+    """One person with everything this admin may see. Someone who has nothing to do with the admin's sites gives 404, as if
+    they did not exist."""
     r = request.app.state.repo
     p = r.people.get(pid)
-    if not p or not r.in_scope(c.account, pid):
+    if not p or not r.may_see(c.account, pid):
         raise HTTPException(404, "No such person")
-    return _person(r, p, full=True, issuer=r.is_issuer(c.account))
+    return _person(r, p, c.account, full=True)
 
 
 class EnrolmentIn(BaseModel):
@@ -185,7 +199,7 @@ def set_clearance(pid: int, body: ClearanceIn, request: Request, c: Caller = Dep
     if pid == c.account.person_id:
         raise HTTPException(403, "Nobody can clear themselves")
     try:
-        return r.set_clearance(pid, body.owner, body.code.upper(), body.cleared, f"admin:{c.account.username}", note=body.note)
+        return r.set_clearance(pid, body.owner, body.code.upper(), body.cleared, f"admin:{c.account.username}", note=body.note, sites=c.whole.scope_sites)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:
@@ -196,7 +210,7 @@ def set_clearance(pid: int, body: ClearanceIn, request: Request, c: Caller = Dep
 def security_dashboard(request: Request, c: Caller = Depends(admin_caller)):
     """Panels this admin's role may see, in the order the admin chose. Role-based on the server."""
     from .. import secdash
-    return secdash.build(request.app.state.repo, c.account, request.app.state.settings, request.app.state.log_copy)
+    return secdash.build(request.app.state.repo, c.account, request.app.state.settings, request.app.state.log_copy, c.whole)
 
 
 class PanelsIn(BaseModel):
@@ -209,7 +223,7 @@ def secdash_prefs(body: PanelsIn, request: Request, c: Caller = Depends(admin_ca
     """Save which dashboard panels this admin sees."""
     from .. import secdash
     try:
-        secdash.set_prefs(request.app.state.repo, c.account, body.panels)
+        secdash.set_prefs(request.app.state.repo, c.whole, body.panels)
     except PermissionError as e:
         raise HTTPException(403, str(e))
     return {"ok": True}
@@ -226,7 +240,7 @@ def secdash_defaults(body: RoleDefaultIn, request: Request, c: Caller = Depends(
     """Set the default panels of a role. secdash checks for the setup right."""
     from .. import secdash
     try:
-        secdash.set_role_default(request.app.state.repo, c.account, body.role, body.panels)
+        secdash.set_role_default(request.app.state.repo, c.whole, body.role, body.panels)
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except ValueError as e:
@@ -240,6 +254,8 @@ def security_reports(request: Request, c: Caller = Depends(full_admin_caller)):
     r = request.app.state.repo
     out = []
     for x in sorted(r.security_reports, key=lambda x: (x["status"] != "open", -x["at"].timestamp())):
+        if not r.in_scope(c.account, x["person_id"]):
+            continue
         card = r.card(x["card_id"])
         out.append({**x, "at": x["at"].isoformat(), "closed_at": x["closed_at"].isoformat() if x["closed_at"] else None,
                     "person": r.name(x["person_id"]), "card_status": card.status, "card_held": card.held})
@@ -323,7 +339,7 @@ def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = D
     if not acc or acc.person_id != pid:
         raise HTTPException(404, "No such account for this person")
     try:
-        e, code = r.issue_enrolment(acc, c.account, body.id_check, body.purpose)
+        e, code = r.issue_enrolment(acc, c.whole, body.id_check, body.purpose)
     except PermissionError as x:
         raise HTTPException(403, str(x))
     except ValueError as x:
@@ -348,22 +364,23 @@ def read_pnr(pid: int, body: ReasonIn, request: Request, c: Caller = Depends(ful
 
 
 class BlockIn(BaseModel):
-    """A reason is needed to block, not to lift a block."""
+    """A reason is needed to block, not to lift a block. site: only at that site, otherwise everywhere."""
     blocked: bool
     reason: str = Field(default="", max_length=200)
+    site: str | None = Field(default=None, max_length=100)
 
 
 @router.post("/people/{pid}/block")
 def block(pid: int, body: BlockIn, request: Request, c: Caller = Depends(full_admin_caller)):
-    """Block a person or lift the block. A blocked person is also signed out everywhere."""
+    """Block a person or lift the block. Someone who is blocked everywhere is also signed out everywhere."""
     r = request.app.state.repo
-    if pid not in r.people:
-        raise HTTPException(404, "No such person")
     try:
-        r.set_block(pid, body.blocked, c.account, body.reason)
+        r.set_block(pid, body.blocked, c.whole, body.reason, body.site)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
     except (PermissionError, ValueError) as e:
         raise HTTPException(400, str(e))
-    if body.blocked:      # a blocked person is signed out everywhere at once
+    if body.blocked and not body.site:      # a blocked person is signed out everywhere at once
         for a in r.accounts.values():
             if a.person_id == pid:
                 request.app.state.sessions.drop_account(a.id)
@@ -375,7 +392,8 @@ def requests(request: Request, c: Caller = Depends(admin_caller)):
     """Access requests of the kind this admin may decide on, newest first, decided ones too. own marks those that
     someone else must decide."""
     r = request.app.state.repo
-    return [{"id": q.id, "person": r.name(q.person_id), "what": q.what, "place": q.place, "reason": q.reason,
+    return [{"id": q.id, "person": r.name(q.person_id), "what": q.what, "place": q.place, "site": r.site_of(q.place),
+             "home_site": r._home(q.person_id), "reason": q.reason,
              "requested_by": r.name(q.requested_by), "cost_center": q.cost_center, "status": q.status,
              "created_at": q.created_at.isoformat(),
              "own": c.account.person_id in (q.person_id, q.requested_by), "days": q.days}
@@ -400,14 +418,15 @@ def decide(qid: int, body: DecideIn, request: Request, c: Caller = Depends(admin
 @router.get("/log")
 def log(request: Request, category: str | None = Query(None, max_length=10), problems: bool = False, q: str = Query("", max_length=100),
         before: int | None = Query(None, ge=1), c: Caller = Depends(full_admin_caller)):
-    """The security log, newest first, 200 entries at a time, and the latest 200 personnummer readings. problems: only
-    what failed or was refused. before: the entries older than this number."""
+    """The security log, newest first, 200 entries at a time, and the latest 200 personnummer readings, as far as they concern
+    the admin's sites. problems: only what failed or was refused. before: the entries older than this number."""
     r, q = request.app.state.repo, q.strip().lower()
-    found = [e for e in reversed(r.audit) if category in (None, e["category"]) and (not problems or e["result"] != "ok")
+    found = [e for e in reversed(r.log_for(c.account)) if category in (None, e["category"]) and (not problems or e["result"] != "ok")
              and (before is None or e["seq"] < before) and (not q or q in f"{e['who']} {e['event']} {e['detail']} {e['ip']}".lower())]
     return {"changes": found[:200], "more": len(found) > 200,
             "sensitive_reads": [{**a, "at": a["at"].isoformat(), "person": r.name(a["person"])}
-                                for a in reversed(r.sensitive_reads)][:200]}
+                                for a in reversed(r.sensitive_reads)
+                                if r.everywhere(c.account) or (a["person"] in r.people and r.in_scope(c.account, a["person"]))][:200]}
 
 
 @router.get("/log/status")
@@ -416,11 +435,11 @@ def log_status(request: Request, c: Caller = Depends(full_admin_caller)):
     st = request.app.state
     months = st.repo.policy["log_retention_months"]
     return {"chain": st.repo.seclog.verify(), "months": months, "hold": st.repo.seclog.hold(months), "copy": st.log_copy.status(),
-            "may_export": c.account.may_setup}
+            "may_export": c.whole.may_setup and st.repo.everywhere(c.whole)}
 
 
 @router.get("/log/export")
-def log_export(request: Request, c: Caller = Depends(settings_caller)):
+def log_export(request: Request, c: Caller = Depends(org_settings_caller)):
     """The whole log as a file, one JSON object per line. `python -m sisal_web.seclog <file>` checks it anywhere."""
     r = request.app.state.repo
     r.log(c.account.username, "log exported", category="read")
@@ -533,14 +552,17 @@ def card_queue(request: Request, c: Caller = Depends(admin_caller)):
 
 # ------------------------------------------------- issue cards and give everyday access
 @router.get("/grant-options")
-def grant_options(request: Request, c: Caller = Depends(admin_caller)):
-    """What this admin may give, for the forms. Issuers: public areas and parking at their site."""
+def grant_options(request: Request, person: int | None = None, c: Caller = Depends(admin_caller)):
+    """What this admin may give, for the forms: the places, and the zones at each. Issuers: public areas and parking at their
+    site. The rules about cards and codes are those of the person's home site, or the default without a person."""
     r = request.app.state.repo
-    return {"role": c.account.admin_role, "zones": r.grantable_zones(c.account), "places": r.grantable_places(c.account),
-            "designs": r.issuable_designs(c.account),
-            "second_approver_cards": r.policy["second_approver_cards"], "issuer_enrolment": r.policy["issuer_enrolment"],
-            "second_approver_guests": r.policy["second_approver_guests"],
-            "second_approver_access": r.is_issuer(c.account) and r.policy["second_approver_access"]}
+    known = person in r.people and r.may_see(c.account, person)
+    p, places = r.policy_for(r._home(person) if known else None), r.grantable_places(c.account)
+    return {"role": c.account.admin_role, "zones": r.grantable_zones(c.account), "places": places,
+            "zones_at": {x: r.grantable_zones(c.account, x) for x in places}, "designs": r.issuable_designs(c.account),
+            "second_approver_cards": p["second_approver_cards"], "issuer_enrolment": p["issuer_enrolment"],
+            "second_approver_guests": p["second_approver_guests"],
+            "second_approver_access": r.is_issuer(c.account) and p["second_approver_access"]}
 
 
 class OrderIn(BaseModel):
@@ -590,15 +612,15 @@ def give_access(pid: int, body: AccessIn, request: Request, c: Caller = Depends(
 # ------------------------------------------------------------------ guests
 @router.get("/guests")
 def guests(request: Request, c: Caller = Depends(admin_caller)):
-    """Open visits, and the 100 latest ended ones. Issuers see their own site."""
+    """Open visits at the admin's sites, the 100 latest ended ones, and what each site allows."""
     r = request.app.state.repo
     vs = r.visits_for(c.account)
     return {"open": [_visit(r, v) for v in vs if not v.ended_at],
             "ended": [_visit(r, v) for v in vs if v.ended_at][:100],
-            "may_register": r.may_register_guests(c.account), "max_days": r.policy["guest_max_days"],
-            "today": today().isoformat(),
-            "second_approver": r.policy["second_approver_guests"], "zones": r.grantable_zones(c.account),
-            "sites": [l["name"] for l in r.locations if l.get("code") and r.place_in_scope(c.account, l["name"])]}
+            "may_register": r.may_register_guests(c.account), "today": today().isoformat(),
+            "sites": [{"name": s, "max_days": p["guest_max_days"], "second_approver": p["second_approver_guests"],
+                       "zones": r.grantable_zones(c.account, s)}
+                      for s in r.site_names(c.account) if r.may_register_guests(c.account, s) for p in [r.policy_for(s)]]}
 
 
 class GuestIn(BaseModel):
@@ -685,7 +707,7 @@ def scan_ticket(code: str, request: Request, c: Caller = Depends(admin_caller)):
     except PermissionError as e:
         raise HTTPException(403, str(e))
     return {"visit": _visit(r, v), "today": today().isoformat(),
-            "may_check_in": r.visit_status(v) == "expected" and v.first_day <= today() and r.may_register_guests(c.account)}
+            "may_check_in": r.visit_status(v) == "expected" and v.first_day <= today() and r.may_register_guests(c.account, v.site)}
 
 
 @router.get("/scanner-test")
@@ -789,7 +811,7 @@ def consent_link(card_id: int, request: Request, c: Caller = Depends(admin_calle
     """A new link as a QR code, for the holder's own phone."""
     r = request.app.state.repo
     url = _card_action(lambda: r.new_consent_link(_consent_card(r, card_id, c.account)))
-    r.log(c.account.username, "consent link shown", r.card(card_id).card_no)
+    r.log(c.account.username, "consent link shown", r.card(card_id).card_no, site=r._home(r.card(card_id).person_id))
     return {"qr": qr_path(url)}
 
 
@@ -807,7 +829,7 @@ def consent_mail(card_id: int, body: ConsentMailIn, request: Request, c: Caller 
         raise HTTPException(400, "The card has ended")
     to = _card_action(lambda: clean_email(body.to, "the card holder"))
     out = mailer.send_consent(r, card, to)
-    r.log(c.account.username, "consent e-mail", f"{card.card_no}: {out}")
+    r.log(c.account.username, "consent e-mail", f"{card.card_no}: {out}", site=r._home(card.person_id))
     return {"status": out}
 
 

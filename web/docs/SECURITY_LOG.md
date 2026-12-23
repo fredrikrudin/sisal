@@ -29,13 +29,13 @@ Two things that are often said are not in the regulation:
 | Kind | Examples |
 |---|---|
 | Sign-in | Signed in and out, failed sign-in and why, account locked, sign-in methods and enrolment codes |
-| Refused | Calls without a sign-in or a right, the wrong site, cross-site calls, unknown hosts, wrong API keys, too many attempts |
+| Refused | Calls without a sign-in or a right, the wrong portal, cross-site calls, unknown hosts, wrong API keys, too many attempts |
 | Change | Cards, pictures for cards, access, blocks, clearances and settings, with the old and new value for the security policy |
 | Admin action | Everything else that is changed on the admin site, so that no use of admin rights is missed |
 | Look-up | A person, their pictures, a card, guest list, approval list, security report or the log is opened, a personnummer is shown, an identity check is done, or a system reads guests |
 | System | Start and stop, server errors, deleted old entries, problems with the log itself |
 
-Each entry has a number, the time in UTC, the account or system, the IP address, the site (public or admin), the result and a short detail.
+Each entry has a number, the time in UTC, the account or system, the IP address, the portal (public or admin), the result, a short detail and, when it concerns one site, that site. **An admin of a site reads the entries of that site.** Entries without a site, or about several, are only for admins of every site. So are the export and the retention time.
 
 - **Never in the log:** passwords, codes, keys, names, personnummer, search texts and the QR reference of a card. People are written as numbers. An unknown username is not written either, since people sometimes type their password there. **Reasons that admins type are included**, for example for a block, so do not write names in them.
 - The same look-up again within 5 minutes is one entry. After 30 refused requests in a minute from one address, the rest of that minute becomes one entry, so an attacker cannot fill the log.

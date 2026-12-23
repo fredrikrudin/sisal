@@ -15,10 +15,10 @@ import { ErrorNote } from "@/shared/bits"
 import { IdentityCheck } from "./identity"
 import { PhotoChoice } from "./photo"
 
-type Options = { role: string; zones: string[]; places: string[]; designs: string[]; second_approver_cards: boolean; second_approver_access: boolean; second_approver_guests: boolean }
+type Options = { role: string; zones: string[]; places: string[]; zones_at: Record<string, string[]>; designs: string[]; second_approver_cards: boolean; second_approver_access: boolean; second_approver_guests: boolean }
 
 /** A labelled drop-down. items are pairs of value and text. */
-function Pick({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: [string, string][] }) {
+export function Pick({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: [string, string][] }) {
   return (
     <div className="grid gap-2">
       <Label>{label}</Label>
@@ -32,11 +32,11 @@ function Pick({ label, value, onChange, items }: { label: string; value: string;
 
 /** Issue or reissue a card, and give everyday access. Used by issuers (guard, helpdesk) and admins.
  *  After a scan, startCard opens the card form at once, and onBusy tells when a form is open. */
-export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, onDone, startCard, onBusy }: {
+export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, onDone, startCard, onBusy, accessOnly }: {
   personId: number; name: string; hasActiveCard: boolean; cardOnWay: boolean; kind: string; onDone: (cardId?: number) => void
-  startCard?: boolean; onBusy?: (busy: boolean) => void
+  startCard?: boolean; onBusy?: (busy: boolean) => void; accessOnly?: boolean              // a person of another site: their own site handles the card
 }) {
-  const { data: o } = useApi<Options>("/api/admin/grant-options")
+  const { data: o } = useApi<Options>(`/api/admin/grant-options?person=${personId}`)
   const [open, setOpen] = useState<"card" | "access" | "who" | null>(null)
   const [reason, setReason] = useState("")
   const [design, setDesign] = useState("")
@@ -89,9 +89,9 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        {!cardOnWay && <Button variant="outline" size="sm" onClick={() => start("card")}><CreditCard /> {hasActiveCard ? "Reissue card" : "Issue card"}</Button>}
+        {!cardOnWay && !accessOnly && <Button variant="outline" size="sm" onClick={() => start("card")}><CreditCard /> {hasActiveCard ? "Reissue card" : "Issue card"}</Button>}
         <Button variant="outline" size="sm" onClick={() => start("access")}><DoorOpen /> Give access</Button>
-        <Button variant="outline" size="sm" onClick={() => start("who")}><ScanFace /> Check who this is</Button>
+        {!accessOnly && <Button variant="outline" size="sm" onClick={() => start("who")}><ScanFace /> Check who this is</Button>}
       </div>
       <Dialog open={open === "who"} onOpenChange={(v) => !v && setOpen(null)}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
@@ -151,14 +151,14 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
           <DialogHeader>
             <DialogTitle>Give access to {name}</DialogTitle>
             <DialogDescription>
-              {issuer ? "As issuer you can give public areas and parking at your site. The access ends with the person's card at the latest." : "Give a zone at a place."}
+              {issuer ? "As issuer you can give public areas and parking at your site. The access ends with the person's card at the latest." : "Give a zone at a place. Which zones there are depends on the site."}
               {secondAccess ? " Someone else must approve it." : ""}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
             <ErrorNote message={err} />
-            <Pick label="Zone" value={zone} onChange={setZone} items={(o?.zones ?? []).map((z) => [z, z])} />
-            <Pick label="Place" value={place} onChange={setPlace} items={(o?.places ?? []).map((p) => [p, p])} />
+            <Pick label="Place" value={place} onChange={(p) => { setPlace(p); if (!o?.zones_at[p]?.includes(zone)) setZone("") }} items={(o?.places ?? []).map((p) => [p, p])} />
+            <Pick label={place ? "Zone" : "Zone, choose the place first"} value={zone} onChange={setZone} items={(o?.zones_at[place] ?? []).map((z) => [z, z])} />
             <div className="grid gap-2">
               <Label htmlFor="days">Days (1 to 365)</Label>
               <Input id="days" type="number" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} />

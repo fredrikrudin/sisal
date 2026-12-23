@@ -6,7 +6,7 @@ The card holder can answer the consent mail by replying to it. **Off** until an 
 |---|---|
 | Runs in | Central database, script 26 |
 | Needs | [consent](consent.md) and [guests](guests.md). **Set `app.actor_id` first**, or the script fails |
-| Next | None |
+| Next | [sites](sites.md) |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f consent_reply.sql

@@ -3,6 +3,7 @@
 import { looksLikePersonnummer, parsePersonnummer } from "@/lib/personnummer"
 import { useState } from "react"
 import { Ban, Check, CreditCard, Eye, Hourglass, KeyRound, Search, ShieldAlert, Siren, X } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -22,7 +23,7 @@ import { DirectoryLinks, type DirectoryDefaults, type DirectoryLink } from "./di
 import { PermitActions } from "./permits"
 import { PersonPicture } from "./photo"
 import { EnrolmentDialog, type PersonAccount } from "./enrolment"
-import { IssueActions } from "./issue"
+import { IssueActions, Pick } from "./issue"
 import { useAuth } from "@/lib/auth"
 
 type Dash = {
@@ -32,6 +33,7 @@ type Dash = {
 
 /** What needs attention, and the latest door events. Not for issuers. */
 export function Dashboard() {
+  const { me } = useAuth()
   const { data, error } = useApi<Dash>("/api/admin/dashboard")
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
   return (
@@ -42,7 +44,7 @@ export function Dashboard() {
         <Stat label="Open security reports" value={data.security_reports} icon={<ShieldAlert />} tone={data.security_reports ? "warn" : undefined} />
         <Stat label="Active cards" value={data.active_cards} icon={<CreditCard />} />
         <Stat label="Refused taps" value={data.denied_today} icon={<ShieldAlert />} tone={data.denied_today ? "bad" : undefined} />
-        <Stat label="Emergency use to review" value={data.unreviewed_emergency} icon={<Siren />} tone={data.unreviewed_emergency ? "bad" : "good"} />
+        {me?.account?.every_site && <Stat label="Emergency use to review" value={data.unreviewed_emergency} icon={<Siren />} tone={data.unreviewed_emergency ? "bad" : "good"} />}
       </div>
       <Section title="Latest door events">
         <Table>
@@ -64,12 +66,15 @@ export function Dashboard() {
   )
 }
 
-type PersonRow = { id: number; name: string; kind: string; home_site: string; blocked: boolean; org: string | null; has_pnr: boolean }
+type PersonRow = { id: number; name: string; kind: string; home_site: string; blocked: boolean; org: string | null; has_pnr: boolean
+  limited: boolean                          // belongs to another site: only what concerns this admin's sites is shown
+  blocked_sites: string[] }                 // shut out of these of the admin's sites
 type PersonFull = PersonRow & {
+  sites: string[]                           // the admin's own sites, where they can shut the person out
   cards: { id: number; card_no: string; status: string; design: string; kind: "id" | "permit"; valid_to: string; end_reason: string | null }[]
   rights: { zone: string; place: string; valid_to: string }[]
   events?: { at: string; door: string; result: string; reason: string }[]   // not for issuers
-  visit: Visit | null                        // guests only: the latest visit
+  visit?: Visit | null                       // guests only: the latest visit
   accounts?: PersonAccount[]
   directory_links?: DirectoryLink[]          // full admins only
   directory_defaults?: DirectoryDefaults
@@ -81,6 +86,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
   const { data, reload } = useApi<PersonFull>(id ? `/api/admin/people/${id}` : null)
   const [pnrOpen, setPnrOpen] = useState(false)
   const [blockOpen, setBlockOpen] = useState(false)
+  const [blockSite, setBlockSite] = useState("")      // empty: everywhere
   const [reason, setReason] = useState("")
   const [pnr, setPnr] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -98,10 +104,10 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
       setReason("")
     } catch (e) { setErr((e as Error).message) }
   }
-  async function block(blocked: boolean) {
+  async function block(blocked: boolean, site: string | null) {
     setErr(null)
     try {
-      await api.post(`/api/admin/people/${id}/block`, { blocked, reason })
+      await api.post(`/api/admin/people/${id}/block`, { blocked, reason, site })
       setBlockOpen(false)
       setReason("")
       await reload()
@@ -115,7 +121,8 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
         {!p ? <Loading /> : (
           <>
             <SheetHeader>
-              <SheetTitle className="flex items-center gap-2">{p.name} {p.blocked && <StatusBadge status="blocked" />}</SheetTitle>
+              <SheetTitle className="flex items-center gap-2">{p.name} {p.blocked && <StatusBadge status="blocked" />}
+                {p.blocked_sites.map((s) => <StatusBadge key={s} status="blocked" label={`Blocked at ${s}`} />)}</SheetTitle>
               <SheetDescription>{PERSON_KIND[p.kind] ?? p.kind}{p.org ? ` · ${p.org}` : ""} · home site {p.home_site}</SheetDescription>
             </SheetHeader>
             <div className="grid gap-6 px-4 pb-6">
@@ -125,21 +132,23 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   pnr ? <Badge variant="secondary" className="font-mono text-sm">{pnr}</Badge>
                       : <Button variant="outline" size="sm" onClick={() => { setErr(null); setPnrOpen(true) }}><Eye /> Show personnummer</Button>
                 )}
-                {!issuer && (p.blocked
-                  ? <Button variant="outline" size="sm" onClick={() => void block(false)}><Check /> Lift block</Button>
-                  : <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockOpen(true) }}><Ban /> Block</Button>)}
+                {!issuer && p.blocked && !p.limited && <Button variant="outline" size="sm" onClick={() => void block(false, null)}><Check /> Lift block</Button>}
+                {!issuer && p.blocked_sites.map((s) => <Button key={s} variant="outline" size="sm" onClick={() => void block(false, s)}><Check /> Lift block at {s}</Button>)}
+                {!issuer && !p.blocked && (!p.limited || p.sites.some((s) => !p.blocked_sites.includes(s))) &&
+                  <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockSite(p.limited ? p.sites.find((s) => !p.blocked_sites.includes(s)) ?? "" : ""); setBlockOpen(true) }}><Ban /> Block</Button>}
               </div>
+              {p.limited && <Alert><AlertDescription>{p.name} belongs to {p.home_site}, whose admins handle the card and the personal details. You see and decide on the access to your own sites.</AlertDescription></Alert>}
               {p.visit && <VisitFacts visit={p.visit} />}
-              {p.kind !== "guest" && <PersonPicture key={p.id} personId={p.id} name={p.name} version={p.cards.map((c) => c.id + c.status).join()} onChanged={() => void reload()} />}
+              {p.kind !== "guest" && !p.limited && <PersonPicture key={p.id} personId={p.id} name={p.name} version={p.cards.map((c) => c.id + c.status).join()} onChanged={() => void reload()} />}
               {!p.blocked && (!p.visit || !["ended", "overdue"].includes(p.visit.status)) && (
-                <IssueActions personId={p.id} name={p.name} kind={p.kind} hasActiveCard={p.cards.some((c) => c.kind === "id" && c.status === "active")}
+                <IssueActions personId={p.id} name={p.name} kind={p.kind} accessOnly={p.limited} hasActiveCard={p.cards.some((c) => c.kind === "id" && c.status === "active")}
                   cardOnWay={p.cards.some((c) => c.kind === "id" && ["ordered", "approved", "produced"].includes(c.status))}
                   onDone={(cardId) => { void reload(); onChanged(); if (cardId) setCardOpen(cardId) }} />
               )}
               {!p.blocked && p.kind !== "guest" && p.cards.some((c) => c.kind === "id" && c.status !== "ended") && (
                 <PermitActions personId={p.id} name={p.name} onDone={(cardId) => { void reload(); if (cardId) setCardOpen(cardId) }} />
               )}
-              <div>
+              {!p.limited && <div>
                 <h3 className="mb-2 text-sm font-medium">Cards</h3>
                 <Table><TableBody>
                   {p.cards.map((c) => (
@@ -151,9 +160,9 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   ))}
                 </TableBody></Table>
                 {!p.cards.length && <Empty>No cards.</Empty>}
-              </div>
+              </div>}
               {p.directory_links && p.directory_defaults && <DirectoryLinks personId={p.id} links={p.directory_links} defaults={p.directory_defaults} onChanged={() => void reload()} />}
-              {p.accounts && <div>
+              {p.accounts && !p.limited && <div>
                 <h3 className="mb-2 text-sm font-medium">Sign-in accounts</h3>
                 <Table><TableBody>
                   {p.accounts.map((a) => (
@@ -164,9 +173,9 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                         {a.code_pending && " · code issued"}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button variant="outline" size="sm" onClick={() => setEnrolFor(a)}>
+                        {a.status === "active" ? <Button variant="outline" size="sm" onClick={() => setEnrolFor(a)}>
                           <KeyRound /> {a.passkeys || a.totp ? "Replace lost methods" : "Enrolment code"}
-                        </Button>
+                        </Button> : <StatusBadge status={a.status === "pending" ? "pending" : "ended"} label={a.status === "pending" ? "Waits for a second person" : "Closed"} />}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -208,11 +217,14 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Block {p?.name}?</DialogTitle>
-              <DialogDescription>Every card stops working, and the person is signed out at once. Blocks are sent to the sites first.</DialogDescription>
+              <DialogDescription>{blockSite ? `The person's access to ${blockSite} stops at once. Their card still works at other sites.`
+                : "Every card stops working, and the person is signed out at once. Blocks are sent to the sites first."}</DialogDescription>
             </DialogHeader>
             <ErrorNote message={err} />
+            {p && <Pick label="Where" value={blockSite || "everywhere"} onChange={(v) => setBlockSite(v === "everywhere" ? "" : v)}
+              items={[...(p.limited ? [] : [["everywhere", "Everywhere"] as [string, string]]), ...p.sites.filter((s) => !p.blocked_sites.includes(s)).map((s): [string, string] => [s, `Only ${s}`])]} />}
             <div className="grid gap-2"><Label htmlFor="br">Reason</Label><Input id="br" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} /></div>
-            <DialogFooter><Button variant="destructive" disabled={reason.trim().length < 5} onClick={() => void block(true)}>Block</Button></DialogFooter>
+            <DialogFooter><Button variant="destructive" disabled={reason.trim().length < 5} onClick={() => void block(true, blockSite || null)}>Block</Button></DialogFooter>
           </DialogContent>
         </Dialog>
         <CardDialog cardId={cardOpen} onClose={() => setCardOpen(null)} onChanged={() => void reload()} />
@@ -253,7 +265,7 @@ export function People() {
                 <TableCell className="capitalize">{p.kind}</TableCell>
                 <TableCell>{p.org ?? "–"}</TableCell>
                 <TableCell>{p.home_site}</TableCell>
-                <TableCell className="text-right"><StatusBadge status={p.blocked ? "blocked" : "active"} /></TableCell>
+                <TableCell className="text-right"><StatusBadge status={p.blocked || p.blocked_sites.length ? "blocked" : "active"} label={!p.blocked && p.blocked_sites.length ? `Blocked at ${p.blocked_sites.join(", ")}` : undefined} /></TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -265,7 +277,7 @@ export function People() {
   )
 }
 
-type Req = { id: number; person: string; what: string; place: string; reason: string; requested_by: string; cost_center: string | null; status: string; created_at: string; own: boolean }
+type Req = { id: number; person: string; what: string; place: string; site: string | null; home_site: string | null; reason: string; requested_by: string; cost_center: string | null; status: string; created_at: string; own: boolean }
 
 /** Access requests: waiting and decided. Card orders are approved under Card printing instead. */
 export function Approvals() {
@@ -288,8 +300,8 @@ export function Approvals() {
         <TableBody>
           {list.map((r) => (
             <TableRow key={r.id}>
-              <TableCell className="font-medium">{r.person}<div className="text-muted-foreground text-xs">{fmtDate(r.created_at)}</div></TableCell>
-              <TableCell>{r.what}<div className="text-muted-foreground text-xs">{r.place}{r.cost_center ? ` · ${r.cost_center}` : ""}</div></TableCell>
+              <TableCell className="font-medium">{r.person}<div className="text-muted-foreground text-xs">{fmtDate(r.created_at)}{r.home_site && r.home_site !== r.site ? ` · from ${r.home_site}` : ""}</div></TableCell>
+              <TableCell>{r.what}<div className="text-muted-foreground text-xs">{r.place}{r.site && r.site !== r.place ? `, ${r.site}` : ""}{r.cost_center ? ` · ${r.cost_center}` : ""}</div></TableCell>
               <TableCell className="max-w-xs whitespace-normal">{r.reason}</TableCell>
               <TableCell>{r.requested_by}</TableCell>
               <TableCell className="text-right">
@@ -311,7 +323,7 @@ export function Approvals() {
   )
   return (
     <>
-      <PageHeader title="Approvals" description="Nobody can approve their own request, or one they made for someone else." />
+      <PageHeader title="Approvals" description="Nobody can approve their own request, or one they made for someone else. The admins of a site decide on its access, also for people from other sites." />
       <ErrorNote message={err} />
       <Tabs defaultValue="pending">
         <TabsList><TabsTrigger value="pending">Waiting ({pending.length})</TabsTrigger><TabsTrigger value="done">Decided</TabsTrigger></TabsList>

@@ -1,7 +1,8 @@
-/** Settings pages that share one answer from GET /api/settings: places, doors, groups, cards, admin rights, sites and policy. */
+/** Settings pages that share one answer from GET /api/settings: doors, groups, cards and policy. Places and sites are in
+ *  sites.tsx, and admin rights in admin-rights.tsx. */
 
 import { useEffect, useState } from "react"
-import { Check, Pencil } from "lucide-react"
+import { Pencil } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -9,74 +10,46 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
-import { fmtTime, useApi } from "@/lib/use-api"
-import { Empty, ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
+import { useApi } from "@/lib/use-api"
+import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
+import { SitePolicy } from "./sites"
 import { VerifyClients } from "./verify-clients"
 
-type Zone = { name: string; color: string; min_factors: number }
+/** site is null for a zone that every site shares. card is its letter on the card. */
+export type Zone = { name: string; color: string; min_factors: number; card: string | null; site?: string }
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
 type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean
   second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean
-  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean; guest_scan: boolean; consent_gdpr: boolean; consent_ssl: boolean; log_retention_months: number }
-type All = {
-  locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null }[]
+  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean; guest_scan: boolean; consent_gdpr: boolean; consent_ssl: boolean; log_retention_months: number; issuer_zones: string[] }
+/** An admin right. sites is null for every site. may_change and may_confirm only decide which buttons are shown. */
+export type Right = { id: number; account: string; person: string | null; role: "admin" | "issuer"; setup: boolean; sites: string[] | null; valid_to: string
+  given_by: string; confirmed_by: string | null; status: "waiting" | "active" | "ended"; account_status: string; may_change: boolean; may_confirm: boolean }
+export type All = {
+  locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null; site: string | null }[]
   zones: Zone[]
   doors: Door[]
-  groups: { id: number; name: string; include: string[]; exclude: string[]; doors: number }[]
+  groups: { id: number; name: string; include: string[]; exclude: string[]; doors: number; site: string }[]
   designs: { id: number; name: string; color: string; valid_years: number }[]
   providers: { id: number; name: string; kind: string; use: string; status: string }[]
-  admin_rights: { id: number; account: string; role: string; place: string; valid_to: string; given_by: string; confirmed_by: string | null }[]
-  sites: { id: number; name: string; node: string; last_sync: string; pending: number; status: string }[]
+  admin_rights: Right[]
+  place_kinds: string[]
+  sites: { id: number; name: string; node: string | null; last_sync: string | null; pending: number; status: string }[]
   emergency_sessions: { id: number; account: string; at: string; reason: string; reviewed_by: string | null }[]
   policy: Policy
+  every_site: boolean        // may this admin change what is the same everywhere?
+  my_sites: string[]
 }
 /** All pages here read the same answer and pick their part. */
-const useAll = () => useApi<All>("/api/settings")
+export const useAll = () => useApi<All>("/api/settings")
 
 /** The colour and name of a zone, or "inherits" when the place has none of its own. */
-function ZoneDot({ zones, name }: { zones: Zone[]; name: string | null }) {
+export function ZoneDot({ zones, name }: { zones: Zone[]; name: string | null }) {
   const z = zones.find((x) => x.name === name)
   if (!z) return <span className="text-muted-foreground text-xs">inherits</span>
   return <span className="inline-flex items-center gap-1.5"><svg className="size-2.5" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill={z.color} /></svg>{z.name}</span>
-}
-
-/** Places and the zones they have. View only. */
-export function Places() {
-  const { data, error } = useAll()
-  if (!data) return error ? <ErrorNote message={error} /> : <Loading />
-  return (
-    <>
-      <PageHeader title="Places and zones" description="A place says where; a zone says what kind of area. A place without its own zone inherits the one above." />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <Section title="Places">
-            <Table><TableBody>
-              {data.locations.map((l) => (
-                <TableRow key={l.id}>
-                  <TableCell><span style={{ paddingLeft: `${l.level * 1.25}rem` }} className="font-medium">{l.name}</span></TableCell>
-                  <TableCell className="text-muted-foreground capitalize">{l.kind}</TableCell>
-                  <TableCell className="text-right"><ZoneDot zones={data.zones} name={l.zone} /></TableCell>
-                </TableRow>
-              ))}
-            </TableBody></Table>
-            <p className="text-muted-foreground mt-3 text-xs">Places are never moved, since that would silently change access. Close the old one and create a new one.</p>
-          </Section>
-        </div>
-        <Section title="Zones">
-          <Table><TableBody>
-            {data.zones.map((z) => (
-              <TableRow key={z.name}>
-                <TableCell><ZoneDot zones={data.zones} name={z.name} /></TableCell>
-                <TableCell className="text-right">{z.min_factors > 1 ? <Badge variant="secondary">MFA</Badge> : <span className="text-muted-foreground text-xs">card</span>}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody></Table>
-        </Section>
-      </div>
-    </>
-  )
 }
 
 /** Doors, with how many factors each needs and how long it may work offline. */
@@ -140,7 +113,7 @@ export function Groups() {
         <TableHeader><TableRow><TableHead>Group</TableHead><TableHead>Includes</TableHead><TableHead>Excludes</TableHead><TableHead className="text-right">Doors</TableHead></TableRow></TableHeader>
         <TableBody>{data.groups.map((g) => (
           <TableRow key={g.id}>
-            <TableCell className="font-medium">{g.name}</TableCell>
+            <TableCell className="font-medium">{g.name}<div className="text-muted-foreground text-xs">{g.site}</div></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">{g.include.map((x) => <Badge key={x} variant="secondary">{x}</Badge>)}</div></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">{g.exclude.map((x) => <Badge key={x} variant="outline" className="text-destructive">{x}</Badge>)}</div></TableCell>
             <TableCell className="text-right tabular-nums">{g.doors}</TableCell>
@@ -180,70 +153,6 @@ export function CardsAndLogins() {
   )
 }
 
-/** Admin rights that wait for a second person, and emergency sign-ins to review. */
-export function AdminRights() {
-  const { data, error, reload } = useAll()
-  const [err, setErr] = useState<string | null>(null)
-  if (!data) return error ? <ErrorNote message={error} /> : <Loading />
-  async function run(path: string) {
-    setErr(null)
-    try { await api.post(path); await reload() } catch (e) { setErr((e as Error).message) }
-  }
-  return (
-    <>
-      <PageHeader title="Admin rights" description="Powerful roles start only when a second person confirms them. Every right ends by itself." />
-      <ErrorNote message={err} />
-      <div className="grid gap-6">
-        <Card className="py-0"><Table>
-          <TableHeader><TableRow><TableHead>Account</TableHead><TableHead>Role</TableHead><TableHead>Within</TableHead><TableHead>Ends</TableHead><TableHead>Given by</TableHead><TableHead className="text-right">Confirmed</TableHead></TableRow></TableHeader>
-          <TableBody>{data.admin_rights.map((r) => (
-            <TableRow key={r.id}>
-              <TableCell className="font-mono text-xs">{r.account}</TableCell><TableCell className="font-medium">{r.role}</TableCell>
-              <TableCell>{r.place}</TableCell><TableCell>{r.valid_to}</TableCell><TableCell className="font-mono text-xs">{r.given_by}</TableCell>
-              <TableCell className="text-right">{r.confirmed_by
-                ? <span className="font-mono text-xs">{r.confirmed_by}</span>
-                : <Button size="sm" variant="outline" onClick={() => void run(`/api/settings/admin-rights/${r.id}/confirm`)}><Check /> Confirm</Button>}</TableCell>
-            </TableRow>
-          ))}</TableBody>
-        </Table></Card>
-        <Section title="Emergency account use" description="Every use must be reviewed by someone other than the user.">
-          <Table><TableBody>{data.emergency_sessions.map((s) => (
-            <TableRow key={s.id}>
-              <TableCell className="text-muted-foreground">{fmtTime(s.at)}</TableCell><TableCell className="font-mono text-xs">{s.account}</TableCell>
-              <TableCell className="whitespace-normal">{s.reason}</TableCell>
-              <TableCell className="text-right">{s.reviewed_by
-                ? <StatusBadge status="ok" label={`Reviewed by ${s.reviewed_by}`} />
-                : <Button size="sm" onClick={() => void run(`/api/settings/emergency/${s.id}/review`)}>Mark reviewed</Button>}</TableCell>
-            </TableRow>
-          ))}</TableBody></Table>
-          {!data.emergency_sessions.length && <Empty>No emergency use.</Empty>}
-        </Section>
-      </div>
-    </>
-  )
-}
-
-/** The site servers and when each last synced. View only. */
-export function Sites() {
-  const { data, error } = useAll()
-  if (!data) return error ? <ErrorNote message={error} /> : <Loading />
-  return (
-    <>
-      <PageHeader title="Sites" description="Each site has its own database and keeps working offline for a limited time. Blocks are always sent first." />
-      <Card className="py-0"><Table>
-        <TableHeader><TableRow><TableHead>Site</TableHead><TableHead>Server</TableHead><TableHead>Last sync</TableHead><TableHead className="text-right">Waiting changes</TableHead><TableHead className="text-right">Status</TableHead></TableRow></TableHeader>
-        <TableBody>{data.sites.map((s) => (
-          <TableRow key={s.id}>
-            <TableCell className="font-medium">{s.name}</TableCell><TableCell className="font-mono text-xs">{s.node}</TableCell>
-            <TableCell>{fmtTime(s.last_sync)}</TableCell><TableCell className="text-right tabular-nums">{s.pending}</TableCell>
-            <TableCell className="text-right"><StatusBadge status={s.status} /></TableCell>
-          </TableRow>
-        ))}</TableBody>
-      </Table></Card>
-    </>
-  )
-}
-
 /** The number fields of the policy. Keep min and max the same as the limits in update_policy() in repo.py. */
 const fields: { key: keyof Policy; label: string; unit: string; min: number; max: number }[] = [
   { key: "user_idle", label: "Customer and user: sign out after inactivity", unit: "min", min: 5, max: 60 },
@@ -254,13 +163,36 @@ const fields: { key: keyof Policy; label: string; unit: string; min: number; max
   { key: "offline_high_security_hours", label: "Doors: high security offline limit", unit: "h", min: 0, max: 24 },
 ]
 
-/** Session and offline limits, and the switches for second approver and issuer enrolment codes. */
+/** The policy: the default for every site, or what one site has of its own. */
 export function SecurityPolicy() {
   const { data, error, reload } = useAll()
+  const [choice, setChoice] = useState<string | null>(null)
+  if (!data) return error ? <ErrorNote message={error} /> : <Loading />
+  const site = choice ?? (data.every_site ? "" : data.my_sites[0])
+  return (
+    <>
+      <PageHeader title="Security policy" description={site ? "A site follows the default, and can have some settings of its own." : "Limits the server enforces. Values outside the safe range are refused."} />
+      <div className="mb-6 flex max-w-sm items-center gap-3">
+        <Label htmlFor="psite" className="shrink-0">Applies to</Label>
+        <Select value={site || "default"} onValueChange={(v) => setChoice(v === "default" ? "" : v)}>
+          <SelectTrigger id="psite" className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {data.every_site && <SelectItem value="default">Default, every site</SelectItem>}
+            {data.my_sites.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      {site ? <SitePolicy key={site} site={site} /> : <DefaultPolicy data={data} reload={reload} />}
+    </>
+  )
+}
+
+/** Session and offline limits, and the switches for second approver, guests, issuers and consent. */
+function DefaultPolicy({ data, reload }: { data: All; reload: () => Promise<unknown> }) {
   const [p, setP] = useState<Policy | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  useEffect(() => { if (data) setP(data.policy) }, [data])
-  if (!data || !p) return error ? <ErrorNote message={error} /> : <Loading />
+  useEffect(() => setP(data.policy), [data])
+  if (!p) return <Loading />
   async function save() {
     try {
       await api.post("/api/settings/policy", p)
@@ -269,8 +201,6 @@ export function SecurityPolicy() {
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }) }
   }
   return (
-    <>
-      <PageHeader title="Security policy" description="Limits the server enforces. Values outside the safe range are refused." />
       <div className="grid gap-6">
       <Section title="Sessions and doors">
         <div className="grid max-w-2xl gap-4">
@@ -364,10 +294,20 @@ export function SecurityPolicy() {
             <Label htmlFor="ien" className="font-normal">Issuers may issue enrolment codes for users</Label>
             <Switch id="ien" checked={p.issuer_enrolment} onCheckedChange={(v) => setP({ ...p, issuer_enrolment: v })} />
           </div>
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm">Shared zones that issuers may give at their own site</legend>
+            <div className="flex flex-wrap gap-4">
+              {data.zones.filter((z) => !z.site && z.min_factors < 2).map((z) => (
+                <label key={z.name} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="accent-primary size-4" checked={p.issuer_zones.includes(z.name)}
+                    onChange={(e) => setP({ ...p, issuer_zones: e.target.checked ? [...p.issuer_zones, z.name] : p.issuer_zones.filter((x) => x !== z.name) })} />{z.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>
       </Section>
       </div>
-    </>
   )
 }

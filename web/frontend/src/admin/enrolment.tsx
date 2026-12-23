@@ -12,7 +12,7 @@ import { IdDocumentChoice, useIdDocument } from "./id-document"
 import { IdentityCheck } from "./identity"
 
 /** A sign-in account as listed on a person. code_pending: a code has been issued and still works. */
-export type PersonAccount = { username: string; kind: string; passkeys: number; totp: boolean; code_pending: boolean }
+export type PersonAccount = { username: string; kind: string; status: string; passkeys: number; totp: boolean; code_pending: boolean }
 
 /** At the service desk, after checking an ID document: a one-time code to register a sign-in method.
  *  The code is shown once and never again. It is valid 30 minutes and works only for this account. */

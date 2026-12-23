@@ -154,7 +154,7 @@ def handle(r: DemoRepo, raw: bytes) -> str | None:
         return "unknown"
     card, entry = found
     if automatic(m):
-        r.log("system", "consent reply not counted", f"{card.card_no}: automatic", result="failed")
+        r.log("system", "consent reply not counted", f"{card.card_no}: automatic", result="failed", site=r._home(card.person_id))
         return "automatic"
     from . import mailer
     answer = read_answer(body_text(m))

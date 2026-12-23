@@ -21,6 +21,7 @@ The web demo shows all of this with sample data. The real database is not connec
 - **Pictures** for the card: taken with a USB camera at the desk, or imported. Reissue with the stored picture or a new one. [Read more](web/README.md#the-picture-on-the-card).
 - **The desk:** guards and helpdesk staff issue cards at their own site, compare the person with what SISAL holds, and can report or hold a card.
 - **Consent:** the holder answers about personal data and security vetting before getting a card, and can see and withdraw the answers later. As an option, they can answer by replying to an e-mail. [Read more](web/README.md#consent-from-the-card-holder).
+- **Several sites:** one installation, where each site has its own admins, approvals, zones and settings, or uses the default. [Read more](web/README.md#sites).
 - **Partner companies:** register their staff and order access, but never grant it.
 - **Follow-up:** approvals, security reports and a dashboard per role.
 - **Security log (NIS2):** sign-ins, refused requests, changes and look-ups, protected against tampering and kept as long as you choose. [Read more](web/docs/SECURITY_LOG.md).
@@ -101,7 +102,7 @@ Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The 
 6. `id06_data.sql`: ID06 information
 7. `data_access_rights.sql`: rights to the data itself (row-level security)
 8. `access_groups_and_site_sync.sql`: access groups, labels, blocks, site sync
-9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`
+9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`
 
 `site_database.sql` runs in each site's own database.
 

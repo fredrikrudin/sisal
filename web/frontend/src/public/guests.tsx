@@ -21,7 +21,7 @@ type MyVisit = {
   plate: string | null; preregistered: boolean; host_answer: string | null; needs_answer: boolean; guest_phone: string; guest_email: string | null
   ticket: string | null; card_no: string | null; keep_days: number; delete_at: string | null
 }
-type MyGuests = { visits: MyVisit[]; may_preregister: boolean; sites: string[]; home_site: string; today: string; max_days: number; keep_choices: number[]; phone: string; email: string }
+type MyGuests = { visits: MyVisit[]; may_preregister: boolean; sites: string[]; home_site: string; today: string; max_days: Record<string, number>; keep_choices: number[]; phone: string; email: string }
 
 const STATUS: Record<string, string> = { expected: "Expected", missed: "Never came", waiting: "At the desk", ready: "At the desk", on_site: "On site", overdue: "Not checked out", ended: "Ended" }
 const TICKET: Record<string, string> = { sent: "Ticket sent", failed: "Ticket could not be sent", not_set_up: "No ticket: e-mail is not set up" }
@@ -48,7 +48,7 @@ function KeepSelect({ value, choices, onChange, label, id }: { value: number; ch
 /** The pre-registration form. again is an earlier guest. */
 function PreregisterDialog({ data, again, onClose, onDone }: { data: MyGuests; again: MyVisit | null; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ name: again?.guest ?? "", company: again?.company ?? "", guest_phone: again?.guest_phone ?? "", guest_email: again?.guest_email ?? "",
-    site: data.home_site, phone: data.phone, email: data.email, first_day: data.today, last_day: data.today, plate: "" })
+    site: data.sites.includes(data.home_site) ? data.home_site : data.sites[0] ?? "", phone: data.phone, email: data.email, first_day: data.today, last_day: data.today, plate: "" })
   const [car, setCar] = useState(false)
   const [keep, setKeep] = useState(again?.keep_days ?? data.keep_choices[0])
   const [err, setErr] = useState<string | null>(null)
@@ -85,7 +85,8 @@ function PreregisterDialog({ data, again, onClose, onDone }: { data: MyGuests; a
             <Select value={f.site} onValueChange={(v) => set("site", v)}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>{data.sites.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select></div>
+            </Select>
+            <p className="text-muted-foreground text-xs">A visit there lasts at most {data.max_days[f.site]} days.</p></div>
           <div className="grid gap-2 sm:col-span-2"><Label htmlFor="p-keep">Delete the guest's details after the visit</Label>
             <KeepSelect id="p-keep" value={keep} choices={data.keep_choices} onChange={setKeep} />
             <p className="text-muted-foreground text-xs">Choose longer for a recurring guest. It does not change how long the card works.</p></div>

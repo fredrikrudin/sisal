@@ -8,7 +8,8 @@ and guests with their vehicles are further down, each with a key scope of its ow
 
 Answers active or not, the card number, and (when active) the valid-to date and the zones right
 now. Never the name, the photo or the personnummer. Only clients with the 'reason' scope learn
-why a card is not active (ended, blocked, expired ...). Every check is logged with the client.
+why a card is not active (ended, blocked, expired ...). A key can be limited to some sites: then it knows only their doors,
+guests and people. Whether a card is active is the same everywhere. Every check is logged with the client.
 
 The card number alone is never accepted: it is printed on the card and easy to guess.
 The browser's QR page (/api/scan) stays for people; this API is for machines, with a key each.
@@ -106,7 +107,7 @@ def permit_clearance(body: ClearanceApiIn, request: Request, client=Depends(veri
         raise HTTPException(404, "No person is linked to that account")
     vt = datetime.fromisoformat(body.valid_to).replace(tzinfo=timezone.utc) if body.valid_to else None
     try:
-        out = r.set_clearance(pid, body.owner, body.level.upper(), body.cleared, f"api:{client.name}", vt)
+        out = r.set_clearance(pid, body.owner, body.level.upper(), body.cleared, f"api:{client.name}", vt, sites=client.sites)
     except (LookupError, ValueError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "cleared": out["cleared"], "level": body.level.upper(), "owner": body.owner}

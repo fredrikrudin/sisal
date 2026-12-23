@@ -38,7 +38,7 @@ RESULTS = ("ok", "failed", "denied")
 RETENTION = (6, 120)                 # months: the limits of the setting log_retention_months
 HOLD = timedelta(days=30)            # a shorter retention time deletes nothing earlier than this
 START = "0" * 64                     # what the very first entry points back to
-FIELDS = ("seq", "at", "category", "event", "result", "who", "ip", "portal", "detail")
+FIELDS = ("seq", "at", "category", "event", "result", "who", "ip", "portal", "detail", "site")
 
 
 # ------------------------------------------------------------- who is asking
@@ -73,6 +73,7 @@ class Entry:
     ip: str
     portal: str
     detail: str
+    site: str                         # where it happened. Empty: only admins of every site may read the entry
     prev: str
     hash: str
 
@@ -112,15 +113,15 @@ class SecurityLog:
         self._hold: tuple[int, datetime] | None = None
         self.added = threading.Event()       # wakes the Forwarder
 
-    def write(self, category: str, event: str, result: str = "ok", who: str = "", detail: str = "") -> Entry:
-        """Add an entry. The address and the site come from the request being handled."""
+    def write(self, category: str, event: str, result: str = "ok", who: str = "", detail: str = "", site: str = "") -> Entry:
+        """Add an entry. The address and the host (public or admin) come from the request being handled."""
         if category not in CATEGORIES or result not in RESULTS:
             raise ValueError("Unknown category or result")
         o = origin.get() or Origin()
         with self._lock:
             seq, prev = self._last
             f = {"seq": seq + 1, "at": now().strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "category": category, "event": clean(event, 100),
-                 "result": result, "who": clean(who or o.who or "-", 100), "ip": clean(o.ip, 45), "portal": o.portal, "detail": clean(detail, 500)}
+                 "result": result, "who": clean(who or o.who or "-", 100), "ip": clean(o.ip, 45), "portal": o.portal, "detail": clean(detail, 500), "site": clean(site, 100)}
             e = Entry(**f, prev=prev, hash=digest(prev, f))
             self._entries.append(e)
             self._last = (e.seq, e.hash)

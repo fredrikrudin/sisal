@@ -55,7 +55,7 @@ The site's log itself never leaves the site.
 
 ## Known gaps
 
-- `block_person()` is granted to no application role, and `person_block` has no grants either. Only the owner can block a person until a grant or an admin function is added.
+- `block_person()` is only for the owner. Admins use `set_block()` in [sites](sites.md).
 - The access group tables have no grants, so the application cannot read or change groups yet.
 
 ## Changed later by
@@ -63,4 +63,5 @@ The site's log itself never leaves the site.
 | Object | Replaced in |
 |---|---|
 | `fetch_package()` | [sync_roles_and_priorities](sync_roles_and_priorities.md) adds the primary's term as a third argument |
+| `door_right` | [sites](sites.md) leaves out people who are blocked at the site of the door |
 | `prepare_site()` | [cards_to_doors](cards_to_doors.md) also sends cards |

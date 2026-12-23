@@ -133,16 +133,17 @@ class EdgeMiddleware(BaseHTTPMiddleware):
         if o.written or not request.url.path.startswith("/api/"):
             return
         route, admin = getattr(request.scope.get("route"), "path", ""), o.portal == "admin"
+        site = repo.site_of_request(request.path_params)
         change = request.method in UNSAFE and admin and route.startswith(ADMIN_PREFIXES)
         if status in (401, 403, 421, 429) or (status == 404 and not route) or (status in (400, 404) and change):
             if self.refusals.hit(o.ip):
-                repo.log(o.who, "request refused", f"{self._what(request)}: {status}", category="refused", result="denied")
+                repo.log(o.who, "request refused", f"{self._what(request)}: {status}", category="refused", result="denied", site=site)
             elif self.refusals_more.hit(o.ip):
                 repo.log(o.who, "many requests refused", "more than 30 in a minute; the rest of them are not listed", category="refused", result="denied")
         elif status < 400 and change:
-            repo.log(o.who, "admin action", self._what(request), category="admin")
+            repo.log(o.who, "admin action", self._what(request), category="admin", site=site)
         elif status < 400 and route in READS and self.reads.hit(f"{o.who} {self._what(request)}"):
-            repo.log(o.who, READS[route], self._what(request), category="read")
+            repo.log(o.who, READS[route], self._what(request), category="read", site=site)
 
     async def _answer(self, request: Request, call_next):
         """The checks, in order. /api/verify/ is for machines with a key, so it has rules of its own."""

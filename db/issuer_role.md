@@ -7,6 +7,7 @@ The issuer role for a guard or helpdesk, and the settings for when a second pers
 | Runs in | Central database, script 17 |
 | Needs | [keys_and_certificates](keys_and_certificates.md). **Set `app.actor_id` first**, or the script fails |
 | Next | [directory_links](directory_links.md) |
+| Changed later by | [sites](sites.md): the settings and the issuer's zones per site |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql

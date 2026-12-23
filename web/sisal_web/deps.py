@@ -1,7 +1,8 @@
 """Shared request dependencies: who is calling, and may they do this?"""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from urllib.parse import unquote
 
 from fastapi import Depends, HTTPException, Request
 
@@ -12,10 +13,14 @@ from .sessions import COOKIE, Session
 
 @dataclass
 class Caller:
-    """Who makes this request: their session, their account and the session token."""
+    """Who makes this request: their session, their account and the session token.
+
+    An admin of several sites can choose one of them on the page. Then account is limited to that site, which narrows what
+    the lists show, and whole is the account as it is, which decides what they may change."""
     session: Session
     account: Account
     token: str
+    whole: Account
 
 
 def app_state(request: Request):
@@ -42,13 +47,13 @@ def _caller(request: Request, kinds: tuple[str, ...], stages=("full",)) -> Calle
     if request.method in UNSAFE and not csrf_ok(s.csrf, request.headers.get("x-csrf-token")):
         raise HTTPException(403, "Missing or wrong CSRF token")
     acc = request.app.state.repo.accounts.get(s.account_id)
-    if not acc or acc.status != "active" or acc.kind not in kinds:
+    if not acc or not acc.in_use or acc.kind not in kinds:
         raise HTTPException(403, "Not allowed")
     person = request.app.state.repo.people.get(acc.person_id)
     if person and person.blocked:
         request.app.state.sessions.drop(token)
         raise HTTPException(403, "The account is blocked")
-    return Caller(s, acc, token)
+    return Caller(s, acc, token, acc)
 
 
 def user_caller(request: Request) -> Caller:
@@ -62,10 +67,15 @@ def customer_caller(request: Request) -> Caller:
 
 
 def admin_caller(request: Request) -> Caller:
-    """Any admin, issuers included, signed in with a passkey. Use full_admin_caller to keep issuers out."""
+    """Any admin, issuers included, signed in with a passkey. Use full_admin_caller to keep issuers out. The header
+    X-Sisal-Site is the site chosen on the page. It can only narrow what the account may see, never widen it."""
     c = _caller(request, ("admin",))
     if c.session.method != "passkey":
         raise HTTPException(403, "Admin work needs a passkey sign-in")
+    if site := unquote(request.headers.get("x-sisal-site", "")):
+        if site not in request.app.state.repo.site_names(c.whole):
+            raise HTTPException(403, "You do not work with that site")
+        c.account = replace(c.whole, scope_sites=[site])
     return c
 
 
@@ -78,9 +88,16 @@ def full_admin_caller(c: Caller = Depends(admin_caller)) -> Caller:
 
 
 def settings_caller(c: Caller = Depends(admin_caller)) -> Caller:
-    """A full admin with the setup right."""
+    """A full admin with the setup right, at some sites or at all of them. The endpoint checks which sites."""
     if not c.account.may_setup or c.account.admin_role != "admin":
         raise HTTPException(403, "You have no right to change settings")
+    return c
+
+
+def org_settings_caller(c: Caller = Depends(settings_caller)) -> Caller:
+    """For what is the same everywhere: a full admin with the setup right who works with every site."""
+    if c.whole.scope_sites is not None:
+        raise HTTPException(403, "Only an admin of every site can change this")
     return c
 
 

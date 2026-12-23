@@ -33,18 +33,25 @@ import { SecurityLog } from "./security-log"
 import { SecurityReports } from "./security-reports"
 import { DirectoriesPage } from "./directories-page"
 import { BrandingPage } from "./branding-page"
-import { AdminRights, CardsAndLogins, Doors, Groups, Places, SecurityPolicy, Sites } from "./settings-pages"
+import { AdminRights } from "./admin-rights"
+import { CardsAndLogins, Doors, Groups, SecurityPolicy } from "./settings-pages"
+import { Places, Sites, SiteSelector, useSiteChoice } from "./sites"
+
+/** Settings that are the same at every site, so only for an admin who works with all of them. */
+const EVERY_SITE_ONLY = ["/settings/branding", "/settings/consent-mail", "/settings/directories", "/settings/database", "/settings/install"]
 
 /** Issuers get a shorter menu; the settings appear only with the setup right. */
 function App() {
   const { me } = useAuth()
+  const choice = useSiteChoice()
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="admin" />
   if (me.notice_due) return <NoticePage />
   const setup = !!me.account?.may_setup
   const issuer = me.account?.admin_role === "issuer"
+  const everySite = !!me.account?.every_site
   const groups: NavGroup[] = issuer ? [
-    { label: `Issuer, ${me.account?.scope_site ?? "all sites"}`, items: [
+    { label: "Issuer", items: [
       { to: "/admin/people", label: "People", icon: <Users /> },
       { to: "/admin/scan", label: "Scan a card", icon: <ScanLine /> },
       { to: "/admin/guests", label: "Guests", icon: <IdCard /> },
@@ -84,14 +91,14 @@ function App() {
       { to: "/settings/mail-log", label: "Sent e-mail", icon: <MailCheck /> },
       { to: "/settings/consent-mail", label: "Consent by e-mail", icon: <MailQuestion /> },
       { to: "/settings/install", label: "Installation check", icon: <ClipboardCheck /> },
-    ] })
+    ].filter((i) => everySite || !EVERY_SITE_ONLY.includes(i.to)) })
   groups.push(youGroup("/admin"))
   const badge = me.account?.admin_kind === "emergency"
     ? <Badge variant="destructive">Emergency account. This session is reviewed.</Badge>
     : <Badge variant="secondary">{issuer ? "Issuer" : "Admin"}</Badge>
   return (
     <Routes>
-      <Route element={<ScannerProvider><AppShell product="Administration" groups={groups} badge={badge} /></ScannerProvider>}>
+      <Route element={<ScannerProvider><AppShell product="Administration" groups={groups} badge={badge} tools={<SiteSelector {...choice} />} view={choice.site ?? ""} /></ScannerProvider>}>
         <Route path="/admin" element={issuer ? <Navigate to="/admin/people" replace /> : <Dashboard />} />
         <Route path="/admin/people" element={<People />} />
         <Route path="/admin/guests" element={<Guests />} />

@@ -60,15 +60,20 @@ def new_request(body: RequestIn, request: Request, c: Caller = Depends(user_call
     r = request.app.state.repo
     if body.zone not in {z["name"] for z in r.zones()} or body.place not in {l["name"] for l in r.locations}:
         raise HTTPException(400, "Unknown zone or place")
-    q = r.add_request(c.account.person_id, f"Access: {body.zone}", body.place, body.reason, c.account.person_id)
+    try:
+        q = r.add_request(c.account.person_id, f"Access: {body.zone}", body.place, body.reason, c.account.person_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return {"id": q.id, "status": q.status}
 
 
 @router.get("/catalog")
 def catalog(request: Request, c: Caller = Depends(user_caller)):
-    """The zones and places to choose from: the organisation and its sites."""
+    """The places to choose from, the organisation and its sites, and the zones that are used at each."""
     r = request.app.state.repo
-    return {"zones": [z["name"] for z in r.zones()], "places": [l["name"] for l in r.locations if l["level"] <= 1]}
+    places = [l["name"] for l in r.locations if l["level"] <= 1]
+    return {"zones": [z["name"] for z in r.zones()], "places": places, "zones_at": {p: r.zones_at(p) for p in places},
+            "home_site": r.people[c.account.person_id].home_site}
 
 
 @router.get("/cards/{card_id}/preview")
@@ -137,8 +142,8 @@ def my_guests(request: Request, c: Caller = Depends(user_caller)):
     mine = r.hosted(c.account.person_id)
     last = next((v for v in mine if v.preregistered), None)      # my own details, as I gave them last
     return {"visits": [_hosted(r, v) for v in mine[:50]], "may_preregister": r.may_preregister(c.account),
-            "sites": [l["name"] for l in r.locations if l.get("code")], "home_site": r.people[c.account.person_id].home_site,
-            "today": today().isoformat(), "max_days": r.policy["guest_max_days"], "keep_choices": KEEP_DAYS,
+            "sites": [s for s in r.site_names() if r.may_preregister(c.account, s)], "home_site": r.people[c.account.person_id].home_site,
+            "today": today().isoformat(), "max_days": {s: r.policy_for(s)["guest_max_days"] for s in r.site_names()}, "keep_choices": KEEP_DAYS,
             "phone": r.visit_host(last)["phone"] if last else "", "email": r.visit_contacts(last)["host_email"] if last else ""}
 
 

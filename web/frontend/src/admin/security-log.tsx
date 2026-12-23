@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Stat } from "@/shared/bits"
 
-type Entry = { seq: number; at: string; category: string; event: string; result: string; who: string; ip: string; portal: string; detail: string }
+type Entry = { seq: number; at: string; category: string; event: string; result: string; who: string; ip: string; portal: string; detail: string; site: string }
 type Log = { changes: Entry[]; more: boolean; sensitive_reads: { at: string; by: string; person: string; reason: string }[] }
 type Status = {
   chain: { ok: boolean; first_bad: number | null; checked: number; oldest: string | null }
@@ -77,7 +77,7 @@ export function SecurityLog() {
             <div className="flex items-center gap-2"><Switch id="problems" checked={problems} onCheckedChange={(v) => { setPages([]); setProblems(v) }} /><Label htmlFor="problems" className="font-normal">Only failed and refused</Label></div>
           </form>
           <Card className="py-0"><Table>
-            <TableHeader><TableRow><TableHead className="text-right">No.</TableHead><TableHead>Time</TableHead><TableHead>Kind</TableHead><TableHead>Who</TableHead><TableHead>Address</TableHead><TableHead>What</TableHead><TableHead>Detail</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead className="text-right">No.</TableHead><TableHead>Time</TableHead><TableHead>Kind</TableHead><TableHead>Who</TableHead><TableHead>Address</TableHead><TableHead>Site</TableHead><TableHead>What</TableHead><TableHead>Detail</TableHead></TableRow></TableHeader>
             <TableBody>{data.changes.map((e) => (
               <TableRow key={e.seq}>
                 <TableCell className="text-muted-foreground text-right tabular-nums">{e.seq}</TableCell>
@@ -85,6 +85,7 @@ export function SecurityLog() {
                 <TableCell>{CATEGORY[e.category] ?? e.category}</TableCell>
                 <TableCell className="font-mono text-xs">{e.who}</TableCell>
                 <TableCell className="font-mono text-xs">{e.ip}</TableCell>
+                <TableCell>{e.site || "–"}</TableCell>
                 <TableCell className="min-w-52 whitespace-normal">{e.event}{e.result !== "ok" && <Badge variant="destructive" className="ml-2">{e.result === "denied" ? "Refused" : "Failed"}</Badge>}</TableCell>
                 <TableCell className="text-muted-foreground min-w-72 whitespace-normal break-words">{e.detail}</TableCell>
               </TableRow>

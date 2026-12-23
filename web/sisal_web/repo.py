@@ -23,6 +23,7 @@ from . import consent, passport, photos
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
 from .seclog import RETENTION, SecurityLog
+from .sites import ROOT, SITE_POLICY, SiteRules
 
 now = lambda: datetime.now(timezone.utc)
 LOCAL = ZoneInfo("Europe/Stockholm")      # a visit ends when the day ends here, as in the SQL
@@ -108,12 +109,18 @@ class Account:
     admin_kind: str | None = None     # 'personal' | 'emergency'
     may_setup: bool = False           # admins: may use the setup/settings view
     admin_role: str = "admin"         # admins: 'admin' (full) | 'issuer' (guard or helpdesk)
-    scope_site: str | None = None     # issuers: the site they work for; None = everywhere
-    status: str = "active"
+    scope_sites: list[str] | None = None   # admins and issuers: the sites they work with; None = every site
+    admin_until: date | None = None   # admins: the last day of their admin right; None = no end
+    status: str = "active"            # active pending (a new admin nobody has confirmed) closed
     failed: int = 0
     locked_until: datetime | None = None
     ref: str = field(default_factory=lambda: str(uuid.uuid4()))
     notices: list[dict] = field(default_factory=list)   # when the holder read that use is logged. See read_notice()
+
+    @property
+    def in_use(self) -> bool:
+        """Active, and for an admin with an end date, not past it."""
+        return self.status == "active" and (self.admin_until is None or self.admin_until >= today())
 
     @property
     def has_mfa(self) -> bool:
@@ -132,7 +139,9 @@ class Person:
     kind: str                         # 'employee' | 'external' | 'guest'
     home_site: str
     org_id: int | None = None
-    blocked: bool = False
+    blocked: bool = False             # everywhere
+    blocked_by_org: bool = False      # by an admin of every site, so an admin of one site cannot lift it
+    blocked_sites: list[str] = field(default_factory=list)   # shut out of these sites only
     role: str | None = None           # printed under the name on employee cards
 
 
@@ -182,6 +191,7 @@ class VerifyClient:
     revoked_at: datetime | None = None
     last_used: datetime | None = None
     checks: int = 0
+    sites: list[str] | None = None    # the sites it works for; None = every site
 
 
 @dataclass
@@ -302,10 +312,11 @@ class Org:
     monthly_fee: int
     tenant_id: str | None = None      # Entra ID tenant; people of the org inherit it
     ad_domain: str | None = None      # AD domain (DNS name); people of the org inherit it
+    sites: list[str] = field(default_factory=list)   # where the agreement lets its staff work
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo:
+class DemoRepo(SiteRules):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -344,7 +355,8 @@ class DemoRepo:
         self.factor_events: list[dict] = [] # per account: second factors added, removed, replaced
         self.providers: list[dict] = []
         self.admin_rights: list[dict] = []
-        self.sites: list[dict] = []
+        self.sites: list[dict] = []         # the site servers and their sync; who works where is in sites.py
+        self.init_sites()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said
@@ -424,11 +436,13 @@ class DemoRepo:
         """One person at a time, with a reason, always logged (read_personnummer in the SQL)."""
         if len(reason.strip()) < 10:
             raise PermissionError("State a reason of at least 10 characters")
-        p = self.people[person_id]
+        p = self.people.get(person_id)
+        if not p or not self.in_scope(reader, person_id):
+            raise LookupError("No such person")
         if not p.pnr_enc:
             raise LookupError("No personnummer stored")
         self.sensitive_reads.append({"at": now(), "by": reader.username, "person": person_id, "reason": reason.strip()})
-        self.log(reader.username, "personnummer shown", f"person {person_id}", category="read")   # the reason may hold names
+        self.log(reader.username, "personnummer shown", f"person {person_id}", category="read", site=p.home_site)   # the reason may hold names
         v = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
         return f"{v[:8]}-{v[8:]}"
 
@@ -446,10 +460,12 @@ class DemoRepo:
                     return a, pk
         return None
 
-    def log(self, who: str, what: str, detail: str = "", category: str = "change", result: str = "ok") -> None:
+    def log(self, who: str, what: str, detail: str = "", category: str = "change", result: str = "ok",
+            site: str | None = None) -> None:
         """Add an entry to the security log (seclog.py), which nobody can change. Write people as "person 12", never a
-        name, a personnummer or a secret."""
-        self.seclog.write(category, what, result, who, detail)
+        name, a personnummer or a secret. site is where it happened: the admins of that site can read the entry. Without
+        it the entry gets the site of whoever did it, see log_site()."""
+        self.seclog.write(category, what, result, who, detail, site or self.log_site(who) or "")
 
     @property
     def audit(self) -> list[dict]:
@@ -478,7 +494,7 @@ class DemoRepo:
         """A sign-in method changed. Shown to the account holder, and written to the log. by is who did it, if not
         themselves."""
         self.factor_events.append({"account_id": acc.id, "at": now(), "what": what, "by": by or acc.username})
-        self.log(by or acc.username, what, acc.username, category="signin")
+        self.log(by or acc.username, what, acc.username, category="signin", site=self.log_site(acc.username))
 
     def issue_enrolment(self, acc: Account, issuer: Account | None, id_check: str, purpose: str,
                         valid: timedelta = timedelta(minutes=30), code: str | None = None) -> tuple[Enrolment, str]:
@@ -492,13 +508,18 @@ class DemoRepo:
         if issuer is not None:
             if issuer.person_id == acc.person_id:
                 raise PermissionError("Nobody can issue a code for themselves")
+            if not self.in_scope(issuer, acc.person_id):
+                raise PermissionError("The person is not at your site")
+            if not acc.in_use:
+                raise PermissionError("The account waits for a second person to confirm its admin right" if acc.status == "pending"
+                                      else "The account is closed")
+            if acc.kind == "admin" and not self.covers(issuer, acc.scope_sites):
+                raise PermissionError("The account works at more sites than you do. An admin of every site must issue the code")
             if self.is_issuer(issuer):
-                if not self.policy["issuer_enrolment"]:
+                if not self.policy_for(self._home(acc.person_id))["issuer_enrolment"]:
                     raise PermissionError("Issuers cannot issue enrolment codes here (setting is off)")
                 if acc.kind == "admin":
                     raise PermissionError("An issuer cannot issue a code for an admin account")
-                if not self.in_scope(issuer, acc.person_id):
-                    raise PermissionError("The person is not at your site")
             if acc.kind == "admin" and not issuer.may_setup:
                 raise PermissionError("Only an admin with the setup right can issue a code for another admin")
         if purpose == "first" and acc.has_mfa:
@@ -510,7 +531,7 @@ class DemoRepo:
         e = Enrolment(self.next_id(), acc.id, self._code_hash(code), issuer.username if issuer else "setup",
                       id_check, purpose, now() + valid)
         self.enrolments.append(e)
-        self.log(e.issued_by, "enrolment code issued", f"{acc.username}, {purpose}, ID checked: {id_check}", category="signin")
+        self.log(e.issued_by, "enrolment code issued", f"{acc.username}, {purpose}, ID checked: {id_check}", category="signin", site=self.log_site(acc.username))
         return e, code
 
     def redeem_enrolment(self, acc: Account | None, code: str) -> Enrolment | None:
@@ -564,11 +585,13 @@ class DemoRepo:
         if not c or c.status == "ended":
             raise LookupError("No such active card")
         c.status, c.end_reason = "ended", reason
-        self.log(who, "card ended", f"{c.card_no} {reason}")
+        self.log(who, "card ended", f"{c.card_no} {reason}", site=self._home(c.person_id))
         return c
 
     def add_request(self, person_id: int, what: str, place: str, reason: str, by: int, cost_center: str | None = None) -> Request:
         """Ask for access. by is the person who asks, who may be someone other than the receiver."""
+        if what.split(":", 1)[-1].strip() not in self.zones_at(place):
+            raise ValueError("That zone is not used at that site")
         if len(reason.strip()) < 5:
             raise ValueError("Say briefly why the access is needed")
         r = Request(self.next_id(), person_id, what, place, reason.strip(), by, cost_center=cost_center)
@@ -580,17 +603,21 @@ class DemoRepo:
         """The people of a partner company."""
         return [p for p in self.people.values() if p.org_id == org_id]
 
-    def register_staff(self, org_id: int, name: str, requested_by: int, zone: str) -> Request:
-        """A partner confirms facts but never grants access: this only creates a request."""
+    def register_staff(self, org_id: int, name: str, requested_by: int, zone: str, site: str | None = None) -> Request:
+        """A partner confirms facts but never grants access: this only creates a request, which the admins of the site decide
+        on. site is one of the sites in the agreement, and becomes the person's home site. Without it, the first one."""
         org = self.orgs[org_id]
+        site = site or next(iter(org.sites), None)
+        if site not in org.sites:
+            raise PermissionError("That site is not part of the agreement")
         if len(self.staff_of(org_id)) >= org.max_people:
             raise PermissionError("The agreement does not allow more people")
-        if zone not in org.zones:
+        if zone not in org.zones or zone not in self.zones_at(site):
             raise PermissionError("That zone is not part of the agreement")
         if now() > org.agreement_ends:
             raise PermissionError("The agreement has ended")
-        p = self.add_person(name, None, "external", "Site North", org_id)
-        return self.add_request(p.id, f"Access: {zone}", "Site North", "New external staff member",
+        p = self.add_person(name, None, "external", site, org_id)
+        return self.add_request(p.id, f"Access: {zone}", site, "New external staff member",
                                 requested_by, org.cost_center)
 
     def costs_of(self, org_id: int) -> list[dict]:
@@ -615,23 +642,45 @@ class DemoRepo:
         if admin.person_id in (r.person_id, r.requested_by):
             raise PermissionError("You cannot decide on your own request, or one you made")
         if not self.may_decide(admin, r):
-            raise PermissionError("An issuer may only decide on public areas and parking at their own site")
+            raise PermissionError("An issuer may only decide on public areas and parking at their own site" if self.is_issuer(admin)
+                                  else "The admins of that site decide on its access")
+        if approve and self.blocked_at(r.person_id, r.place):
+            raise PermissionError("The person is blocked there")
         ends = self.access_end(r.person_id, r.days) if approve else None      # refuses a guest whose visit is over
         r.status, r.decided_by = ("approved" if approve else "denied"), admin.person_id
         if approve:
             zone = r.what.split(":", 1)[-1].strip()
             self.rights.append(Right(self.next_id(), r.person_id, zone, r.place, ends))
-        self.log(admin.username, f"request {r.status}", f"#{r.id}, person {r.person_id}: {r.what}, {r.place}, {r.days} days")
+        self.log(admin.username, f"request {r.status}", f"#{r.id}, person {r.person_id}: {r.what}, {r.place}, {r.days} days", site=self.site_of(r.place))
         return r
 
-    def set_block(self, person_id: int, blocked: bool, admin: Account, reason: str = "") -> None:
-        """Block a person, or lift the block. A block needs a reason. The view also ends their sessions."""
+    def set_block(self, person_id: int, blocked: bool, admin: Account, reason: str = "", site: str | None = None) -> None:
+        """Block a person, or lift the block. A block needs a reason.
+
+        Without site it counts everywhere, and is for the admins of the person's home site. The view also ends their
+        sessions. With site the person is only shut out of that site, which its own admins can do to anyone. An admin of a
+        site can neither lift a block set by an admin of every site, nor block someone with wider admin rights everywhere."""
         if admin.person_id == person_id:
             raise PermissionError("You cannot block or unblock yourself")
         if blocked and len(reason.strip()) < 5:
             raise ValueError("State why the person is blocked")
-        self.people[person_id].blocked = blocked
-        self.log(admin.username, "blocked" if blocked else "block lifted", f"person {person_id} {reason}".strip())
+        if person_id not in self.people or not self.may_see(admin, person_id):
+            raise LookupError("No such person")
+        p = self.people[person_id]
+        if site is not None:
+            if site not in self.site_names(admin):
+                raise LookupError("No such site")
+            p.blocked_sites = [s for s in p.blocked_sites if s != site] + ([site] if blocked else [])
+            self.log(admin.username, "blocked at a site" if blocked else "block at a site lifted", f"person {person_id}, {site} {reason}".strip(), site=site)
+            return
+        if not self.in_scope(admin, person_id):
+            raise PermissionError("Only an admin of the person's home site can do that. You can block them at your own site")
+        if self.outranked(admin, person_id):
+            raise PermissionError("The person is an admin at more sites than you are. Block them at your own site, or ask an admin of every site")
+        if p.blocked_by_org and not self.everywhere(admin):
+            raise PermissionError("An admin of every site set this block, and must lift it")
+        p.blocked, p.blocked_by_org = blocked, blocked and self.everywhere(admin)
+        self.log(admin.username, "blocked" if blocked else "block lifted", f"person {person_id} {reason}".strip(), site=p.home_site)
 
     # ---- ID cards: preview, approval, printing, hand-over (issued_cards.sql, card_zones.sql)
     def card(self, card_id: int) -> Card:
@@ -644,6 +693,8 @@ class DemoRepo:
     def zone_letters(self, person_id: int, site: str, min_days: int = 90, until: datetime | None = None) -> str:
         """Card letters for zones the person can open at the site for at least min_days, or until the given time.
         High security has no card letter and is never printed."""
+        if site in self.people[person_id].blocked_sites:
+            return ""
         until = until or now() + timedelta(days=min_days)
         places = {"Organisation"} | {l["name"] for l in self.locations if self._under(l["name"], site)}
         names = {r.zone for r in self.rights if r.person_id == person_id and r.valid_to >= until and r.place in places}
@@ -737,7 +788,7 @@ class DemoRepo:
 
     def may_open(self, person_id: int, door: dict) -> bool:
         """Has the person a right to the zone of this door, at its place or above? Does not check the card."""
-        return any(r.person_id == person_id and r.zone == door["zone"] and r.valid_to > now()
+        return not self.blocked_at(person_id, door["place"]) and any(r.person_id == person_id and r.zone == door["zone"] and r.valid_to > now()
                    and (r.place == "Organisation" or self._under(door["place"], r.place)) for r in self.rights)
 
     @staticmethod
@@ -746,12 +797,13 @@ class DemoRepo:
         import hashlib
         return hashlib.sha256(b"sisal-verify:" + key.encode()).digest()
 
-    def add_verify_client(self, name: str, scopes: list[str], by: str, key: str | None = None) -> tuple[VerifyClient, str]:
-        """Register a system that may verify cards. Returns it with its key, which cannot be shown again."""
+    def add_verify_client(self, name: str, scopes: list[str], by: str, key: str | None = None,
+                          sites: list[str] | None = None) -> tuple[VerifyClient, str]:
+        """Register a system that may verify cards, for some sites or for all of them. Returns it with its key, which cannot be shown again."""
         key = key or "svk_" + secrets.token_urlsafe(32)
-        vc = VerifyClient(self.next_id(), name, self._key_hash(key), sorted(set(scopes) | {"verify"}), by)
+        vc = VerifyClient(self.next_id(), name, self._key_hash(key), sorted(set(scopes) | {"verify"}), by, sites=sites)
         self.verify_clients.append(vc)
-        self.log(by, "verification client added", f"{name} ({', '.join(vc.scopes)})")
+        self.log(by, "verification client added", f"{name} ({', '.join(vc.scopes)}), {', '.join(sites) if sites else 'every site'}", site=self._one(sites))
         return vc, key
 
     def verify_client(self, key: str) -> VerifyClient | None:
@@ -766,6 +818,8 @@ class DemoRepo:
         """
         c = next((c for c in self.cards if (qr and c.qr_ref == qr.upper()) or (credential and c.credential_ref == credential.lower())), None)
         result = self.card_result(c)
+        if result == "ok" and self.shut_out(c.person_id, client.sites):
+            result = "blocked"
         ok = result == "ok"
         client.last_used, client.checks = now(), client.checks + 1
         self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now(), "client": client.name})
@@ -775,11 +829,11 @@ class DemoRepo:
         if c and ok and c.kind == "permit":
             out |= {"kind": "permit", "valid_to": c.valid_to.isoformat(), "permit": {"owner": c.permit["owner"], "levels": c.permit["levels"]}}
         elif c and ok:
-            p = self.people[c.person_id]
-            out |= {"kind": "id", "valid_to": c.valid_to.isoformat(), "site": p.home_site,
-                    "zones": self.zone_tiles(self.zone_letters(p.id, p.home_site, 0))}
+            site = self._one(client.sites) or self._home(c.person_id)      # a system at one site needs the zones there
+            out |= {"kind": "id", "valid_to": c.valid_to.isoformat(), "site": site,
+                    "zones": self.zone_tiles(self.zone_letters(c.person_id, site, 0))}
         if door_id is not None:
-            door = next((d for d in self.doors if d["id"] == door_id), None)
+            door = next((d for d in self.doors if d["id"] == door_id and (client.sites is None or self.site_of(d["place"]) in client.sites)), None)
             if not door:
                 raise LookupError("No such door")
             allowed = bool(c and ok and c.kind == "id" and self.may_open(c.person_id, door))   # a driver permit opens nothing
@@ -793,16 +847,17 @@ class DemoRepo:
         if not c:
             raise LookupError("Unknown card code")
         p = self.people[c.person_id]
-        reason = ("ok" if c.status == "active" and c.valid_to > now() and not p.blocked else
-                  "blocked" if p.blocked else "expired" if c.valid_to <= now() else c.end_reason or c.status)
+        blocked = p.blocked or self.shut_out(p.id, admin.scope_sites)
+        reason = ("ok" if c.status == "active" and c.valid_to > now() and not blocked else
+                  "blocked" if blocked else "expired" if c.valid_to <= now() else c.end_reason or c.status)
         self.scans.append({"card_id": c.id, "active": reason == "ok", "at": now(), "by_staff": admin.person_id})
-        self.log(admin.username, "card checked by staff", c.card_no, category="read")
+        self.log(admin.username, "card checked by staff", c.card_no, category="read", site=self._home(c.person_id))
         out = {"card_id": c.id, "active": reason == "ok", "reason": reason, "card_no": c.card_no, "kind": c.kind,
                "person_id": None, "check_out": None}
         if self.in_scope(admin, c.person_id):       # at another site: active or not and why, but not who it is
             out["person_id"] = c.person_id
             v = self.open_or_overdue_visit(c)
-            if v and self.policy["guest_scan"]:
+            if v and self.policy_for(v.site)["guest_scan"]:
                 out["check_out"] = v.id
         return out
 
@@ -815,12 +870,14 @@ class DemoRepo:
     def scan_ticket(self, code: str, admin: Account) -> Visit:
         """The visit behind a scanned ticket. It only finds the visit: guest_arrived() still decides whether the guest
         gets a card. Off until an admin turns it on (policy guest_scan). db/guest_scan.sql has the same rule."""
-        if not self.policy["guest_scan"]:
+        if not self.policy_any(admin, "guest_scan"):
             raise PermissionError("Checking guests in and out by scan is turned off")
         v = next((v for v in self.visits if v.code == code.upper()), None)
         if not v or not self.place_in_scope(admin, v.site):       # the same answer, so other sites' guests stay unknown
             raise LookupError("No visit with this ticket at your site")
-        self.log(admin.username, "guest ticket scanned", f"visit {v.id}", category="read")
+        if not self.policy_for(v.site)["guest_scan"]:
+            raise PermissionError(f"Checking guests in and out by scan is turned off at {v.site}")
+        self.log(admin.username, "guest ticket scanned", f"visit {v.id}", category="read", site=v.site)
         return v
 
     # ---- pictures for the card (card_photo.sql)
@@ -878,7 +935,7 @@ class DemoRepo:
         if card:
             card.photo_id = ph.id
         self.log(admin.username, "picture taken" if source == "camera" else "picture imported",
-                 f"person {person_id}, picture {ph.id}" + (f", {card.card_no}" if card else ""))
+                 f"person {person_id}, picture {ph.id}" + (f", {card.card_no}" if card else ""), site=self._home(person_id))
         if self.may_review_photo(ph, admin):          # only when no second person is needed
             self._approve_photo(ph, admin)
         return ph
@@ -896,7 +953,7 @@ class DemoRepo:
         if old := self.stored_photo(ph.person_id):
             old.replaced_at = now()
         ph.status, ph.approved_by = "approved", admin.person_id
-        self.log(admin.username, "picture approved", f"person {ph.person_id}, picture {ph.id}")
+        self.log(admin.username, "picture approved", f"person {ph.person_id}, picture {ph.id}", site=self._home(ph.person_id))
 
     def _approve_card_photo(self, c: Card, admin: Account) -> None:
         """Whoever approves a card has seen the new picture on it, so it is approved in the same step. If that is the person
@@ -919,7 +976,7 @@ class DemoRepo:
             if c.photo_id == ph.id:
                 c.photo_id = None
         del self.photos[ph.id]
-        self.log(admin.username, "picture rejected", f"person {ph.person_id}, picture {ph.id}")
+        self.log(admin.username, "picture rejected", f"person {ph.person_id}, picture {ph.id}", site=self._home(ph.person_id))
 
     def photos_to_review(self, admin: Account) -> list[Photo]:
         """New pictures of people this admin may work with, except those that an ordered card brings along for approval."""
@@ -990,7 +1047,7 @@ class DemoRepo:
     def add_directory_link(self, admin: Account, person_id: int, kind: str, fields: dict) -> dict:
         """Link a person to an account in a directory. One account can belong to one person only."""
         from .directory_ids import normalise
-        if person_id not in self.people:
+        if person_id not in self.people or not self.in_scope(admin, person_id):
             raise LookupError("No such person")
         link = normalise(kind, fields)
         if kind == "entra" and not link["tenant_id"] and not self.org_directory(person_id)["tenant_id"]:
@@ -1002,16 +1059,16 @@ class DemoRepo:
             raise ValueError("That objectGUID is already linked")
         link |= {"id": self.next_id(), "person_id": person_id, "added_by": admin.username, "added_at": now().isoformat()}
         self.directory_links.append(link)
-        self.log(admin.username, "directory link added", f"person {person_id}: {kind} {link['key']}")
+        self.log(admin.username, "directory link added", f"person {person_id}: {kind} {link['key']}", site=self._home(person_id))
         return link
 
     def remove_directory_link(self, admin: Account, person_id: int, link_id: int) -> None:
         """Remove a link. The log keeps what it was."""
         l = next((l for l in self.directory_links if l["id"] == link_id and l["person_id"] == person_id), None)
-        if not l:
+        if not l or not self.in_scope(admin, person_id):
             raise LookupError("No such link")
         self.directory_links.remove(l)
-        self.log(admin.username, "directory link removed", f"person {person_id}: {l['kind']} {l['key']}")
+        self.log(admin.username, "directory link removed", f"person {person_id}: {l['kind']} {l['key']}", site=self._home(person_id))
 
     def find_by_directory_id(self, text: str) -> list[Person]:
         """Exact match on a SID or a GUID (AD objectGUID or Entra object ID)."""
@@ -1055,7 +1112,7 @@ class DemoRepo:
         # The last ten digits: the code has no century, and no sign for someone over 100
         same = hmac.compare_digest(scanned[-10:].encode(), held[-10:].encode())
         self.log(admin.username, "driving licence matched the person" if same else "driving licence did not match the person",
-                 f"person {person_id}", category="read", result="ok" if same else "failed")
+                 f"person {person_id}", category="read", result="ok" if same else "failed", site=p.home_site)
         return "match" if same else "other"
 
     def compare_passport(self, admin: Account, person_id: int, code: str) -> str:
@@ -1096,7 +1153,7 @@ class DemoRepo:
         what, ok = {"match": ("passport matched the person", "ok"), "details": ("passport matched the person", "ok"),
                     "name_only": ("passport matched the person's name", "ok"), "name": ("passport had another name than the person", "failed"),
                     "other": ("passport did not match the person", "failed"), "expired": ("passport had expired", "failed")}[result]
-        self.log(admin.username, what, f"person {person_id}", category="read", result=ok)
+        self.log(admin.username, what, f"person {person_id}", category="read", result=ok, site=p.home_site)
         return result
 
     def identity_check(self, admin: Account, person_id: int) -> dict:
@@ -1110,7 +1167,7 @@ class DemoRepo:
             or next((c for c in reversed(cards) if c.status == "ended"), None)
         who = lambda pid: self.name(pid) if pid in self.people else None
         accounts = [a for a in self.accounts.values() if a.person_id == person_id and a.kind != "admin"]
-        self.log(admin.username, "identity details shown", f"person {person_id}", category="read")
+        self.log(admin.username, "identity details shown", f"person {person_id}", category="read", site=self._home(person_id))
         return {
             "photo": self.photo_url(self.stored_photo(person_id)),
             "photo_status": "new" if self.pending_photo(person_id) else "approved" if self.stored_photo(person_id) else None,
@@ -1175,9 +1232,9 @@ class DemoRepo:
             if self.is_issuer(admin) or admin.person_id == c.ordered_by:
                 raise PermissionError("This card is held: an admin other than the one who held it must approve it")
             c.held = False
-            self.log(admin.username, "held card released", c.card_no)
+            self.log(admin.username, "held card released", c.card_no, site=self._home(c.person_id))
         c.status, c.approved_by = "approved", admin.person_id
-        self.log(admin.username, "card approved", c.card_no)
+        self.log(admin.username, "card approved", c.card_no, site=self._home(c.person_id))
         self._approve_card_photo(c, admin)
         for q in self.guest_requests(c.person_id):    # a guest's card and access are approved in one step
             if admin.person_id != q.requested_by and self.may_decide(admin, q):
@@ -1202,10 +1259,16 @@ class DemoRepo:
         return [{"owner": o, "name": self.permit_owner_name(o), "kind": o.split(":")[0],
                  **{k: v for k, v in self.permit_schemes.get(o, {"levels": [], "example": False}).items()}} for o in owners]
 
+    def permit_owner_in_scope(self, admin: Account, owner: str) -> bool:
+        """May the admin set the levels of this owner? A site's own admins may; a company belongs to every site."""
+        return self.everywhere(admin) or (owner.startswith("site:") and self.place_in_scope(admin, owner[5:]))
+
     def set_permit_levels(self, admin: Account, owner: str, levels: list[dict]) -> dict:
         """Replace the levels of one owner. Cards that are already issued keep what is printed on them."""
         import re as _re
         self.permit_owner_name(owner)
+        if not self.permit_owner_in_scope(admin, owner):
+            raise LookupError("No such site or company")
         clean, seen = [], set()
         for l in levels:
             code, name = (l.get("code") or "").strip().upper(), (l.get("name") or "").strip()
@@ -1220,7 +1283,8 @@ class DemoRepo:
         if len(clean) > 12:
             raise ValueError("At most 12 levels")
         self.permit_schemes[owner] = {"levels": clean, "example": False}
-        self.log(admin.username, "driver permit levels changed", f"{self.permit_owner_name(owner)}: {', '.join(x['code'] for x in clean) or 'none'}")
+        self.log(admin.username, "driver permit levels changed", f"{self.permit_owner_name(owner)}: {', '.join(x['code'] for x in clean) or 'none'}",
+                 site=owner[5:] if owner.startswith("site:") else None)
         return self.permit_schemes[owner]
 
     def permit_options(self, person_id: int) -> list[dict]:
@@ -1246,10 +1310,13 @@ class DemoRepo:
                                    "valid_to": c["valid_to"].isoformat() if c["valid_to"] else None}
 
     def set_clearance(self, person_id: int, owner: str, code: str, cleared: bool, source: str,
-                      valid_to: datetime | None = None, note: str = "") -> dict:
-        """source: 'admin:<username>' or 'api:<system name>'. Every change is logged with its source."""
-        if person_id not in self.people:
+                      valid_to: datetime | None = None, note: str = "", sites: list[str] | None = None) -> dict:
+        """source: 'admin:<username>' or 'api:<system name>'. Every change is logged with its source. sites: the ones that the
+        source works for. The person must belong to one of them, and so must the levels unless they are a company's."""
+        if person_id not in self.people or (sites is not None and self._home(person_id) not in sites):
             raise LookupError("No such person")
+        if sites is not None and owner.startswith("site:") and owner[5:] not in sites:
+            raise LookupError("No such site or company")
         levels = self.permit_schemes.get(owner, {}).get("levels", [])
         if not any(l["code"] == code for l in levels):
             raise ValueError(f"{self.permit_owner_name(owner)} has no level {code}")
@@ -1260,7 +1327,7 @@ class DemoRepo:
             self.permit_clearances.append({"id": self.next_id(), "person_id": person_id, "owner": owner, "code": code, "source": source,
                                            "at": now(), "valid_to": valid_to, "note": note[:200], "revoked_at": None, "revoked_by": None})
         self.log(source, "driver permit clearance " + ("given" if cleared else "removed"),
-                 f"person {person_id}: {self.permit_owner_name(owner)} {code}" + (f", to {valid_to.date()}" if valid_to else ""))
+                 f"person {person_id}: {self.permit_owner_name(owner)} {code}" + (f", to {valid_to.date()}" if valid_to else ""), site=self._home(person_id))
         return {"cleared": cleared, "clearance": self.clearance(person_id, owner, code)}
 
     def person_by_directory(self, kind: str, value: str, system: str | None = None) -> int | None:
@@ -1315,8 +1382,8 @@ class DemoRepo:
                  kind="permit", permit={"owner": owner, "owner_name": self.permit_owner_name(owner),
                                         "levels": [{"code": l["code"], "name": l["name"]} for l in chosen]})
         self.cards.append(c)
-        self.log(admin.username, "driver permit ordered", f"{c.card_no}: {', '.join(l['code'] for l in chosen)} ({c.permit['owner_name']})")
-        if not self.policy["second_approver_cards"]:
+        self.log(admin.username, "driver permit ordered", f"{c.card_no}: {', '.join(l['code'] for l in chosen)} ({c.permit['owner_name']})", site=self._home(c.person_id))
+        if not self.policy_for(p.home_site)["second_approver_cards"]:
             c.status, c.approved_by = "approved", admin.person_id
         return c
 
@@ -1333,6 +1400,7 @@ class DemoRepo:
         """Save the default e-mail server, or a server of its own for a site. A new password replaces the old one; an
         empty one keeps it; clear_password removes it. A site never borrows the default server's password."""
         self._known_site(site)
+        self._own_smtp(admin, site)
         cfg = dict(self.smtp if site is None else self.site_smtp.get(site) or {**self.smtp, "username": None, "password_enc": None})
         if values.get("host") != cfg["host"]:         # another server must never be sent the old one's password
             cfg["password_enc"] = None
@@ -1349,13 +1417,14 @@ class DemoRepo:
             if not cfg["host"]:
                 raise ValueError("Give the server, or let the site use the default")
             self.site_smtp[site] = cfg
-        self.log(admin.username, "e-mail settings changed", f"{site or 'default'}: {cfg['host']}:{cfg['port']} {cfg['security']}")
+        self.log(admin.username, "e-mail settings changed", f"{site or 'default'}: {cfg['host']}:{cfg['port']} {cfg['security']}", site=site)
 
     def use_default_smtp(self, admin: Account, site: str) -> None:
         """The site goes back to the default server. Its own settings and password are deleted."""
         self._known_site(site)
+        self._own_smtp(admin, site)
         if self.site_smtp.pop(site, None):
-            self.log(admin.username, "e-mail settings changed", f"{site}: uses the default")
+            self.log(admin.username, "e-mail settings changed", f"{site}: uses the default", site=site)
 
     @staticmethod
     def _smtp_place(site: str | None) -> str:
@@ -1367,6 +1436,11 @@ class DemoRepo:
         e = self.smtp_for(site).get("password_enc")
         return self.keys.active.decrypt_str(e, self._smtp_place(site if site in self.site_smtp else None)) if e else None
 
+    def _own_smtp(self, admin: Account, site: str | None) -> None:
+        """Raises LookupError for the server of another site, and for the default when the admin works at some sites only."""
+        if not (self.everywhere(admin) if site is None else self.place_in_scope(admin, site)):
+            raise LookupError("No such site")
+
     def log_mail(self, kind: str, status: str, error: str | None = None, site: str | None = None) -> None:
         """One line on the page Sent e-mail. error is one of SISAL's own texts, never the server's, because servers
         repeat the address in their answers. The latest 1,000 are kept."""
@@ -1376,7 +1450,7 @@ class DemoRepo:
 
     def close_security_report(self, admin: Account, report_id: int, outcome: str) -> dict:
         """Close a report with what was done. Not by the person who raised it."""
-        rep = next((x for x in self.security_reports if x["id"] == report_id), None)
+        rep = next((x for x in self.security_reports if x["id"] == report_id and self.in_scope(admin, x["person_id"])), None)
         if not rep or rep["status"] != "open":
             raise LookupError("No open report")
         if admin.username == rep["by"]:
@@ -1384,7 +1458,7 @@ class DemoRepo:
         if len(outcome.strip()) < 10:
             raise ValueError("Write what was done (at least 10 characters)")
         rep |= {"status": "closed", "closed_by": admin.username, "closed_at": now(), "outcome": outcome.strip()}
-        self.log(admin.username, "security report closed", f"report {report_id}")
+        self.log(admin.username, "security report closed", f"report {report_id}", site=self._home(rep["person_id"]))
         return rep
 
     def print_card(self, card_id: int, admin: Account) -> dict:
@@ -1398,7 +1472,7 @@ class DemoRepo:
             c.printed = {k: v for k, v in self.card_layout(c).items() if k != "photo"}   # freeze exactly what goes on the plastic
         c.status, c.produced_by = "produced", c.produced_by or admin.person_id
         c.print_count += 1
-        self.log(admin.username, "card printed" if c.print_count == 1 else f"card reprinted ({c.print_count})", c.card_no)
+        self.log(admin.username, "card printed" if c.print_count == 1 else f"card reprinted ({c.print_count})", c.card_no, site=self._home(c.person_id))
         return self.card_layout(c)
 
     def hand_over(self, card_id: int, admin: Account, id_check: str) -> Card:
@@ -1426,7 +1500,7 @@ class DemoRepo:
                     and (c.kind == "id" or o.permit["owner"] == c.permit["owner"]):
                 o.status, o.end_reason = "ended", "replaced"
         c.status, c.handed_over_by, c.id_check = "active", admin.person_id, id_check
-        self.log(admin.username, "card handed over", f"{c.card_no}, {id_check}")
+        self.log(admin.username, "card handed over", f"{c.card_no}, {id_check}", site=self._home(c.person_id))
         return c
 
     # ---- consent from the holder, saved with the card (card_consent.sql)
@@ -1472,7 +1546,7 @@ class DemoRepo:
         for x in c.reply_refs:                        # an old mail cannot turn this answer into a yes
             x["used"] = True
         state = self.consent_state(c)
-        self.log(witness.username if witness else "holder", f"consent {state['status']}", f"{c.card_no}, {how}, text {version}")
+        self.log(witness.username if witness else "holder", f"consent {state['status']}", f"{c.card_no}, {how}, text {version}", site=self._home(c.person_id))
         return state
 
     def new_consent_link(self, c: Card) -> str:
@@ -1495,7 +1569,10 @@ class DemoRepo:
 
     # ---- consent by replying to an e-mail (consent_reply.sql). What a reply means is decided in replies.py
     def set_reply_mail(self, admin: Account, values: dict) -> None:
-        """Save the address and the mailbox. An empty password keeps the old one, unless the server or the user changes."""
+        """Save the address and the mailbox, which every site shares. An empty password keeps the old one, unless the server or
+        the user changes."""
+        if not self.everywhere(admin):
+            raise PermissionError("Only an admin of every site can change this")
         cfg = dict(self.reply_mail)
         if any(values[k] != cfg[k] for k in ("host", "username")):
             cfg["password_enc"] = None
@@ -1553,7 +1630,7 @@ class DemoRepo:
     def unclear_reply(self, c: Card, ref: dict) -> int:
         """Note that a reply could not be counted, for the desk to see. Returns how many there have been to this mail."""
         ref["unclear"] += 1
-        self.log("system", "consent reply not counted", f"{c.card_no}: unclear, too old or already answered", result="failed")
+        self.log("system", "consent reply not counted", f"{c.card_no}: unclear, too old or already answered", result="failed", site=self._home(c.person_id))
         return ref["unclear"]
 
     def reply_wait(self, c: Card) -> dict | None:
@@ -1602,31 +1679,22 @@ class DemoRepo:
         """Is this an admin with the narrower issuer role?"""
         return acc.kind == "admin" and acc.admin_role == "issuer"
 
-    def place_in_scope(self, acc: Account, place: str) -> bool:
-        """May the admin work with this place? Issuers: their own site and everything below it."""
-        if not self.is_issuer(acc) or acc.scope_site is None:
-            return True
-        return place == acc.scope_site or self._under(place, acc.scope_site)
-
-    def in_scope(self, acc: Account, person_id: int) -> bool:
-        """May the admin work with this person? Decided by the person's home site."""
-        return self.place_in_scope(acc, self.people[person_id].home_site)
-
-    def grantable_zones(self, acc: Account) -> list[str]:
-        """The zones this admin may give access to."""
-        if self.is_issuer(acc):
-            return list(self.issuer_zones)
-        return [z["name"] for z in self.zone_list]
+    def grantable_zones(self, acc: Account, place: str | None = None) -> list[str]:
+        """The zones this admin may give access to at a place. Without a place: at any of their sites."""
+        if place is None:
+            names = {z for s in self.site_names(acc) for z in self.grantable_zones(acc, s)}
+            return [z["name"] for z in self.zone_list if z["name"] in names]
+        return self.issuer_zones_at(self.site_of(place)) if self.is_issuer(acc) else self.zones_at(place)
 
     def grantable_places(self, acc: Account) -> list[str]:
         """The places this admin may give access to."""
-        return [l["name"] for l in self.locations if self.place_in_scope(acc, l["name"])
-                and (not self.is_issuer(acc) or l["name"] != "Organisation")]
+        return [l["name"] for l in self.place_tree() if self.place_in_scope(acc, l["name"])
+                and (not self.is_issuer(acc) or l["name"] != ROOT)]
 
     def may_decide(self, acc: Account, r: Request) -> bool:
-        """May this admin decide on the request? Does not check if it is their own; decide() does."""
-        zone = r.what.split(":", 1)[-1].strip()
-        return not self.is_issuer(acc) or (zone in self.issuer_zones and self.place_in_scope(acc, r.place))
+        """May this admin decide on the request? The place decides whose it is, not where the person comes from. Does not
+        check if it is their own; decide() does."""
+        return self.place_in_scope(acc, r.place) and (not self.is_issuer(acc) or self._zone_of(r) in self.issuer_zones_at(self.site_of(r.place)))
 
     def new_card_no(self) -> str:
         """A free card number, XXXX-XXXX, without characters that look alike."""
@@ -1697,7 +1765,7 @@ class DemoRepo:
             for o in self.cards:
                 if o.person_id == person_id and o.kind == "id" and o.status == "active":
                     o.status, o.end_reason = "ended", reason
-                    self.log(admin.username, f"card ended ({reason})", o.card_no)
+                    self.log(admin.username, f"card ended ({reason})", o.card_no, site=self._home(o.person_id))
         if visit:
             valid = visit.ends
         elif d.get("max_days"):
@@ -1709,18 +1777,18 @@ class DemoRepo:
         c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id,
                  note=note, held=hold, visit_id=visit.id if visit else None, photo_id=photo.id if photo else None)
         self.cards.append(c)
-        self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no)
+        self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no, site=self._home(c.person_id))
         if hold:
-            self.log(admin.username, "card held until an admin approves", c.card_no)
+            self.log(admin.username, "card held until an admin approves", c.card_no, site=self._home(c.person_id))
         if report_security:
             rep = {"id": self.next_id(), "card_id": c.id, "card_no": c.card_no, "person_id": person_id, "by": admin.username,
-                   "site": admin.scope_site, "note": note, "held": hold, "at": now(), "status": "open",
+                   "site": p.home_site, "note": note, "held": hold, "at": now(), "status": "open",
                    "closed_by": None, "closed_at": None, "outcome": None}
             self.security_reports.append(rep)
-            self.log(admin.username, "security report raised", f"{c.card_no}, report {rep['id']}")
+            self.log(admin.username, "security report raised", f"{c.card_no}, report {rep['id']}", site=self._home(c.person_id))
         if not self.needs_second_for_card(person_id) and not hold:
             c.status, c.approved_by = "approved", admin.person_id
-            self.log(admin.username, "card approved", f"{c.card_no}, no second approver (policy)")
+            self.log(admin.username, "card approved", f"{c.card_no}, no second approver (policy)", site=self._home(c.person_id))
             self._approve_card_photo(c, admin)
         return c
 
@@ -1732,12 +1800,13 @@ class DemoRepo:
             raise LookupError("No such person")
         if admin.person_id == person_id:
             raise PermissionError("Nobody can give access to themselves")
-        if self.people[person_id].blocked:
-            raise PermissionError("The person is blocked")
-        if zone not in self.grantable_zones(admin):
-            raise PermissionError("An issuer may only give access to public areas and parking")
-        if place not in self.grantable_places(admin) or not self.in_scope(admin, person_id):
+        if place not in self.grantable_places(admin) or not self.may_see(admin, person_id):    # also to people from other sites
             raise PermissionError("That place is not at your site")
+        if self.blocked_at(person_id, place):
+            raise PermissionError("The person is blocked")
+        if zone not in self.grantable_zones(admin, place):
+            raise PermissionError("An issuer may only give access to public areas and parking" if self.is_issuer(admin)
+                                  else "That zone is not used at that site")
         if not 1 <= days <= 365:
             raise ValueError("Access can be given for 1 to 365 days")
         guest = self.people[person_id].kind == "guest"
@@ -1750,14 +1819,14 @@ class DemoRepo:
                 raise ValueError("Issue a card first. Access from an issuer ends with the card")
             days = max(1, min(days, (until - now()).days))
             ends = self.access_end(person_id, days)
-        if self.is_issuer(admin) and self.policy["second_approver_guests" if guest else "second_approver_access"]:
+        if self.is_issuer(admin) and self.policy_for(self.site_of(place))["second_approver_guests" if guest else "second_approver_access"]:
             q = Request(self.next_id(), person_id, f"Access: {zone}", place, f"Given at the desk by {admin.username}",
                         admin.person_id, days=days)
             self.requests.append(q)
-            self.log(admin.username, "access asked for (second approver)", f"{zone}, {place}, {days} days")
+            self.log(admin.username, "access asked for (second approver)", f"{zone}, {place}, {days} days", site=self.site_of(place))
             return {"status": "pending", "request_id": q.id, "days": days}
         self.rights.append(Right(self.next_id(), person_id, zone, place, ends))
-        self.log(admin.username, "access given", f"person {person_id}: {zone}, {place}, {days} days")
+        self.log(admin.username, "access given", f"person {person_id}: {zone}, {place}, {days} days", site=self.site_of(place))
         return {"status": "given", "days": days}
 
     # ---- guests: a visit, a temporary card and access that end together (guests.sql)
@@ -1778,7 +1847,7 @@ class DemoRepo:
         return v
 
     def visits_for(self, admin: Account) -> list[Visit]:
-        """Visits this admin may see, newest first. Issuers: their own site."""
+        """Visits at the admin's sites, newest first."""
         return [v for v in reversed(self.visits) if self.place_in_scope(admin, v.site)]
 
     def visit_host(self, v: Visit) -> dict:
@@ -1844,9 +1913,9 @@ class DemoRepo:
         return bool(v and v.host_answer == "denied")
 
     def needs_second_for_card(self, person_id: int) -> bool:
-        """Must someone else approve this person's card? Guests have their own setting."""
+        """Must someone else approve this person's card? Guests have their own setting, and so can the home site."""
         guest = self.people[person_id].kind == "guest"
-        return self.policy["second_approver_guests" if guest else "second_approver_cards"]
+        return self.policy_for(self._home(person_id))["second_approver_guests" if guest else "second_approver_cards"]
 
     def access_end(self, person_id: int, days: int) -> datetime:
         """When access for this many days ends. A guest's access never outlasts the visit."""
@@ -1857,9 +1926,9 @@ class DemoRepo:
             raise PermissionError("The visit has ended")
         return min(day_end(today() + timedelta(days=days - 1)), v.ends)
 
-    def may_register_guests(self, acc: Account) -> bool:
-        """Every full admin, and issuers when the setting is on."""
-        return not self.is_issuer(acc) or self.policy["issuer_guests"]
+    def may_register_guests(self, acc: Account, site: str | None = None) -> bool:
+        """Every full admin, and issuers when the setting is on at the site. Without a site: at any of theirs."""
+        return not self.is_issuer(acc) or (self.policy_for(site)["issuer_guests"] if site else self.policy_any(acc, "issuer_guests"))
 
     def _add_visit(self, by: Account, site: str, host_name: str, host_phone: str, host_email: str | None,
                    guest_phone: str, guest_email: str | None, first_day: date, last_day: date, zones: list[str],
@@ -1867,10 +1936,10 @@ class DemoRepo:
                    guest: Person | None) -> Visit:
         """Check and save a visit, for the desk and for a host. Everything is checked before anything is saved.
         guest is someone who has been here before; without it a new person is created."""
-        if site not in [l["name"] for l in self.locations if l.get("code")]:
+        if site not in self.site_names():
             raise ValueError("Choose a site")
         if guest:
-            if guest.blocked:
+            if self.blocked_at(guest.id, site):
                 raise PermissionError("The person is blocked")
             last = self.last_visit(guest.id)
             if last and last.ended_at is None:
@@ -1885,8 +1954,9 @@ class DemoRepo:
         host_phone, host_email = clean_phone(host_phone, "the person visited"), clean_email(host_email, "the person visited")
         if not 0 <= (first_day - today()).days <= 90:
             raise ValueError("A visit starts today, or at most 90 days from now")
-        if not 1 <= (last_day - first_day).days + 1 <= self.policy["guest_max_days"]:
-            raise ValueError(f"A visit lasts 1 to {self.policy['guest_max_days']} days")
+        longest = self.policy_for(site)["guest_max_days"]
+        if not 1 <= (last_day - first_day).days + 1 <= longest:
+            raise ValueError(f"A visit lasts 1 to {longest} days")
         plate, zones = clean_plate(plate), list(dict.fromkeys(zones))
         if (PARKING in zones) != bool(plate):
             raise ValueError("Parking needs the car's number plate, and a number plate needs parking")
@@ -1920,10 +1990,10 @@ class DemoRepo:
         """At the desk: register a guest who is here now, order their temporary card and give the access, in one step.
         The access is for the whole site. person_id is for a guest who has been here before. Without an e-mail
         address, that person gets no mail."""
-        if not self.may_register_guests(admin):
-            raise PermissionError("Issuers cannot register guests here (setting is off)")
         if not self.place_in_scope(admin, site):
             raise PermissionError("That site is not yours")
+        if not self.may_register_guests(admin, site):
+            raise PermissionError("Issuers cannot register guests here (setting is off)")
         guest = None
         if person_id is not None:
             guest = self.people.get(person_id)
@@ -1936,10 +2006,10 @@ class DemoRepo:
             if h.blocked:
                 raise PermissionError("The person to visit is blocked")
             host_name = self.name(host_person_id)
-        if any(z not in self.grantable_zones(admin) for z in zones):
+        if any(z not in self.grantable_zones(admin, site) for z in zones):
             raise PermissionError("You cannot give a guest access to that zone")
         v = self._add_visit(admin, site, host_name, host_phone, host_email, guest_phone, guest_email, today(), last_day, zones, name, company, plate, host_person_id, guest)
-        self.log(admin.username, "guest registered", f"visit {v.id}, {site}, to {last_day}")
+        self.log(admin.username, "guest registered", f"visit {v.id}, {site}, to {last_day}", site=v.site)
         return v, self._issue_for_visit(v, admin)
 
     def _issue_for_visit(self, v: Visit, admin: Account) -> Card:
@@ -1956,7 +2026,7 @@ class DemoRepo:
         for z in v.zones:
             if two:
                 self.rights.append(Right(self.next_id(), v.person_id, z, v.site, v.ends))
-                self.log(admin.username, "access given", f"person {v.person_id}: {z}, {v.site}, asked for by the host")
+                self.log(admin.username, "access given", f"person {v.person_id}: {z}, {v.site}, asked for by the host", site=v.site)
             else:
                 self.give_access(v.person_id, z, v.site, 365, admin)     # shortened to the visit
         return c
@@ -1965,24 +2035,24 @@ class DemoRepo:
         """A pre-registered guest is at the desk. plate corrects the number plate, for example when they came in
         another car."""
         v = self.visit(visit_id, admin)
-        if not self.may_register_guests(admin):
+        if not self.may_register_guests(admin, v.site):
             raise PermissionError("Issuers cannot register guests here (setting is off)")
         if v.arrived_at or v.ended_at:
             raise LookupError("The guest is not waiting to arrive")
-        if self.people[v.person_id].blocked or self.people[v.host_person_id].blocked:
+        if self.blocked_at(v.person_id, v.site) or self.people[v.host_person_id].blocked:
             raise PermissionError("The guest or the person visited is blocked")
         if v.first_day > today():
             raise ValueError(f"The visit starts {v.first_day}")
         if v.ends <= now():
             raise ValueError("The last day of the visit has passed")
-        if any(z not in self.grantable_zones(admin) for z in v.zones):
+        if any(z not in self.grantable_zones(admin, v.site) for z in v.zones):
             raise PermissionError("You cannot give a guest access to that zone")
         plate = clean_plate(plate)
         if plate:
             if PARKING not in v.zones:
                 raise ValueError("The visit was registered without parking")
             self._set_plate(v, plate)
-        self.log(admin.username, "guest arrived", f"visit {v.id}")
+        self.log(admin.username, "guest arrived", f"visit {v.id}", site=v.site)
         return self._issue_for_visit(v, admin)
 
     def end_visit(self, visit_id: int, admin: Account, card_returned: bool) -> Visit:
@@ -1998,19 +2068,19 @@ class DemoRepo:
             had_card = had_card or c.status == "active"
             c.end_reason = "cancelled" if c.status != "active" else "returned" if card_returned else "lost"
             c.status = "ended"
-            self.log(admin.username, f"card ended ({c.end_reason})", c.card_no)
+            self.log(admin.username, f"card ended ({c.end_reason})", c.card_no, site=self._home(c.person_id))
         for q in self.guest_requests(v.person_id):
             q.status, q.decided_by = "denied", admin.person_id
         for r in self.rights_of(v.person_id):
             r.valid_to = now()
         v.ended_at, v.ended_by, v.card_returned = now(), admin.person_id, card_returned if had_card else None
-        self.log(admin.username, "guest checked out" if v.arrived_at else "expected guest removed", f"visit {v.id}")
+        self.log(admin.username, "guest checked out" if v.arrived_at else "expected guest removed", f"visit {v.id}", site=v.site)
         return v
 
     # ---- guests, for the person who is visited (the host)
-    def may_preregister(self, acc: Account) -> bool:
-        """Employees, when the setting is on."""
-        return self.policy["host_preregister"] and self.people[acc.person_id].kind == "employee"
+    def may_preregister(self, acc: Account, site: str | None = None) -> bool:
+        """Employees, when the setting is on at the site that the guest comes to. Without a site: at any site."""
+        return self.people[acc.person_id].kind == "employee" and any(self.policy_for(s)["host_preregister"] for s in ([site] if site else self.site_names()))
 
     def hosted(self, person_id: int) -> list[Visit]:
         """The person's own guests, newest first."""
@@ -2028,8 +2098,8 @@ class DemoRepo:
                           person_id: int | None = None, keep_days: int | None = None) -> Visit:
         """The host registers a guest before they come. It gives public areas, and parking when there is a number plate.
         No card and no access until the desk has met the guest. person_id is for one of the host's earlier guests."""
-        if not self.may_preregister(host):
-            raise PermissionError("You cannot pre-register guests")
+        if not self.may_preregister(host, site):
+            raise PermissionError("You cannot pre-register guests" + (f" at {site}" if self.may_preregister(host) else ""))
         if keep_days is not None and keep_days not in KEEP_DAYS:
             raise ValueError(f"Choose one of {', '.join(map(str, KEEP_DAYS))} days")
         if not (host_email or "").strip() or not (guest_email or "").strip():
@@ -2047,7 +2117,7 @@ class DemoRepo:
         v.preregistered, v.host_answer = True, "confirmed"
         if keep_days is not None:
             self._keep(v, keep_days)
-        self.log(host.username, "guest pre-registered", f"visit {v.id}, {site}, {first_day} to {last_day}")
+        self.log(host.username, "guest pre-registered", f"visit {v.id}, {site}, {first_day} to {last_day}", site=v.site)
         return v
 
     def host_answers(self, host: Account, visit_id: int, known: bool) -> Visit:
@@ -2057,7 +2127,7 @@ class DemoRepo:
         if v.ended_at or not v.arrived_at or v.host_answer:
             raise ValueError("There is nothing to answer for this visit")
         v.host_answer = "confirmed" if known else "denied"
-        self.log(host.username, "guest acknowledged by the host" if known else "guest not known to the host", f"visit {v.id}")
+        self.log(host.username, "guest acknowledged by the host" if known else "guest not known to the host", f"visit {v.id}", site=v.site)
         return v
 
     def cancel_visit(self, host: Account, visit_id: int) -> Visit:
@@ -2066,7 +2136,7 @@ class DemoRepo:
         if v.ended_at or v.arrived_at:
             raise ValueError("Only a visit that has not started can be cancelled")
         v.ended_at, v.ended_by = now(), host.person_id
-        self.log(host.username, "expected guest cancelled", f"visit {v.id}")
+        self.log(host.username, "expected guest cancelled", f"visit {v.id}", site=v.site)
         return v
 
     # ---- how long a guest's details are kept
@@ -2085,7 +2155,7 @@ class DemoRepo:
         if v.host_answer == "denied" and days != KEEP_DAYS[0]:
             raise ValueError("You have said that you do not know this guest")
         self._keep(v, days)
-        self.log(host.username, "guest details kept", f"visit {v.id}: {days} days after the visit")
+        self.log(host.username, "guest details kept", f"visit {v.id}: {days} days after the visit", site=v.site)
         return v
 
     def delete_at(self, v: Visit) -> datetime | None:
@@ -2119,9 +2189,9 @@ class DemoRepo:
 
     # ---- guests and vehicles, for other systems (views/verify.py)
     def visits_open(self, client: VerifyClient, site: str | None) -> list[Visit]:
-        """Every visit that has not ended, at one site or all of them."""
+        """Every visit that has not ended, at one site or at all the sites that the system works for."""
         client.last_used, client.checks = now(), client.checks + 1
-        return [v for v in self.visits if not v.ended_at and site in (None, v.site)]
+        return [v for v in self.visits if not v.ended_at and site in (None, v.site) and (client.sites is None or v.site in client.sites)]
 
     def find_vehicle(self, client: VerifyClient, plate: str, site: str | None) -> Visit | None:
         """The open visit a car belongs to. One that may park now comes first, then one expected today."""
@@ -2137,28 +2207,20 @@ class DemoRepo:
         return self.visit_status(v) == "expected" and v.first_day <= today() and not self.people[v.person_id].blocked
 
     # ---- settings view
-    def confirm_admin_right(self, right_id: int, admin: Account) -> None:
-        """The second person confirms an admin right. Not the giver or the receiver."""
-        g = next((g for g in self.admin_rights if g["id"] == right_id), None)
-        if not g or g["confirmed_by"]:
-            raise LookupError("Nothing to confirm")
-        if admin.username in (g["account"], g["given_by"]):
-            raise PermissionError("The person who gives or receives the right cannot confirm it")
-        g["confirmed_by"] = admin.username
-        self.log(admin.username, "admin right confirmed", f"{g['account']} {g['role']} {g['place']}")
-
     def review_emergency(self, sid: int, admin: Account) -> None:
         """Mark an emergency sign-in as reviewed. Not your own."""
         s = next((s for s in self.emergency_sessions if s["id"] == sid), None)
         if not s or s["reviewed_by"]:
             raise LookupError("Nothing to review")
-        if s["account"] == admin.username:
+        user = self.account_by_username(s["account"])
+        if s["account"] == admin.username or (user and user.person_id == admin.person_id):
             raise PermissionError("You cannot review your own emergency use")
         s["reviewed_by"] = admin.username
         self.log(admin.username, "emergency use reviewed", f"session {sid}")
 
     def update_policy(self, values: dict, admin: Account) -> None:
-        """Change the security policy. Values outside the limits raise ValueError and nothing is saved.
+        """Change the default security policy, which every site follows unless it has a value of its own (sites.py).
+        Values outside the limits raise ValueError and nothing is saved.
 
         Settings that are left out keep their value, except totp_allowed_for_users: left out means off.
         """
@@ -2172,12 +2234,23 @@ class DemoRepo:
                 if not lo <= v <= hi:
                     raise ValueError(f"{k} must be between {lo} and {hi}")
                 new[k] = v
+        zones = values.get("issuer_zones")
+        if zones is not None:
+            shared = self.shared_issuable()
+            if any(z not in shared for z in zones):
+                raise ValueError("Issuers cannot be allowed to give that zone")
+            zones = [z for z in shared if z in zones]
         new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
         for k in ("second_approver_cards", "second_approver_access", "issuer_enrolment", "issuer_guests", "second_approver_guests",
                   "host_preregister", "guest_scan", "consent_gdpr", "consent_ssl"):
             if k in values:
                 new[k] = bool(values[k])
+        if not self.everywhere(admin):
+            raise PermissionError("Only an admin of every site can change the default")
         old, self.policy = self.policy, new
+        if zones is not None and zones != self.issuer_zones:
+            self.log(admin.username, "security settings changed", f"issuer_zones: {self.issuer_zones} -> {zones}")
+            self.issuer_zones = zones
         self.seclog.shorten(old["log_retention_months"], new["log_retention_months"])
         self.log(admin.username, "security settings changed",
                  ", ".join(f"{k}: {old.get(k)} -> {v}" for k, v in new.items() if old.get(k) != v) or "nothing new")

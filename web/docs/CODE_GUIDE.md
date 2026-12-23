@@ -47,7 +47,7 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/customer/…` | public | `customer_caller` | Partner companies, own company only |
 | `/api/scan/…` | public | none | Anyone with the QR code |
 | `/api/consent/…` | public | none | Anyone with a consent link; answers for that card only |
-| `/api/admin/…` | admin | `admin_caller` | All admins, issuers included. The repo limits issuers to their own site |
+| `/api/admin/…` | admin | `admin_caller` | All admins, issuers included. The repo limits everyone to their own sites |
 | `/api/admin/…` (overview, blocks, personnummer, log, reports, clearances, directory links) | admin | `full_admin_caller` | Admins who are not issuers |
 | `/api/settings/…` | admin | `settings_caller` | Admins with the setup right |
 | `/api/branding` | both | none | Anyone: the sign-in page shows the logo |
@@ -71,6 +71,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `deps.py` | The `…_caller` dependencies: who is calling, and may they |
 | `auth.py` | Sign-in, second factors, passkeys, enrolment, step-up |
 | `repo.py` | `DemoRepo`: data model and business rules |
+| `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
 | `seed.py` | Sample data and the demo accounts |
 | `crypto.py` | Field encryption and blind index, compatible with `tools/sisal_keys.py` |
 | `personnummer.py` | Checks personnummer and samordningsnummer |
@@ -94,7 +95,9 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Rules live in `repo.py`, never only in a view or a page.** Buttons are hidden for comfort; the server decides.
 - **Errors:** the repo raises `LookupError` (does not exist), `PermissionError` (a rule forbids it) or `ValueError` (wrong input). The message is shown to the user, so write it for them. Views turn them into 404, 403 or 400; some older views use 400 for all three.
 - **Nobody acts for themselves.** Every approval, hand-over and grant compares `admin.person_id` with the person and with whoever asked.
-- **Issuers** are admins with a narrower role. A new admin function must either use `full_admin_caller` or check `in_scope()`.
+- **Sites:** every admin function must check that what it shows or changes belongs to the admin's sites. Use `in_scope()` for a person (home site), `place_in_scope()` for a place, and `everywhere()` or `org_settings_caller` for what is shared by the organisation. Read settings with `policy_for(site)`, never `policy` directly, and give `log()` the site.
+- **The site an admin has chosen** in the menu bar comes in the header `X-Sisal-Site`, and `deps.py` narrows `Caller.acc` to it. It can never widen the right. `Caller.whole` is the account as it is.
+- **Issuers** are admins with a narrower role. A new admin function for full admins uses `full_admin_caller`.
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
 - **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.

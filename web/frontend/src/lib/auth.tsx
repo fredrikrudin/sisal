@@ -16,7 +16,8 @@ export type Me = {
     may_setup: boolean
     admin_kind: string | null
     admin_role: "admin" | "issuer" | null
-    scope_site: string | null
+    every_site: boolean                              // an admin who works with every site
+    sites: string[] | null                           // admins: the sites they work with
     org: string | null
   }
   mfa?: {

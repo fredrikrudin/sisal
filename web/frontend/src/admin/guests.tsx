@@ -17,7 +17,8 @@ import { CardDialog } from "./cards"
 import { HostAnswer, PhoneLink, Plate, visitDays, VisitFacts, VisitStatus, type Visit } from "./visit"
 
 type GuestList = {
-  open: Visit[]; ended: Visit[]; may_register: boolean; max_days: number; today: string; second_approver: boolean; zones: string[]; sites: string[]
+  open: Visit[]; ended: Visit[]; may_register: boolean; today: string
+  sites: { name: string; max_days: number; second_approver: boolean; zones: string[] }[]      // where this admin may register, and the rules there
 }
 type Found = { id: number; name: string; kind: string; blocked: boolean; org: string | null }
 
@@ -57,7 +58,8 @@ function HostPicker({ name, picked, onName, onPick }: { name: string; picked: bo
 function RegisterDialog({ list, again, onClose, onDone }: { list: GuestList; again: Visit | null; onClose: () => void; onDone: (v: Visit) => void }) {
   const [name, setName] = useState(again?.guest ?? "")
   const [company, setCompany] = useState(again?.company ?? "")
-  const [site, setSite] = useState(again && list.sites.includes(again.site) ? again.site : list.sites[0] ?? "")
+  const [site, setSite] = useState((list.sites.find((s) => s.name === again?.site) ?? list.sites[0])?.name ?? "")
+  const rules = list.sites.find((s) => s.name === site)
   const [host, setHost] = useState("")
   const [hostId, setHostId] = useState<number | null>(null)
   const [phone, setPhone] = useState("")
@@ -66,13 +68,20 @@ function RegisterDialog({ list, again, onClose, onDone }: { list: GuestList; aga
   const [gEmail, setGEmail] = useState(again?.guest_email ?? "")
   const [plate, setPlate] = useState("")
   const [lastDay, setLastDay] = useState(list.today)
-  const [zones, setZones] = useState<string[]>(list.zones.includes("Common areas") ? ["Common areas"] : [])
+  const [zones, setZones] = useState<string[]>(rules?.zones.includes("Common areas") ? ["Common areas"] : [])
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const parking = zones.includes("Parking")
   const digits = (t: string) => t.replace(/\D/g, "").length >= 6
   const ok = name.trim().length >= 2 && digits(gPhone) && (!parking || plate.trim().length >= 2) && host.trim().length >= 2 && digits(phone) && site && lastDay
 
+  /** Another site may have other zones and a shorter longest visit. */
+  function chooseSite(name: string) {
+    const next = list.sites.find((s) => s.name === name)
+    setSite(name)
+    setZones(zones.filter((z) => next?.zones.includes(z)))
+    if (next && lastDay > addDays(list.today, next.max_days - 1)) setLastDay(addDays(list.today, next.max_days - 1))
+  }
   async function register() {
     setErr(null); setBusy(true)
     try {
@@ -87,7 +96,7 @@ function RegisterDialog({ list, again, onClose, onDone }: { list: GuestList; aga
           <DialogTitle>{again ? `Register ${again.guest} again` : "Register a guest"}</DialogTitle>
           <DialogDescription>
             The guest gets a temporary card. The card and the access stop when the visit ends.
-            {list.second_approver ? " Someone else must approve before the card is printed." : ""}
+            {rules?.second_approver ? " Someone else must approve before the card is printed." : ""}
           </DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" id="guest-form" onSubmit={(e) => { e.preventDefault(); if (ok && !busy) void register() }}>
@@ -108,17 +117,17 @@ function RegisterDialog({ list, again, onClose, onDone }: { list: GuestList; aga
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2">
               <Label>Site</Label>
-              <Select value={site} onValueChange={setSite}>
+              <Select value={site} onValueChange={chooseSite}>
                 <SelectTrigger className="w-full"><SelectValue placeholder="Choose" /></SelectTrigger>
-                <SelectContent>{list.sites.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                <SelectContent>{list.sites.map((s) => <SelectItem key={s.name} value={s.name}>{s.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="grid gap-2"><Label htmlFor="gday">Last day of the visit</Label>
-              <Input id="gday" type="date" value={lastDay} min={list.today} max={addDays(list.today, list.max_days - 1)} onChange={(e) => setLastDay(e.target.value)} /></div>
+              <Input id="gday" type="date" value={lastDay} min={list.today} max={addDays(list.today, (rules?.max_days ?? 1) - 1)} onChange={(e) => setLastDay(e.target.value)} /></div>
           </div>
           <fieldset className="grid gap-2 rounded-md border p-3">
             <legend className="px-1 text-sm font-medium">Access at {site || "the site"}</legend>
-            {list.zones.map((z) => (
+            {rules?.zones.map((z) => (
               <label key={z} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="accent-primary size-4" checked={zones.includes(z)}
                   onChange={(e) => setZones(e.target.checked ? [...zones, z] : zones.filter((x) => x !== z))} />{z}

@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 26")]
+  central[("Central database<br/>scripts 1 to 27")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -72,10 +72,11 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 24 | [guest_scan](guest_scan.md) | Check guests in and out by scan, a setting |
 | 25 | [card_photo](card_photo.md) | Pictures from a camera or a file, stored or new at reissue |
 | 26 | [consent_reply](consent_reply.md) | Consent by replying to an e-mail, a setting |
+| 27 | [sites](sites.md) | Settings, zones, blocks, log, e-mail and admins per site |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql` and `consent_reply.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql` and `sites.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql
@@ -152,13 +153,21 @@ Read the **last** version. The first one is no longer in use.
 | `prepare_site()` | 8 | 13 cards_to_doors |
 | `fetch_package()` | 8 | 9 sync_roles_and_priorities |
 | `order_card()` | 11 | 12 card_zones |
-| `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests, 25 card_photo |
+| `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests, 25 card_photo, 27 sites |
 | `review_photo()` | 11 | 25 card_photo |
 | `work_ends()` | 11 | 21 guests |
 | `protect_card()` | 11 | 21 guests, 25 card_photo |
 | `fill_card_zones()` | 12 | 21 guests |
 | `card_print_data()` | 12 | 15 card_scan, 25 card_photo |
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
+| `door_right` | 8 | 27 sites |
+| `add_admin_account()`, `set_admin_account()` | 10 | 27 sites |
+| `may_give_zone()` | 17 | 27 sites |
+| `may_guest()`, `add_visit()`, `preregister_guest()`, `parking_allowed()`, `find_vehicle()`, `log_mail()` | 21 | 27 sites |
+| `security_event_hash()`, `log_security_event()` | 23 | 27 sites |
+| `scan_guest_ticket()`, `visit_to_check_out()` | 24 | 27 sites |
+| `may_review_photo()` | 25 | 27 sites |
+| Row rules for `admin_account`, `admin_right`, `smtp_server`, `mail_log` and `security_event` | 10, 21, 23 | 27 sites |
 
 ## Known gaps
 
@@ -169,7 +178,7 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 | Issuers can read and change driver permit clearances | [driver_permit](driver_permit.md#known-gaps) |
 | Nothing checks the clearance when an issuer orders a driver permit | [driver_permit](driver_permit.md#known-gaps) |
 | A scan of a driver permit shows zones instead of levels | [driver_permit](driver_permit.md#known-gaps) |
-| No application role can block a person or manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
+| No application role can manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
 
 ## Adding or changing a script
 
