@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 28")]
+  central[("Central database<br/>scripts 1 to 29")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -74,6 +74,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 26 | [consent_reply](consent_reply.md) | Consent by replying to an e-mail, a setting |
 | 27 | [sites](sites.md) | Settings, zones, blocks, log, e-mail and admins per site |
 | 28 | [issuing_schedule](issuing_schedule.md) | Timetable for larger issuings, and invitations, a setting |
+| 29 | [org_agreement](org_agreement.md) | Agreement of a whole organisation (GDPR, NIS2), and consents that are shown but optional |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
@@ -171,6 +172,7 @@ Read the **last** version. The first one is no longer in use.
 | `scan_guest_ticket()`, `visit_to_check_out()` | 24 | 27 sites |
 | `may_review_photo()` | 25 | 27 sites |
 | `site_rules()`, `save_site_policy()`, `set_site_policy()` | 27 | 28 issuing_schedule |
+| `consent_missing()`, `check_consent()`, `consent_to_follow_up` | 22 | 29 org_agreement |
 | Row rules for `admin_account`, `admin_right`, `smtp_server`, `mail_log` and `security_event` | 10, 21, 23 | 27 sites |
 
 ## Known gaps

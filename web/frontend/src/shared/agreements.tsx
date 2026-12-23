@@ -6,14 +6,16 @@ import { fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusBadge } from "./bits"
 import { ConsentBadge, type ConsentStatus, type Part } from "./consent"
 import { NoticeBody, type NoticeText } from "./notice"
+import { OrgBadge, OrgTextBody, type OrgStatus, type OrgText } from "./org-agreement"
 
-type Answer = { at: string; gdpr: boolean; ssl: boolean; withdrawn: boolean; how: string; lang: string; text: { gdpr: Part; ssl: Part } }
+type Answer = { at: string; gdpr: boolean; ssl: boolean; unticked: string[]; withdrawn: boolean; how: string; lang: string; text: { gdpr: Part; ssl: Part } }
 type Agreements = {
   notices: { at: string; version: string; lang: string; text: NoticeText }[]
   cards: { card_no: string; design: string; status: string; answers: Answer[] }[]
+  organisation: { name: string; status: OrgStatus; at: string | null; text: Record<"sv" | "en", OrgText> | null } | null
 }
 const HOW: Record<string, string> = { desk: "at the desk", link: "by link", reply: "by e-mail reply", signed_in: "in My SISAL" }
-const status = (a: Answer): ConsentStatus => a.withdrawn ? "withdrawn" : a.gdpr && a.ssl ? "given" : a.gdpr || a.ssl ? "partly" : "declined"
+const status = (a: Answer): ConsentStatus => a.withdrawn ? "withdrawn" : a.gdpr && a.ssl ? "given" : (a.gdpr || a.unticked.includes("gdpr")) && (a.ssl || a.unticked.includes("ssl")) ? "unticked" : a.gdpr || a.ssl ? "partly" : "declined"
 
 /** Folded away until someone wants to read it. */
 const Fold = ({ label, lang, children }: { label: string; lang: string; children: React.ReactNode }) => (
@@ -39,7 +41,7 @@ export function AgreementsPage() {
                     <div key={a.at} className="grid gap-1.5">
                       <div className="flex flex-wrap items-center gap-2 text-sm"><ConsentBadge status={status(a)} /> <span>{fmtTime(a.at)}, {HOW[a.how]}. Personal data: <b>{a.gdpr ? "yes" : "no"}</b>. Security vetting: <b>{a.ssl ? "yes" : "no"}</b>.</span></div>
                       <Fold label="The text you saw" lang={a.lang}>
-                        {[a.text.gdpr, a.text.ssl].map((p) => <section key={p.heading} className="grid gap-1.5"><h3 className="font-semibold">{p.heading}</h3>{p.body.map((x, i) => <p key={i}>{x}</p>)}<p className="font-medium">{p.agree}</p></section>)}
+                        {[a.text.gdpr, a.text.ssl].map((p) => <section key={p.heading} className="grid gap-1.5"><h3 className="font-semibold">{p.heading}</h3>{p.body.map((x, i) => <p key={i}>{x}</p>)}<p className="font-medium">{p.agree}</p>{p.note && <p className="text-muted-foreground">{p.note}</p>}</section>)}
                       </Fold>
                     </div>
                   ))}
@@ -51,6 +53,15 @@ export function AgreementsPage() {
             {me?.account?.kind === "user" ? <>Answer, change or withdraw under <Link className="underline" to="/user/cards">Cards</Link>.</> : "To answer, change or withdraw, use the link in your e-mail, or ask the desk for a new one."}
           </p>
         </Section>
+        {data.organisation && (
+          <Section title="Your organisation's agreement" description="On personal data (GDPR) and security (NIS2). It is not a consent from you, and all your rights remain.">
+            <div className="grid gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{data.organisation.name}</span><OrgBadge status={data.organisation.status} />{data.organisation.at && <span className="text-muted-foreground">{fmtTime(data.organisation.at)}</span>}</div>
+              {data.organisation.text && <Fold label="Svenska" lang="sv"><OrgTextBody text={data.organisation.text.sv} /></Fold>}
+              {data.organisation.text && <Fold label="English" lang="en"><OrgTextBody text={data.organisation.text.en} /></Fold>}
+            </div>
+          </Section>
+        )}
         <Section title="Information you have read" description="Shown at your first sign-in, and again when it changes. This is information, not a consent.">
           <ul className="grid gap-4">
             {data.notices.map((n) => <li key={n.at} className="grid gap-1.5"><span className="text-sm font-medium">{n.text.title}, {fmtTime(n.at)}</span><Fold label="The text you saw" lang={n.lang}><NoticeBody text={n.text} /></Fold></li>)}

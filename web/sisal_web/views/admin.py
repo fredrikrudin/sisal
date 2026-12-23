@@ -561,8 +561,10 @@ def _card_out(r, c, admin):
                                 and r.people[c.person_id].kind != "guest",
             "may_hand_over": c.status == "produced" and admin.person_id != c.person_id,
             "may_stop": c.status != "ended" and admin.person_id != c.person_id and r.may_release(c, admin),
-            "consent": r.consent_state(c), "consent_missing": r.consent_missing(c), "consent_history": [
-                {"at": x["at"].isoformat(), "gdpr": x["gdpr"], "ssl": x["ssl"], "withdrawn": x["withdrawn"], "how": x["how"],
+            "org_agreement": r.org_cover(c.person_id),
+            "consent": r.consent_state(c), "consent_missing": r.consent_missing(c), "consent_required": r.consent_required(c),
+            "consent_shown": c.consent_shown.isoformat() if c.consent_shown else None, "consent_history": [
+                {"at": x["at"].isoformat(), "gdpr": x["gdpr"], "ssl": x["ssl"], "unticked": x["unticked"], "withdrawn": x["withdrawn"], "how": x["how"],
                  "witness": x["witness"], "version": x["version"], "by_other": x["by_other"]} for x in c.consents]}
 
 
@@ -811,14 +813,28 @@ def consent_text(card_id: int, request: Request, c: Caller = Depends(admin_calle
     r = request.app.state.repo
     card = _card_action(lambda: _consent_card(r, card_id, c.account))
     v = r.open_visit(card.person_id)
-    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card), "reply": r.reply_wait(card), "email": r.visit_contacts(v)["guest_email"] if v else None,
+    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card), "required": r.consent_required(card), "reply": r.reply_wait(card), "email": r.visit_contacts(v)["guest_email"] if v else None,
             "text": {lang: r.consent_text(card, lang) for lang in consent.LANGS}}
 
 
+@router.post("/cards/{card_id}/consent/shown")
+def consent_shown(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    """The desk has turned the text to the holder. Enough for a hand-over when no part must be ticked."""
+    r = request.app.state.repo
+    card = _card_action(lambda: _consent_card(r, card_id, c.account))
+    if card.status == "ended":
+        raise HTTPException(400, "The card has ended")
+    if not card.consent_shown:
+        r.note_consent_shown(card)
+        r.log(c.account.username, "consent text shown", card.card_no, site=r._home(card.person_id))
+    return _card_out(r, card, c.account)
+
+
 class ConsentIn(BaseModel):
-    """The holder's own answer to each part, given on the desk's screen."""
+    """The holder's own answer to each part, given on the desk's screen. read: "I have read this", with nothing ticked."""
     gdpr: bool
     ssl: bool
+    read: bool = False
     lang: str = Field(pattern="^(sv|en)$")
 
 
@@ -826,7 +842,7 @@ class ConsentIn(BaseModel):
 def consent_answer(card_id: int, body: ConsentIn, request: Request, c: Caller = Depends(admin_caller)):
     """Save the answer. The signed-in admin is recorded as the witness."""
     r = request.app.state.repo
-    _card_action(lambda: r.answer_consent(_consent_card(r, card_id, c.account), body.gdpr, body.ssl, body.lang, "desk", c.account))
+    _card_action(lambda: r.answer_consent(_consent_card(r, card_id, c.account), body.gdpr, body.ssl, body.lang, "desk", c.account, read=body.read))
     return _card_out(r, r.card(card_id), c.account)
 
 

@@ -1574,12 +1574,15 @@ def test_no_hand_over_without_consent_which_is_saved_with_the_card(app):
 
 
 def test_what_consent_is_needed_is_a_setting(app):
+    """Off = shown, but optional. The text must still have been shown before the hand-over."""
     c, h, card = _omars_card(app)
     p = app.state.repo.policy
     p["consent_ssl"] = False
     assert _hand_over(c, h, card).status_code == 400
     p["consent_gdpr"] = False
-    assert _hand_over(c, h, card).status_code == 200
+    assert "has not been shown" in _hand_over(c, h, card).json()["detail"]
+    assert c.post(f"/api/admin/cards/{card.id}/consent/shown", headers=h).json()["consent_missing"] is None
+    assert _hand_over(c, h, card).status_code == 200 and not card.consents
     r = c.post("/api/settings/policy", json={**p, "consent_gdpr": True}, headers=h)
     assert r.json()["consent_gdpr"] is True and r.json()["consent_ssl"] is False
 
@@ -2081,3 +2084,108 @@ def test_consent_by_reply_is_an_option(app, monkeypatch):
     assert c.post(url, json={**cfg, "enabled": False}, headers=h).json()["enabled"] is False and replies.check(repo) is None
     ic, ih = _issuer(app)
     assert ic.get(url).status_code == 403 and ic.post(url, json=cfg, headers=ih).status_code == 403
+
+
+# ------------------------------------------------------- the agreement of a whole organisation
+def _terms(version, **kw):
+    """A complete acceptance. Keywords replace fields."""
+    return {"version": version, "lang": "sv", "gdpr": True, "nis": True, "may_sign": True, "name": "Karin Berg", "title": "VD", **kw}
+
+
+def test_partner_accepts_once_for_all_its_people(app):
+    """It covers everyone in the company, also those added later, and nobody else. The name is kept encrypted."""
+    repo, pub = app.state.repo, client(app, PUBLIC)
+    h, url = {"X-CSRF-Token": sign_in(pub, "partner")["csrf"]}, "/api/customer/agreement"
+    a = pub.get(url).json()
+    assert a["status"] == "none" and "Nordbygg AB" in a["text"]["sv"]["title"] and "2025:1506" in str(a["text"]["en"]) and a["people"] == 3
+    for wrong in ({"gdpr": False}, {"nis": False}, {"may_sign": False}, {"name": " "}, {"title": ""}, {"version": "x"}):
+        assert pub.post(url, json=_terms(**{"version": a["version"], **wrong}), headers=h).status_code == 400
+    assert not repo.org_agreements and pub.post(url + "/end", headers=h).status_code == 404
+    assert pub.post(url, json=_terms(a["version"]), headers=h).json()["status"] == "accepted"
+    e = repo.org_agreements[0]
+    assert e["at"] and e["text"]["sv"] == a["text"]["sv"] and "Karin" not in repr(repo.org_agreements) + repr(repo.audit)
+    assert pub.get(url).json()["history"][0]["name"] == "Karin Berg"
+    jonas, anna = _pid(app, "Jonas Ek"), _pid(app, "Anna Lindqvist")
+    assert repo.org_cover(jonas)["status"] == "accepted" and repo.org_cover(anna)["status"] == "none"
+    new = repo.add_person("New Person", None, "external", "Site North", repo.people[jonas].org_id)
+    assert repo.org_cover(new.id)["status"] == "accepted"                        # follows people added later
+    new.org_id = None
+    assert repo.org_cover(new.id)["status"] == "none"                            # and nobody who has left
+    mine = pub.get("/api/auth/agreements").json()["organisation"]
+    assert mine["name"] == "Nordbygg AB" and mine["text"]["sv"] and "Karin" not in str(mine)
+    assert pub.post(url + "/end", headers=h).json()["status"] == "ended" and len(repo.org_agreements) == 2
+
+
+def test_who_may_sign_for_an_organisation(app):
+    """Admins of every site with the setup right, and for a partner only with a reference to the paper."""
+    from sisal_web import orgterms
+    repo, url = app.state.repo, "/api/settings/org-agreements"
+    c, csrf = _admin(app)
+    h, v = {"X-CSRF-Token": csrf}, orgterms.VERSION
+    partner = next(x["ref"] for x in c.get(url).json() if not x["own"])
+    assert c.post(f"{url}/{partner}", json=_terms(v), headers=h).status_code == 400
+    assert c.post(f"{url}/{partner}", json=_terms(v, reference="Contract 2026-14"), headers=h).status_code == 200
+    assert c.post(f"{url}/own", json=_terms(v), headers=h).status_code == 200 and c.post(f"{url}/999", json=_terms(v), headers=h).status_code == 404
+    pub = client(app, PUBLIC)
+    ph = {"X-CSRF-Token": sign_in(pub, "partner")["csrf"]}
+    assert "adm-erik" not in pub.get("/api/customer/agreement").text
+    maja = repo.account_by_username("adm-maja")                                  # one site only
+    for acc, ref in ((maja, "own"), (repo.account_by_username("adm-sara"), partner), (repo.account_by_username("partner"), "own"), (repo.account_by_username("anna"), "own")):
+        with pytest.raises(PermissionError):
+            repo.end_org_terms(acc, ref)
+    ic, ih = _issuer(app)
+    assert ic.get(url).status_code == 403 and pub.get(url).status_code == 404
+    a, ah = _anna(app)
+    assert a.get("/api/customer/agreement").status_code == 403 and a.post("/api/customer/agreement", json=_terms(v), headers=ah).status_code == 403
+
+
+def test_covered_people_are_shown_the_text_but_need_not_tick_it(app):
+    """With the organisation's agreement the card does not wait for the tick, but the text must have been shown. An answer without a
+    tick is saved as what it is: not a yes, and not a refusal."""
+    from sisal_web import orgterms
+    repo = app.state.repo
+    repo.policy["consent_ssl"] = False
+    c, h, card = _omars_card(app)
+    url, ask = "/api/settings/org-agreements/own", f"/api/admin/cards/{card.id}/consent"
+    assert "GDPR" in _hand_over(c, h, card).json()["detail"]
+    c.post(url, json=_terms(orgterms.VERSION), headers=h)
+    d = c.get(ask).json()
+    assert d["required"] == {"gdpr": False, "ssl": False} and "eget avtal" in d["text"]["sv"]["gdpr"]["note"]
+    assert "has not been shown" in _hand_over(c, h, card).json()["detail"]
+    read = {"gdpr": False, "ssl": False, "read": True, "lang": "sv"}
+    out = c.post(ask, json=read, headers=h).json()
+    assert out["consent"]["status"] == "unticked" and out["consent"]["gdpr"] is False and out["consent_history"][-1]["unticked"] == ["gdpr", "ssl"]
+    assert out["consent_missing"] is None and out["org_agreement"]["status"] == "accepted"
+    c.post(url + "/end", headers=h)                                              # the holder's own yes is needed again
+    assert "GDPR" in _hand_over(c, h, card).json()["detail"] and c.post(ask, json=read, headers=h).status_code == 400
+    c.post(url, json=_terms(orgterms.VERSION), headers=h)
+    assert _hand_over(c, h, card).status_code == 200 and card.org_agreement == repo.org_agreements[-1]["id"]
+    panel = lambda: c.get("/api/admin/secdash").json()["panels"]["consent"]["count"]
+    assert panel() == 0
+    _consent(c, h, card.id, gdpr=False, ssl=False)                               # "I do not consent" is a refusal, also when optional
+    assert repo.consent_state(card)["status"] == "declined" and panel() == 1
+    _consent(c, h, card.id)
+    assert c.post(ask, json=read, headers=h).status_code == 400                  # "I have read this" cannot take back a yes
+    guest = repo.add_person("A Guest", None, "guest", "Site North")
+    assert repo.org_cover(guest.id) is None
+
+
+def test_the_agreement_never_covers_security_vetting(app):
+    from sisal_web import orgterms
+    c, h, card = _omars_card(app)
+    c.post("/api/settings/org-agreements/own", json=_terms(orgterms.VERSION), headers=h)
+    r = _hand_over(c, h, card).json()["detail"]
+    assert "säkerhetsskyddslagen" in r and "GDPR" not in r
+    out = _consent(c, h, card.id, gdpr=False)
+    assert out["consent"]["status"] == "unticked" and out["consent"]["ssl"] is True and out["consent"]["gdpr"] is False
+    assert _hand_over(c, h, card).status_code == 200
+
+
+def test_a_new_text_asks_again_but_the_old_agreement_goes_on(app, monkeypatch):
+    from sisal_web import orgterms
+    repo = app.state.repo
+    erik = repo.account_by_username("adm-erik")
+    repo.accept_org_terms(erik, "own", **_terms(orgterms.VERSION))
+    monkeypatch.setattr(orgterms, "VERSION", "2027-01-01")
+    assert repo.org_state("own")["status"] == "old"
+    assert repo.consent_required(repo.cards_of(_pid(app, "Anna Lindqvist"))[0])["gdpr"] is False

@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 from . import consent, passport, photos
 from .crypto import KeyRing, normalise_pnr
+from .orgterms import OrgTerms
 from .personnummer import parse as parse_pnr
 from .schedule import WEEK_STARTS, ScheduleRules
 from .seclog import RETENTION, SecurityLog
@@ -234,8 +235,10 @@ class Card:
     visit_id: int | None = None       # a guest's card belongs to one visit, and is deleted with it
     # The holder's answers about consent, oldest first; the last one counts and none is ever changed. See answer_consent()
     consents: list[dict] = field(default_factory=list)
+    consent_shown: datetime | None = None    # when the text was first shown or e-mailed to the holder, see note_consent_shown()
     # Links to the consent page: SHA-256 of the secret, who made it, from which address and how it was sent. See new_consent_link()
     consent_links: list[dict] = field(default_factory=list)
+    org_agreement: int | None = None  # the organisation's agreement (orgterms.py) that applied at the hand-over
     # Consent mails that can be answered by a reply (replies.py): hash of the reference, keyed hash of the address, the texts
     reply_refs: list[dict] = field(default_factory=list)
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
@@ -332,7 +335,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteRules, ScheduleRules):
+class DemoRepo(SiteRules, ScheduleRules, OrgTerms):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -374,6 +377,7 @@ class DemoRepo(SiteRules, ScheduleRules):
         self.sites: list[dict] = []         # the site servers and their sync; who works where is in sites.py
         self.init_sites()
         self.init_schedules()
+        self.init_org_terms()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said
@@ -403,8 +407,8 @@ class DemoRepo(SiteRules, ScheduleRules):
                        "guest_scan": False,           # check guests in by scanning the ticket, and out by the card
                        "issuing_schedule": True,      # the desk may plan times for issuing (schedule.py)
                        "week_start": "monday",        # the first day of the week, which also decides the week numbers
-                       "consent_gdpr": True,          # a card is handed over only with consent under the GDPR
-                       "consent_ssl": True,           # ... and to security vetting (säkerhetsskyddslagen)
+                       "consent_gdpr": True,          # must be ticked before hand-over, unless the holder's organisation has an agreement
+                       "consent_ssl": True,           # the same for security vetting (säkerhetsskyddslagen). Off = shown, but optional
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
                        "offline_default_hours": 24, "offline_high_security_hours": 1,
@@ -1595,6 +1599,8 @@ class DemoRepo(SiteRules, ScheduleRules):
             raise PermissionError("The person visited does not know this guest")
         if missing := self.consent_missing(c):
             raise PermissionError(missing)
+        agreement = self.org_agreement(self.org_of(c.person_id))
+        c.org_agreement = agreement["id"] if agreement else None
         for o in self.cards:                          # an older card of the same kind stops
             if o.person_id == c.person_id and o.status == "active" and o.id != c.id and o.kind == c.kind \
                     and (c.kind == "id" or o.permit["owner"] == c.permit["owner"]):
@@ -1609,32 +1615,56 @@ class DemoRepo(SiteRules, ScheduleRules):
         """The text for this card's holder, with the company and where to turn. Never the holder's name."""
         guest = self.people[c.person_id].kind == "guest"
         v = self.last_visit(c.person_id) if guest else None
-        return consent.text(lang, self.card_text.get("company") or "SISAL", self._contact(), guest, v.keep_days if v else None)
+        t, need = consent.text(lang, self.card_text.get("company") or "SISAL", self._contact(), guest, v.keep_days if v else None), self.consent_required(c)
+        for k in ("gdpr", "ssl"):
+            covered = k == "gdpr" and self.org_agreement(self.org_of(c.person_id))
+            t[k]["note"] = consent.NOTE[lang]["needed" if need[k] else "covered" if covered else "optional"]
+        return t
+
+    def consent_required(self, c: Card) -> dict[str, bool]:
+        """Which parts the holder must tick before the card is handed over. The rest are shown, but optional.
+
+        Admins choose for each part (consent_gdpr and consent_ssl). The part about personal data is also optional for as long
+        as the holder's organisation has an agreement in force (orgterms.py)."""
+        return {"gdpr": self.policy["consent_gdpr"] and not self.org_agreement(self.org_of(c.person_id)), "ssl": self.policy["consent_ssl"]}
+
+    def note_consent_shown(self, c: Card) -> None:
+        """The holder has been shown the text, or it has been e-mailed to them. Only the first time counts."""
+        c.consent_shown = c.consent_shown or now()
 
     def consent_state(self, c: Card) -> dict:
-        """The latest answer. status: 'none' (not answered), 'given' (both parts), 'partly', 'declined' or 'withdrawn'."""
+        """The latest answer. status: 'none' (not answered), 'given' (both parts), 'unticked' (shown, but a part that was
+        optional was left without a tick, which is never a yes), 'partly', 'declined' or 'withdrawn'."""
         a = c.consents[-1] if c.consents else None
         if not a:
             return {"status": "none", "gdpr": False, "ssl": False, "at": None, "how": None, "witness": None, "version": None, "lang": None}
-        status = "withdrawn" if a["withdrawn"] else "given" if a["gdpr"] and a["ssl"] else "partly" if a["gdpr"] or a["ssl"] else "declined"
+        status = "withdrawn" if a["withdrawn"] else "given" if a["gdpr"] and a["ssl"] else \
+            "unticked" if all(a[k] or k in a["unticked"] for k in ("gdpr", "ssl")) else "partly" if a["gdpr"] or a["ssl"] else "declined"
         return {"status": status, **{k: a[k] for k in ("gdpr", "ssl", "how", "witness", "version", "lang")}, "at": a["at"].isoformat()}
 
     def consent_missing(self, c: Card) -> str | None:
-        """Why the card cannot be handed over, or None. The settings consent_gdpr and consent_ssl say what is required."""
-        s = self.consent_state(c)
+        """Why the card cannot be handed over, or None. The parts that are optional are
+        only said to be missing when the holder has not been shown the text at all."""
+        s, need = self.consent_state(c), self.consent_required(c)
         parts = [name for key, name in (("gdpr", "personal data (GDPR)"), ("ssl", "security vetting (säkerhetsskyddslagen)"))
-                 if self.policy["consent_" + key] and not s[key]]
-        return f"The holder has not consented to: {' and '.join(parts)}" if parts else None
+                 if need[key] and not s[key]]
+        if parts:
+            return f"The holder has not consented to: {' and '.join(parts)}"
+        return None if c.consents or c.consent_shown else "The holder has not been shown the text about personal data and security vetting"
 
     def answer_consent(self, c: Card, gdpr: bool, ssl: bool, lang: str, how: str, witness: Account | None = None,
-                       sent: dict | None = None, link: dict | None = None, by_other: str | None = None) -> dict:
+                       sent: dict | None = None, link: dict | None = None, by_other: str | None = None, read: bool = False) -> dict:
         """Save the holder's answer with the card: the time, each part, and the exact text they saw.
 
         how is 'link' (from an e-mail or QR code), 'reply' (to an e-mail), 'signed_in' (My SISAL) or 'desk' (on the
         desk's screen, with the admin there as witness). sent is the mail that a reply answers, with its version and texts.
         link is the link that was used, and by_other a sign that somebody else than the holder may have used it, see
         link_doubt(). A later answer is added after the earlier ones. Two noes after a yes is a withdrawal. It does not end
-        a card in use: that is for an admin to decide, who sees it on the security dashboard."""
+        a card in use: that is for an admin to decide, who sees it on the security dashboard.
+
+        An optional part without a tick is saved as no, and listed in "unticked", so that it is neither taken for a yes nor for
+        a refusal. read is for the button "I have read this" with no tick at all: it is not a refusal either, it is only for a
+        text where every part is optional, and it cannot replace an earlier yes or no."""
         if c.status == "ended":
             raise ValueError("The card has ended")
         if witness and witness.person_id == c.person_id:
@@ -1642,9 +1672,14 @@ class DemoRepo(SiteRules, ScheduleRules):
         if witness and not self.in_scope(witness, c.person_id):
             raise PermissionError("The person is not at your site")
         before = self.consent_state(c)
+        need = self.consent_required(c)
+        if read and (gdpr or ssl or any(need.values()) or before["status"] not in ("none", "unticked") or before["ssl"] or before["gdpr"]):
+            raise ValueError("Say yes or no to the consent")
+        said_no = not (gdpr or ssl or read)
+        unticked = [k for k, yes in (("gdpr", gdpr), ("ssl", ssl)) if not (yes or said_no or need[k] or before[k])]
         version, shown = (sent["version"], sent["text"][lang]) if sent else (consent.VERSION, self.consent_text(c, lang))
-        withdrawn = not (gdpr or ssl) and (before["gdpr"] or before["ssl"] or before["status"] == "withdrawn")
-        c.consents.append({"at": now(), "gdpr": gdpr, "ssl": ssl, "withdrawn": withdrawn, "lang": lang, "version": version,
+        withdrawn = said_no and (before["gdpr"] or before["ssl"] or before["status"] == "withdrawn")
+        c.consents.append({"at": now(), "gdpr": gdpr, "ssl": ssl, "unticked": unticked, "withdrawn": withdrawn, "lang": lang, "version": version,
                            "text": shown, "how": how, "witness": witness.username if witness else None, "by_other": by_other})
         for x in c.reply_refs:                        # an old mail cannot turn this answer into a yes
             x["used"] = True
@@ -1807,10 +1842,16 @@ class DemoRepo(SiteRules, ScheduleRules):
 
     def agreements(self, acc: Account) -> dict:
         """What this person has confirmed and consented to, newest first, with dates and the text they saw. Their own only."""
-        own = lambda x: {**{k: x[k] for k in ("gdpr", "ssl", "withdrawn", "how", "version", "lang", "text")}, "at": x["at"].isoformat()}
+        own = lambda x: {**{k: x[k] for k in ("gdpr", "ssl", "unticked", "withdrawn", "how", "version", "lang", "text")}, "at": x["at"].isoformat()}
         return {"notices": [{"at": n["at"].isoformat(), "version": n["version"], "lang": n["lang"], "text": n["text"]} for n in reversed(acc.notices)],
                 "cards": [{"card_no": c.card_no, "design": c.design, "status": c.status, "answers": [own(x) for x in reversed(c.consents)]}
-                          for c in reversed(self.cards_of(acc.person_id)) if c.consents or c.status != "ended"]}
+                          for c in reversed(self.cards_of(acc.person_id)) if c.consents or c.status != "ended"],
+                "organisation": self._own_org(acc.person_id)}
+
+    def _own_org(self, person_id: int) -> dict | None:
+        """The agreement of the person's organisation, with its text when there is one."""
+        cover, a = self.org_cover(person_id), self.org_agreement(self.org_of(person_id))
+        return {**cover, "text": a["text"] if a else None} if cover else None
 
     # ---- the issuer role (guard or helpdesk): cards and everyday access, nothing else
     def is_issuer(self, acc: Account) -> bool:

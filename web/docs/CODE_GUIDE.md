@@ -85,6 +85,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `install.py` | Installation check, and the database and e-mail tests |
 | `mailer.py` | The ticket to a guest, the notice to the person they visit, the consent for a card, and the invitation to get a card with its calendar entry |
 | `consent.py` | The texts: consent for a card, and what everyone reads at their first sign-in. Change `VERSION` with the text |
+| `orgterms.py` | The agreement of a whole organisation on personal data and security: the text, who may sign, and whom it covers |
 | `replies.py` | Consent by replying to an e-mail: reads the mailbox, and decides which replies count |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
@@ -100,7 +101,8 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **The site an admin has chosen** in the menu bar comes in the header `X-Sisal-Site`, and `deps.py` narrows `Caller.acc` to it. It can never widen the right. `Caller.whole` is the account as it is.
 - **Issuers** are admins with a narrower role. A new admin function for full admins uses `full_admin_caller`.
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
-- **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
+- **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. `consent_required()` says which parts must be ticked. An optional part without a tick is saved as `unticked`: never show or count it as a yes, nor as a refusal. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
+- **The organisation's agreement** is looked up live with `org_agreement(org_of(person_id))`. Never copy it to a person, and never let it stand for their consent.
 - **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.

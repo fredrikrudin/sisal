@@ -192,6 +192,51 @@ def set_permits(owner: str, body: LevelsIn, request: Request, c: Caller = Depend
         raise HTTPException(400, str(e))
 
 
+# ---- the agreement of an organisation about personal data and security (orgterms.py)
+class OrgTermsIn(BaseModel):
+    """The representative, and what was ticked. reference: the signed paper, when an admin enters it for a partner."""
+    version: str = Field(max_length=40)
+    lang: str = Field(pattern="^(sv|en)$")
+    gdpr: bool
+    nis: bool
+    may_sign: bool
+    name: str = Field(max_length=100)
+    title: str = Field(max_length=100)
+    reference: str = Field(default="", max_length=100)
+
+
+def org_action(fn):
+    """Run a rule of orgterms.py, with its refusal as an answer. Also for views/customer.py."""
+    try:
+        return fn()
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/org-agreements")
+def org_agreements(request: Request, c: Caller = Depends(org_settings_caller)):
+    """The own company and every partner: the agreement, how many people it covers, and its history."""
+    r = request.app.state.repo
+    return [{"ref": o, "name": r.org_title(o), "own": o == "own", "people": r.org_people(o), **r.org_state(o), **r.org_terms(o), "history": r.org_history(o)}
+            for o in r.org_refs()]
+
+
+@router.post("/org-agreements/{org}")
+def accept_org_agreement(org: str, body: OrgTermsIn, request: Request, c: Caller = Depends(org_settings_caller)):
+    """Record that an organisation has accepted: 'own' or a partner's id."""
+    return org_action(lambda: request.app.state.repo.accept_org_terms(c.whole, org, **body.model_dump()))
+
+
+@router.post("/org-agreements/{org}/end")
+def end_org_agreement(org: str, request: Request, c: Caller = Depends(org_settings_caller)):
+    """End an agreement."""
+    return org_action(lambda: request.app.state.repo.end_org_terms(c.whole, org))
+
+
 @router.get("/directories")
 def directories(request: Request, c: Caller = Depends(org_settings_caller)):
     """Entra ID tenant and AD domain per organisation (own company and partners). People inherit them."""
@@ -487,8 +532,8 @@ class PolicyIn(BaseModel):
     guest_scan: bool = False                # guests are checked in by scanning the ticket, and out by the card
     issuing_schedule: bool = True           # the desk may plan times for issuing
     week_start: str | None = Field(default=None, max_length=10)             # left out = unchanged
-    consent_gdpr: bool = True               # hand-over needs the holder's consent under the GDPR
-    consent_ssl: bool = True                # hand-over needs the holder's consent to security vetting
+    consent_gdpr: bool = True               # must be ticked before hand-over, unless the organisation has an agreement
+    consent_ssl: bool = True                # must be ticked before hand-over; off = shown, but optional
     issuer_zones: list[str] | None = Field(default=None, max_length=50)     # what issuers may give; left out = unchanged
     log_retention_months: int | None = None # how long the security log is kept; left out = unchanged
 

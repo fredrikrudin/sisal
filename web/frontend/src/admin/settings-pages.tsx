@@ -326,14 +326,14 @@ function DefaultPolicy({ data, reload }: { data: All; reload: () => Promise<unkn
           <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>
       </Section>
-      <Section title="Consent before a card is handed over" description="Everyone who gets a card is asked for both. Here you choose which answers must be yes before the card can be handed over.">
+      <Section title="Consent before a card is handed over" description="Everyone who gets a card is always shown both. On: it must be ticked before the card is handed over. Off: it is shown, but optional. The answer is saved as it was given.">
         <div className="grid max-w-2xl gap-4">
           <div className="flex items-center justify-between gap-4">
-            <Label htmlFor="cgd" className="font-normal">Personal data (GDPR)</Label>
+            <Label htmlFor="cgd" className="block font-normal">Personal data (GDPR) must be ticked<span className="text-muted-foreground mt-1 block text-sm">Optional anyway for people whose organisation has accepted its agreement, see Organisation agreements.</span></Label>
             <Switch id="cgd" checked={p.consent_gdpr} onCheckedChange={(v) => setP({ ...p, consent_gdpr: v })} />
           </div>
           <div className="flex items-center justify-between gap-4">
-            <Label htmlFor="css" className="font-normal">Security vetting (säkerhetsskyddslagen)</Label>
+            <Label htmlFor="css" className="font-normal">Security vetting (säkerhetsskyddslagen) must be ticked</Label>
             <Switch id="css" checked={p.consent_ssl} onCheckedChange={(v) => setP({ ...p, consent_ssl: v })} />
           </div>
           <div><Button onClick={() => void save()}>Save policy</Button></div>

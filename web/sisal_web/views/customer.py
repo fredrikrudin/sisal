@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..deps import Caller, customer_caller
+from .settings import OrgTermsIn, org_action
 
 router = APIRouter(prefix="/api/customer")
 
@@ -25,7 +26,28 @@ def overview(request: Request, c: Caller = Depends(customer_caller)):
         "orders": [{"id": q.id, "person": r.name(q.person_id), "what": q.what, "place": q.place, "status": q.status,
                     "created_at": q.created_at.isoformat()} for q in r.requests if q.person_id in ids],
         "costs": r.costs_of(org.id),
+        "agreement": r.org_state(str(org.id)),
     }
+
+
+@router.get("/agreement")
+def agreement(request: Request, c: Caller = Depends(customer_caller)):
+    """The company's agreement about personal data and security: the text, how it stands, and its history."""
+    r, org = request.app.state.repo, str(c.account.org_id)
+    return {"ref": org, "name": r.org_title(org), "own": False, "people": r.org_people(org), **r.org_state(org), **r.org_terms(org),
+            "history": [{**x, "by": None} if x["how"] == "admin" else x for x in r.org_history(org)]}      # no names of admin accounts
+
+
+@router.post("/agreement")
+def accept_agreement(body: OrgTermsIn, request: Request, c: Caller = Depends(customer_caller)):
+    """Accept for the own company. It covers all its people from now on."""
+    return org_action(lambda: request.app.state.repo.accept_org_terms(c.account, str(c.account.org_id), **body.model_dump()))
+
+
+@router.post("/agreement/end")
+def end_agreement(request: Request, c: Caller = Depends(customer_caller)):
+    """End the own company's agreement."""
+    return org_action(lambda: request.app.state.repo.end_org_terms(c.account, str(c.account.org_id)))
 
 
 class StaffIn(BaseModel):

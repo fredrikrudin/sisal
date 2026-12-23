@@ -7,6 +7,9 @@ Two separate parts, each with a yes or no of its own:
     ssl    register check and special personal investigation in a security vetting, under the Swedish Protective
            Security Act (säkerhetsskyddslagen, SFS 2018:585), chapter 3, sections 13-18. SSL here is never the encryption.
 
+Whether a part must be ticked before the card is handed over is up to the policy and the organisation's agreement, see
+consent_required() in repo.py. Both parts are always shown, and NOTE says which it is.
+
 Section 18 allows those checks only with the person's consent, and says that the consent also covers later checks for as
 long as they take part in the security-sensitive activity. The text says so, and that most cards need no check at all.
 
@@ -70,6 +73,13 @@ def text(lang: str, company: str, contact: str, guest: bool, keep_days: int | No
                 "Your card does not in itself mean that any check is made. If no vetting is needed, the consent is not used.",
                 "You can say no, or withdraw your consent. The check can then not be made, and you cannot take part in activity that requires it."],
                 "agree": "I consent to a register check and a special personal investigation, if my work requires it."}}
+
+
+# Under the sentence to agree to: must it be ticked? Part of what the person saw, so it is saved with the answer
+NOTE = {"sv": {"needed": "Behövs innan kortet lämnas ut.", "optional": "Frivilligt. Kortet lämnas ut även om du inte kryssar i.",
+               "covered": "Frivilligt. Din organisation har ett eget avtal om personuppgifter, så kortet lämnas ut även om du inte kryssar i."},
+        "en": {"needed": "Needed before the card is handed over.", "optional": "Optional. The card is handed over also if you do not tick this.",
+               "covered": "Optional. Your organisation has its own agreement on personal data, so the card is handed over also if you do not tick this."}}
 
 
 def notice(lang: str, company: str, contact: str, months: int | None) -> dict:

@@ -1,7 +1,9 @@
 /** The customer view: a partner company sees its agreement, staff, orders and costs. It can ask, never grant. */
 
 import { useState } from "react"
-import { CalendarClock, Hourglass, UserPlus, Users, Wallet } from "lucide-react"
+import { Link } from "react-router"
+import { CalendarClock, Handshake, Hourglass, UserPlus, Users, Wallet } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -13,12 +15,14 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { api } from "@/lib/api"
 import { fmtDate, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
+import { OrgAgreementView, type OrgAgreement, type OrgStatus } from "@/shared/org-agreement"
 
 type Overview = {
   org: { name: string; agreement_ends: string; max_people: number; zones: string[]; cost_center: string; sites: { name: string; zones: string[] }[] }
   staff: { id: number; name: string; site: string; blocked: boolean; cards: { card_no: string; status: string; valid_to: string }[]; zones: string[] }[]
   orders: { id: number; person: string; what: string; place: string; status: string; created_at: string }[]
   costs: { item: string; qty: number; unit: number; total: number }[]
+  agreement: { status: OrgStatus; at: string | null }       // on personal data and security, see CustomerAgreement
 }
 /** All customer pages read one overview. */
 const useOverview = () => useApi<Overview>("/api/customer/overview")
@@ -34,6 +38,11 @@ export function CustomerHome() {
   return (
     <>
       <PageHeader title={data.org.name} description="Your agreement, your people and what they cost." />
+      {data.agreement.status !== "accepted" && (
+        <Alert className="mb-6"><Handshake /><AlertDescription>
+          <span>{data.agreement.status === "old" ? "There is a new text for your agreement on personal data and security." : "Your company has not accepted the agreement on personal data and security."} One yes covers all your people. <Link className="underline" to="/customer/agreement">Read and accept</Link></span>
+        </AlertDescription></Alert>
+      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Registered people" value={`${data.staff.length} / ${data.org.max_people}`} icon={<Users />} />
         <Stat label="Open orders" value={data.orders.filter((o) => o.status === "pending").length} icon={<Hourglass />} />
@@ -186,6 +195,18 @@ export function CustomerCosts() {
           </TableFooter>
         </Table>
       </Card>
+    </>
+  )
+}
+
+/** The company's agreement on personal data (GDPR) and security (NIS2). One acceptance covers all its people. */
+export function CustomerAgreement() {
+  const { data, error, reload } = useApi<OrgAgreement>("/api/customer/agreement")
+  if (!data) return error ? <ErrorNote message={error} /> : <Loading />
+  return (
+    <>
+      <PageHeader title="Data and security" description="Your company's agreement on personal data (GDPR) and security (NIS2). It follows everyone who works for you." />
+      <Card className="max-w-3xl p-6"><OrgAgreementView data={data} url="/api/customer/agreement" onChanged={reload} /></Card>
     </>
   )
 }

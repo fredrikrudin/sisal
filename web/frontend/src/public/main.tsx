@@ -4,7 +4,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
-import { Activity, CreditCard, DoorOpen, FileText, Home, IdCard, Users, Wallet } from "lucide-react"
+import { Activity, CreditCard, DoorOpen, FileText, Handshake, Home, IdCard, Users, Wallet } from "lucide-react"
 import "@/index.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
@@ -17,7 +17,7 @@ import { LoginPage } from "@/shared/login"
 import { NoticePage } from "@/shared/notice"
 import { SecurityPage } from "@/shared/security-page"
 import { ConsentPage } from "./consent"
-import { CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
+import { CustomerAgreement, CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
 import { UserGuests } from "./guests"
 import { ScanPage } from "./scan"
 import { UserAccess, UserActivity, UserCards, UserHome } from "./user"
@@ -35,6 +35,7 @@ const customerNav = [{ label: "Your company", items: [
   { to: "/customer/staff", label: "Staff", icon: <Users /> },
   { to: "/customer/orders", label: "Orders", icon: <FileText /> },
   { to: "/customer/costs", label: "Costs", icon: <Wallet /> },
+  { to: "/customer/agreement", label: "Data and security", icon: <Handshake /> },
 ] }]
 
 /** The scan and consent pages come first because they need no sign-in. After that the kind of account decides the view. */
@@ -70,6 +71,7 @@ function App() {
           <Route path="staff" element={<CustomerStaff />} />
           <Route path="orders" element={<CustomerOrders />} />
           <Route path="costs" element={<CustomerCosts />} />
+          <Route path="agreement" element={<CustomerAgreement />} />
           <Route path="account" element={<SecurityPage />} />
           <Route path="agreements" element={<AgreementsPage />} />
           <Route path="about" element={<AboutPage />} />

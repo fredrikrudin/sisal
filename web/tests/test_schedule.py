@@ -167,6 +167,7 @@ def test_hand_over_ticks_off_the_time(app, sara):
     card = next(c for c in r.cards_of(jonas.id) if c.kind == "id")
     card.status = "produced"
     r.policy |= {"consent_gdpr": False, "consent_ssl": False}
+    r.note_consent_shown(card)
     assert sara.post(f"/api/admin/cards/{card.id}/hand-over", {"id_check": "passport"}).status_code == 200 and b.done_at
     url = f"{URL}/{s.id}/bookings/{b.id}/done"
     assert sara.post(url, {"done": False}).status_code == 200 and not b.done_at

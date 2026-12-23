@@ -159,7 +159,7 @@ export function CardQueue() {
                 <TableCell><StatusBadge status={c.status} label={statusText[c.status]} />
                   {c.held && <Badge variant="destructive" className="ml-1.5">Held</Badge>}</TableCell>
                 <TableCell className="text-muted-foreground text-sm">
-                  {c.held && !c.may_approve ? "Held: an admin must approve" : c.may_approve ? (c.held ? "Release the held card" : "Approve the order") : c.may_print && !c.print_count ? "Print" : c.may_hand_over ? (c.consent_missing ? "Ask the holder for consent" : "Hand over with ID check") : c.print_blockers[0] ?? "Someone else must approve"}
+                  {c.held && !c.may_approve ? "Held: an admin must approve" : c.may_approve ? (c.held ? "Release the held card" : "Approve the order") : c.may_print && !c.print_count ? "Print" : c.may_hand_over ? (c.consent_missing ? "Show the consent to the holder" : "Hand over with ID check") : c.print_blockers[0] ?? "Someone else must approve"}
                 </TableCell>
                 <TableCell className="text-right"><Button variant="ghost" size="sm"><Eye /> Open</Button></TableCell>
               </TableRow>
