@@ -14,7 +14,7 @@ import { useApi } from "@/lib/use-api"
 import { ErrorNote } from "@/shared/bits"
 import { IdentityCheck } from "./identity"
 
-type Options = { role: string; zones: string[]; places: string[]; designs: string[]; second_approver_cards: boolean; second_approver_access: boolean }
+type Options = { role: string; zones: string[]; places: string[]; designs: string[]; second_approver_cards: boolean; second_approver_access: boolean; second_approver_guests: boolean }
 
 /** A labelled drop-down. items are pairs of value and text. */
 function Pick({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: [string, string][] }) {
@@ -47,15 +47,18 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const issuer = o?.role === "issuer"
+  const guest = kind === "guest"
+  const second = guest ? o?.second_approver_guests : o?.second_approver_cards
+  const secondAccess = guest ? issuer && o?.second_approver_guests : o?.second_approver_access
 
   function start(what: "card" | "access" | "who") {
-    setErr(null); setReason(hasActiveCard ? "" : "new"); setDesign("Standard"); setCardDays(30); setNoteText(""); setReport(false); setHold(false)
+    setErr(null); setReason(hasActiveCard ? "" : "new"); setDesign(guest ? "Temporary" : "Standard"); setCardDays(30); setNoteText(""); setReport(false); setHold(false)
     setZone(""); setPlace(""); setDays(90); setOpen(what)
   }
   async function orderCard() {
     setErr(null)
     try {
-      const c = await api.post<{ id: number; card_no: string; status: string }>(`/api/admin/people/${personId}/cards`, { reason, design, days: design === "Temporary" ? cardDays : undefined,
+      const c = await api.post<{ id: number; card_no: string; status: string }>(`/api/admin/people/${personId}/cards`, { reason, design, days: design === "Temporary" && !guest ? cardDays : undefined,
         note: issuerNote.trim() || undefined, report_security: report, hold })
       setOpen(null)
       setNote(hold ? `Card ${c.card_no} is held until an admin approves it.${report ? " Your security report is sent to the admins." : ""}`
@@ -71,7 +74,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
       setOpen(null)
       const r2 = r as { status: string; days?: number }
       const d = r2.days ?? days
-      const capped = d < days ? ` (shortened to ${d} days: access ends with the card)` : ""
+      const capped = d < days ? ` (shortened to ${d} days: access ends with the ${guest ? "visit" : "card"})` : ""
       setNote(r.status === "pending" ? `${zone} at ${place} for ${d} days waits for a second person under Approvals.${capped}` : `${zone} at ${place} given for ${d} days.${capped}`)
       onDone()
     } catch (e) { setErr((e as Error).message) }
@@ -100,7 +103,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
           <DialogHeader>
             <DialogTitle>{hasActiveCard ? "Reissue a card" : "Issue a card"} for {name}</DialogTitle>
             <DialogDescription>
-              {o?.second_approver_cards ? "Someone else must approve the order before it is printed." : "The card is ready to print at once (no second approver)."}
+              {second ? "Someone else must approve the order before it is printed." : "The card is ready to print at once (no second approver)."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
@@ -109,9 +112,9 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
             <Pick label="Why" value={reason} onChange={setReason} items={hasActiveCard
               ? [["lost", "Lost: the old card stops now"], ["stolen", "Stolen: the old card stops now"], ["damaged", "Damaged: the old card works until hand-over"], ["renewal", "Renewal: the old card works until hand-over"]]
               : [["new", "First card"]]} />
-            <Pick label="Card type" value={design} onChange={setDesign} items={(o?.designs ?? []).map((d) =>
-              [d, d === "Standard" ? `Standard card, 2 years (${kind === "external" ? "contractor" : "employee"})` : d === "Temporary" ? "Temporary card, 1 to 365 days" : d])} />
-            {design === "Temporary" && (
+            <Pick label="Card type" value={design} onChange={setDesign} items={(o?.designs ?? []).filter((d) => !guest || d === "Temporary").map((d) =>
+              [d, d === "Standard" ? `Standard card, 2 years (${kind === "external" ? "contractor" : "employee"})` : d === "Temporary" ? (guest ? "Temporary card, ends with the visit" : "Temporary card, 1 to 365 days") : d])} />
+            {design === "Temporary" && !guest && (
               <div className="grid gap-2">
                 <Label htmlFor="cdays">Card valid for (days)</Label>
                 <Input id="cdays" type="number" min={1} max={365} value={cardDays} onChange={(e) => setCardDays(Number(e.target.value))} />
@@ -132,7 +135,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
               <Alert variant="destructive"><AlertDescription>The current card stops working at every door when you continue.</AlertDescription></Alert>
             )}
           </div>
-          <DialogFooter><Button disabled={!reason || !design || (design === "Temporary" && (cardDays < 1 || cardDays > 365)) || ((report || hold) && issuerNote.trim().length < 10)} onClick={() => void orderCard()}><CreditCard /> {o?.second_approver_cards ? "Order card" : "Issue card"}</Button></DialogFooter>
+          <DialogFooter><Button disabled={!reason || !design || (design === "Temporary" && (cardDays < 1 || cardDays > 365)) || ((report || hold) && issuerNote.trim().length < 10)} onClick={() => void orderCard()}><CreditCard /> {second ? "Order card" : "Issue card"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -142,7 +145,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
             <DialogTitle>Give access to {name}</DialogTitle>
             <DialogDescription>
               {issuer ? "As issuer you can give public areas and parking at your site. The access ends with the person's card at the latest." : "Give a zone at a place."}
-              {o?.second_approver_access ? " Someone else must approve it." : ""}
+              {secondAccess ? " Someone else must approve it." : ""}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
@@ -154,7 +157,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
               <Input id="days" type="number" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} />
             </div>
           </div>
-          <DialogFooter><Button disabled={!zone || !place || days < 1 || days > 365} onClick={() => void giveAccess()}><DoorOpen /> {o?.second_approver_access ? "Ask for approval" : "Give access"}</Button></DialogFooter>
+          <DialogFooter><Button disabled={!zone || !place || days < 1 || days > 365} onClick={() => void giveAccess()}><DoorOpen /> {secondAccess ? "Ask for approval" : "Give access"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </>

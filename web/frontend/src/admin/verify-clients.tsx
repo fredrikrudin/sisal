@@ -21,6 +21,7 @@ export function VerifyClients() {
   const [name, setName] = useState("")
   const [reason, setReason] = useState(false)
   const [permits, setPermits] = useState(false)
+  const [guests, setGuests] = useState(false)
   const [key, setKey] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   async function act(fn: () => Promise<unknown>) {
@@ -28,8 +29,8 @@ export function VerifyClients() {
     try { await fn(); await reload() } catch (e) { setErr((e as Error).message) }
   }
   return (
-    <Section title="Systems that verify cards" description="Each system gets its own key for the card verification API. It learns if a card is active, the card number and zones, never the name or photo."
-      action={<Button size="sm" onClick={() => { setName(""); setReason(false); setKey(null); setOpen(true) }}><Plus /> Add system</Button>}>
+    <Section title="Systems that verify cards" description="Each system gets its own key for the card verification API. It learns if a card is active, the card number and zones, never the name or photo. Reading guests is a right of its own."
+      action={<Button size="sm" onClick={() => { setName(""); setReason(false); setPermits(false); setGuests(false); setKey(null); setOpen(true) }}><Plus /> Add system</Button>}>
       <ErrorNote message={err} />
       {data?.length ? (
         <Table>
@@ -38,7 +39,7 @@ export function VerifyClients() {
             {data.map((c) => (
               <TableRow key={c.id} className={c.revoked ? "opacity-50" : ""}>
                 <TableCell className="font-medium">{c.name}</TableCell>
-                <TableCell className="text-sm">{["Verify", c.scopes.includes("reason") && "sees reason", c.scopes.includes("permit_clearance") && "driver permit clearances"].filter(Boolean).join(", ")}</TableCell>
+                <TableCell className="text-sm">{["Verify", c.scopes.includes("reason") && "sees reason", c.scopes.includes("permit_clearance") && "driver permit clearances", c.scopes.includes("guests") && "guests and vehicles"].filter(Boolean).join(", ")}</TableCell>
                 <TableCell>{c.checks}</TableCell>
                 <TableCell>{c.last_used ? fmtTime(c.last_used) : "Never"}</TableCell>
                 <TableCell className="text-right">
@@ -68,8 +69,9 @@ export function VerifyClients() {
               <div className="grid gap-2"><Label htmlFor="vcname">Name</Label><Input id="vcname" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
               <label className="flex items-center gap-3 text-sm"><Switch checked={reason} onCheckedChange={setReason} /> May see why a card is not active (staff systems only)</label>
               <label className="flex items-center gap-3 text-sm"><Switch checked={permits} onCheckedChange={setPermits} /> May clear people for driver permit levels (a training system)</label>
+              <label className="flex items-center gap-3 text-sm"><Switch checked={guests} onCheckedChange={setGuests} /> May read guests and their vehicles, with names and phone numbers</label>
               <DialogFooter>
-                <Button disabled={name.trim().length < 3} onClick={() => void act(async () => setKey((await api.post<{ key: string }>("/api/settings/verify-clients", { name, reason, permit_clearance: permits })).key))}>Create key</Button>
+                <Button disabled={name.trim().length < 3} onClick={() => void act(async () => setKey((await api.post<{ key: string }>("/api/settings/verify-clients", { name, reason, permit_clearance: permits, guests })).key))}>Create key</Button>
               </DialogFooter>
             </div>
           )}

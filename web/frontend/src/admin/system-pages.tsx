@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
@@ -80,38 +81,74 @@ export function DatabasePage() {
   )
 }
 
-type Smtp = { host: string | null; port: number; security: "starttls" | "tls"; username: string | null; from_addr: string | null; from_name: string | null; password_set: boolean }
+type Smtp = { host: string | null; port: number; security: "starttls" | "tls"; username: string | null; from_addr: string | null; from_name: string | null; password_set: boolean; uses_default: boolean }
 
-/** Mail server settings. The saved password never comes back from the server; an empty field keeps it. */
+/** Mail servers: the default, and for each site its own or the default. */
 export function SmtpPage() {
-  const { data, error, reload } = useApi<Smtp>("/api/settings/smtp")
+  const { data: sites, error, reload } = useApi<{ site: string; own: boolean }[]>("/api/settings/smtp/sites")
+  const [site, setSite] = useState("")
+  if (!sites) return error ? <ErrorNote message={error} /> : <Loading />
+  return (
+    <>
+      <PageHeader title="E-mail (SMTP)" description="Sends tickets to guests, and a notice to the person they visit. Mail always goes over TLS with a verified certificate." />
+      <div className="mb-6 grid max-w-sm gap-2">
+        <Label>Settings for</Label>
+        <Select value={site || "default"} onValueChange={(v) => setSite(v === "default" ? "" : v)}>
+          <SelectTrigger className="w-full" aria-label="Settings for"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="default">Default server</SelectItem>
+            {sites.map((s) => <SelectItem key={s.site} value={s.site}>{s.site}: {s.own ? "own server" : "uses the default"}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <SmtpForm key={site} site={site || null} onChanged={() => void reload()} />
+    </>
+  )
+}
+
+/** One server. The saved password never comes back from the server; an empty field keeps it. */
+function SmtpForm({ site, onChanged }: { site: string | null; onChanged: () => void }) {
+  const { data, error, reload } = useApi<Smtp>("/api/settings/smtp" + (site ? `?site=${encodeURIComponent(site)}` : ""))
+  const [own, setOwn] = useState(false)          // chose a server of its own, but has not saved it yet
   const [f, setF] = useState<Smtp | null>(null)
   const [pw, setPw] = useState("")
   const [to, setTo] = useState("")
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [res, setRes] = useState<Check | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (data) setF(data) }, [data])
+  useEffect(() => { if (data) setF(data.uses_default ? { ...data, host: "", username: "", password_set: false } : data) }, [data])
   if (!data || !f) return error ? <ErrorNote message={error} /> : <Loading />
   const cur = f
+  const usesDefault = data.uses_default && !own
+  async function choose(useDefault: boolean) {
+    setMsg(null); setRes(null)
+    if (!useDefault) return setOwn(true)
+    setOwn(false)
+    if (cur && data && !data.uses_default)
+      try { await api.post("/api/settings/smtp/use-default", { site }); await reload(); onChanged() } catch (e) { setMsg({ ok: false, text: (e as Error).message }) }
+  }
   const set = (k: keyof Smtp, v: string | number) => setF({ ...cur, [k]: v })
   async function save(clear = false) {
     setMsg(null)
     try {
-      await api.post("/api/settings/smtp", { ...cur, host: cur.host || null, username: cur.username || null, password: pw || null, clear_password: clear })
-      setPw(""); setMsg({ ok: true, text: clear ? "Password removed." : "Saved." }); await reload()
+      await api.post("/api/settings/smtp", { ...cur, site, host: cur.host || null, username: cur.username || null, password: pw || null, clear_password: clear })
+      setPw(""); setMsg({ ok: true, text: clear ? "Password removed." : "Saved." }); setOwn(false); await reload(); onChanged()
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }) }
   }
   async function test(withMail: boolean) {
     setBusy(true); setRes(null)
-    try { setRes(await api.post<Check>("/api/settings/smtp/test", { to: withMail ? to : null })) }
+    try { setRes(await api.post<Check>("/api/settings/smtp/test", { to: withMail ? to : null, site })) }
     catch (e) { setMsg({ ok: false, text: (e as Error).message }) } finally { setBusy(false) }
   }
   return (
     <>
-      <PageHeader title="E-mail (SMTP)" description="Used to tell people when a sign-in method on their account changes. Mail always goes over TLS with a verified certificate." />
       <div className="grid gap-6">
-        <Section title="Server">
+        {site && <Section title={site} description={usesDefault ? `Mail from ${site} goes through the default server${data.host ? `, ${data.host}` : ", which is not set up"}.` : `Mail from ${site} goes through a server of its own.`}
+          action={<label className="flex items-center gap-3 text-sm">Use the default server <Switch checked={usesDefault} onCheckedChange={(v) => void choose(v)} /></label>}>
+          {!usesDefault && !data.uses_default && <p className="text-muted-foreground text-sm">Going back to the default deletes this site's own settings and password.</p>}
+          {usesDefault && msg && <p role="status" className="text-destructive text-sm">{msg.text}</p>}
+        </Section>}
+        {!usesDefault && <Section title="Server">
           <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
             <div className="grid gap-2 sm:col-span-2"><Label htmlFor="sh">Server</Label><Input id="sh" value={f.host ?? ""} placeholder="smtp.example.se" onChange={(e) => set("host", e.target.value)} /></div>
             <div className="grid gap-2"><Label htmlFor="sp">Port</Label><Input id="sp" type="number" min={1} max={65535} value={f.port} onChange={(e) => set("port", Number(e.target.value))} /></div>
@@ -130,12 +167,12 @@ export function SmtpPage() {
           <p className="text-muted-foreground mt-3 text-xs">The password is encrypted with the data key and never shown again, not even to you.</p>
           {msg && <p role="status" className={msg.ok ? "text-muted-foreground mt-2 text-sm" : "text-destructive mt-2 text-sm"}>{msg.text}</p>}
           <div className="mt-4"><Button onClick={() => void save()}><Save /> Save</Button></div>
-        </Section>
+        </Section>}
         <Section title="Test" description="Connects, checks the certificate, signs in, and can send one test mail.">
           <div className="flex max-w-2xl flex-wrap items-end gap-2">
-            <Button variant="outline" disabled={busy || !data.host} onClick={() => void test(false)}><PlayCircle /> Test connection</Button>
+            <Button variant="outline" disabled={busy || own || !data.host} onClick={() => void test(false)}><PlayCircle /> Test connection</Button>
             <div className="grid flex-1 gap-2"><Label htmlFor="st">Send a test mail to</Label><Input id="st" type="email" value={to} placeholder="you@example.se" onChange={(e) => setTo(e.target.value)} /></div>
-            <Button variant="outline" disabled={busy || !data.host || !to} onClick={() => void test(true)}><Send /> Send</Button>
+            <Button variant="outline" disabled={busy || own || !data.host || !to} onClick={() => void test(true)}><Send /> Send</Button>
           </div>
           {busy && <p className="text-muted-foreground mt-3 text-sm"><Mail className="mr-1 inline size-4" />Testing…</p>}
           {res && <div className="mt-4"><CheckTable checks={[res]} /></div>}

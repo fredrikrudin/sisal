@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car } from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -17,6 +17,9 @@ import { LoginPage } from "@/shared/login"
 import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
+import { Guests } from "./guests"
+import { GuestStatus } from "./guest-status"
+import { MailLogPage } from "./mail-log"
 import { StaffScan } from "./scan"
 import { PermitLevelsPage } from "./permits"
 import { SecurityDashboard } from "./secdash"
@@ -36,6 +39,8 @@ function App() {
   const groups: NavGroup[] = issuer ? [
     { label: `Issuer, ${me.account?.scope_site ?? "all sites"}`, items: [
       { to: "/admin/people", label: "People", icon: <Users /> },
+      { to: "/admin/guests", label: "Guests", icon: <IdCard /> },
+      { to: "/admin/guest-status", label: "Guest status", icon: <MonitorCheck /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
@@ -45,6 +50,8 @@ function App() {
     { label: "Administration", items: [
       { to: "/admin", label: "Overview", icon: <LayoutDashboard /> },
       { to: "/admin/people", label: "People", icon: <Users /> },
+      { to: "/admin/guests", label: "Guests", icon: <IdCard /> },
+      { to: "/admin/guest-status", label: "Guest status", icon: <MonitorCheck /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
@@ -67,6 +74,7 @@ function App() {
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
       { to: "/settings/database", label: "Database", icon: <Database /> },
       { to: "/settings/smtp", label: "E-mail", icon: <Mail /> },
+      { to: "/settings/mail-log", label: "Sent e-mail", icon: <MailCheck /> },
       { to: "/settings/install", label: "Installation check", icon: <ClipboardCheck /> },
     ] })
   const badge = me.account?.admin_kind === "emergency"
@@ -77,6 +85,8 @@ function App() {
       <Route element={<AppShell product="Administration" groups={groups} badge={badge} />}>
         <Route path="/admin" element={issuer ? <Navigate to="/admin/people" replace /> : <Dashboard />} />
         <Route path="/admin/people" element={<People />} />
+        <Route path="/admin/guests" element={<Guests />} />
+        <Route path="/admin/guest-status" element={<GuestStatus />} />
         <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/cards" element={<CardQueue />} />
         <Route path="/admin/scan/:ref" element={<StaffScan />} />
@@ -95,6 +105,7 @@ function App() {
             <Route path="/settings/permits" element={<PermitLevelsPage />} />
             <Route path="/settings/database" element={<DatabasePage />} />
             <Route path="/settings/smtp" element={<SmtpPage />} />
+            <Route path="/settings/mail-log" element={<MailLogPage />} />
             <Route path="/settings/install" element={<InstallCheckPage />} />
             <Route path="/settings/admins" element={<AdminRights />} />
             <Route path="/settings/sites" element={<Sites />} />

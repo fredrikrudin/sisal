@@ -19,6 +19,8 @@ export type CardLayout = {
   card_no: string
   name: string
   type: "employee" | "contractor" | "visitor" | "temporary" | "permit"
+  guest?: boolean                     // no photo is taken of a guest: the photo area says GUEST
+  parking?: string | null             // a guest's number plate, when they may park
   permit?: Permit | null              // driver permit: the levels given, shown where the zones are on an ID card
   band_text?: string
   label_color?: string                // when the band colour is too light for text on white
@@ -143,6 +145,25 @@ function TempMatrix({ validTo }: { validTo: string }) {
   )
 }
 
+/** Where other cards have the photo: GUEST across the whole width, taller when there is no car below it. With parking also the car and its number plate, readable through a windscreen. */
+function GuestMark({ plate }: { plate?: string | null }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, color: INK }}>
+      <div style={{ fontFamily: cond, fontSize: 40, lineHeight: "40px", fontWeight: 700, transform: plate ? undefined : "scaleY(1.9)" }}>GUEST</div>
+      {plate && (
+        <>
+          <svg role="img" aria-label="Parking allowed" width={62} height={34} viewBox="0 0 62 34">
+            <path fill={INK} fillRule="evenodd" d="M4 27C2 27 1 26 1 24V19C1 16 3 14 6 13.5L14 12L22 4C23.5 2.5 25 2 27 2H39C41 2 42.5 2.7 44 4L51 12L56 13.5C59 14.5 61 16.5 61 20V24C61 26 60 27 58 27H55A7 7 0 0 0 41 27H21A7 7 0 0 0 7 27ZM19 12H31V6H27C26 6 25 6.3 24.3 7ZM34 12H46L41.5 7C40.8 6.3 40 6 39 6H34Z" />
+            <circle cx={14} cy={27} r={5} fill={INK} /><circle cx={48} cy={27} r={5} fill={INK} />
+          </svg>
+          <div style={{ background: "#ffffff", border: `1.5px solid ${INK}`, borderRadius: 3, padding: "1px 5px", fontFamily: cond,
+            fontSize: plate.length > 8 ? 15 : 20, lineHeight: "22px", fontWeight: 700, letterSpacing: 0.5, whiteSpace: "nowrap" }}>{plate}</div>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** Company in the band: the logo when there is one (same scale as on the web pages), else the name. */
 export function BandLogo({ layout: l }: { layout: Pick<CardLayout, "logo" | "logo_scale" | "company"> }) {
   if (!l.logo)
@@ -171,7 +192,8 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
       <div style={{ position: "relative", display: "flex", gap: 10, padding: "10px 12px 0" }}>
         <div style={{ width: 98, height: 130, flex: "none", background: "#d5dde3", color: "#34424e", display: "flex",
           alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight: 600, overflow: "hidden" }}>
-          {l.photo ? <img src={l.photo} alt="" style={{ width: 98, height: 130, objectFit: "cover" }} /> : "Photo"}
+          {l.photo ? <img src={l.photo} alt="" style={{ width: 98, height: 130, objectFit: "cover" }} />
+            : l.guest ? <GuestMark plate={l.parking} /> : "Photo"}
         </div>
         <div style={{ width: 72, height: 130, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
           <div>

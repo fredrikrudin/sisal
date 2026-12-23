@@ -4,7 +4,7 @@ Sends the list of valid cards to every site, so doors check **the card** and not
 
 | | |
 |---|---|
-| Runs in | Central database, script 13 of 20 |
+| Runs in | Central database, script 13 of 21 |
 | Needs | [card_zones](card_zones.md), and the current [site_database](site_database.md) at every site **at the same time** |
 | Next | [zone_map](zone_map.md) |
 

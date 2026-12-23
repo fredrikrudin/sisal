@@ -13,12 +13,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bits"
+import { VisitFacts, type Visit } from "./visit"
 import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
 
 /** A card from _card_out() in views/admin.py. The may_ values choose the buttons; the server checks again. */
 export type AdminCard = {
   id: number; card_no: string; status: string; person: string; person_id: number; design: string; print_count: number
   layout: CardLayout; frozen: boolean; may_print: boolean; print_blockers: string[]; may_approve: boolean; may_hand_over: boolean
+  visit: Visit | null                  // guests only
   note: string | null; held: boolean; report: { id: number; status: string } | null
 }
 
@@ -68,6 +70,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
                   {c.note && <span className="block whitespace-pre-wrap">Issuer's note: {c.note}</span>}
                 </AlertDescription></Alert>
               )}
+              {c.visit && <VisitFacts visit={c.visit} />}
               <CardPreview layout={c.layout} />
               {!c.may_print && c.status !== "active" && c.status !== "ended" && (
                 <Alert><ShieldAlert /><AlertDescription>Cannot print yet: {c.print_blockers.join(". ")}.</AlertDescription></Alert>
@@ -86,7 +89,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
                 </div>
               )}
               <DialogFooter className="gap-2">
-                {c.may_approve && <Button variant="outline" onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/approve`))}><Check /> Approve order</Button>}
+                {c.may_approve && <Button variant="outline" onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/approve`))}><Check /> {c.visit?.zones_waiting.length ? "Approve card and access" : "Approve order"}</Button>}
                 {c.may_print && <Button variant={c.may_hand_over ? "outline" : "default"} onClick={() => void print()}><Printer /> {c.print_count ? "Print again" : "Print card"}</Button>}
                 {c.may_hand_over && (
                   <Button disabled={!idCheck} onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/hand-over`, { id_check: idCheck }))}>

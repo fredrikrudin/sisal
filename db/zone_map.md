@@ -4,7 +4,7 @@ The map between card letters, zones, places and doors, with checks and a safe wa
 
 | | |
 |---|---|
-| Runs in | Central database, script 14 of 20 |
+| Runs in | Central database, script 14 of 21 |
 | Needs | [cards_to_doors](cards_to_doors.md) |
 | Data class added | `zones` |
 | Next | [card_scan](card_scan.md) |

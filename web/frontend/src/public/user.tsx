@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
+import { GuestsToAnswer } from "./guests"
 import { CardPreview, type CardLayout } from "@/shared/id-card"
 
 type UserCard = { id: number; card_no: string; design: string; status: string; valid_to: string; end_reason: string | null }
@@ -69,6 +70,7 @@ export function UserHome() {
   return (
     <>
       <PageHeader title={`Hello, ${data.name.split(" ")[0]}`} description="Your cards, your access and what is happening with your requests." />
+      <GuestsToAnswer />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label="Active cards" value={active.length} icon={<CreditCard />} />
         <Stat label="Zones you can enter" value={data.rights.length} icon={<DoorOpen />} />

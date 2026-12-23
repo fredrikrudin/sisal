@@ -4,7 +4,7 @@ Which central server is in charge, how sites are added, and what is synced first
 
 | | |
 |---|---|
-| Runs in | Central database, script 9 of 20 |
+| Runs in | Central database, script 9 of 21 |
 | Needs | [access_groups_and_site_sync](access_groups_and_site_sync.md) |
 | Server setting | `sisal.node = 'central-1'` in `postgresql.conf`, different on each central server |
 | Next | [admin_accounts](admin_accounts.md) |

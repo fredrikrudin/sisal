@@ -120,26 +120,10 @@ def smtp_test(cfg: dict, password: str | None, to: str | None = None, timeout: f
     """Connects with a verified TLS certificate, signs in, and sends one test mail if asked."""
     if not cfg.get("host"):
         return _check("smtp", "E-mail", "SMTP server", WARN, "Not set up", "Set the server under Settings > E-mail")
-    ctx = ssl.create_default_context()
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    steps = []
+    from .mailer import NoStartTls, connect
+    steps = ["TLS" if cfg["security"] == "tls" else "STARTTLS"] + (["signed in"] if cfg.get("username") else [])
     try:
-        if cfg["security"] == "tls":
-            srv = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=timeout, context=ctx)
-            steps.append("TLS")
-        else:
-            srv = smtplib.SMTP(cfg["host"], cfg["port"], timeout=timeout)
-            srv.ehlo()
-            if not srv.has_extn("starttls"):
-                srv.quit()
-                return _check("smtp", "E-mail", "SMTP server", FAIL, "The server does not offer STARTTLS", "Use a server that encrypts")
-            srv.starttls(context=ctx)
-            srv.ehlo()
-            steps.append("STARTTLS")
-        with srv:
-            if cfg.get("username"):
-                srv.login(cfg["username"], password or "")
-                steps.append("signed in")
+        with connect(cfg, password, timeout) as srv:
             if to:
                 m = EmailMessage()
                 m["From"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>'
@@ -148,6 +132,8 @@ def smtp_test(cfg: dict, password: str | None, to: str | None = None, timeout: f
                 srv.send_message(m)
                 steps.append(f"test mail sent to {to}")
         return _check("smtp", "E-mail", "SMTP server", PASS, f"{cfg['host']}:{cfg['port']}: " + ", ".join(steps))
+    except NoStartTls:
+        return _check("smtp", "E-mail", "SMTP server", FAIL, "The server does not offer STARTTLS", "Use a server that encrypts")
     except ssl.SSLCertVerificationError as e:
         return _check("smtp", "E-mail", "SMTP server", FAIL, f"Certificate not trusted: {e.verify_message}", "The server needs a valid certificate")
     except smtplib.SMTPAuthenticationError:
@@ -157,8 +143,8 @@ def smtp_test(cfg: dict, password: str | None, to: str | None = None, timeout: f
 
 
 # ------------------------------------------------------------------ the whole installation
-def run_checks(s: Settings, repo, live: bool = False, smtp_password: str | None = None) -> list[dict]:
-    """live=True also connects to the database and the SMTP server."""
+def run_checks(s: Settings, repo, live: bool = False) -> list[dict]:
+    """live=True also connects to the database and every SMTP server."""
     c: list[dict] = []
     demo = s.mode != "production"
     c.append(_check("mode", "Installation", "Mode", WARN if demo else PASS,
@@ -215,13 +201,18 @@ def run_checks(s: Settings, repo, live: bool = False, smtp_password: str | None 
                         "Create keys with tools/sisal_keys.py and set SISAL_DATA_KEY_BASE"))
 
     # e-mail
-    cfg = repo.smtp
-    if live and cfg.get("host"):
-        c.append(smtp_test(cfg, smtp_password))
-    else:
-        c.append(_check("smtp", "E-mail", "SMTP server", WARN if not cfg.get("host") else INFO,
-                        "Not set up: no mail is sent when a sign-in method changes" if not cfg.get("host") else f"{cfg['host']}:{cfg['port']} (not tested)",
-                        "Set it under Settings > E-mail" if not cfg.get("host") else "Run the live test"))
+    sites = [l["name"] for l in repo.locations if l.get("code")]
+    for site in [None, *(x for x in sites if x in repo.site_smtp)]:
+        cfg = repo.smtp_for(site)
+        if live and cfg.get("host"):
+            x = smtp_test(cfg, repo.smtp_password(site))
+        elif cfg.get("host"):
+            x = _check("smtp", "E-mail", "", INFO, f"{cfg['host']}:{cfg['port']} (not tested)", "Run the live test")
+        elif all(x in repo.site_smtp for x in sites):
+            x = _check("smtp", "E-mail", "", INFO, "Not set up: every site has its own server")
+        else:
+            x = _check("smtp", "E-mail", "", WARN, "Not set up: guests get no ticket, and hosts no notice", "Set it under Settings > E-mail")
+        c.append(x | {"id": f"smtp:{site}" if site else "smtp", "title": f"SMTP server, {site or 'default'}"})
 
     # people and policy
     admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin"]
@@ -234,15 +225,16 @@ def run_checks(s: Settings, repo, live: bool = False, smtp_password: str | None 
     open_em = [x for x in repo.emergency_sessions if not x["reviewed_by"]]
     c.append(_check("emergency", "Admins", "Emergency sign-ins not reviewed", WARN if open_em else PASS, str(len(open_em)),
                     "Review them under Settings > Admin rights" if open_em else ""))
-    from .seed import DEMO_TRAINING_KEY, DEMO_VERIFY_KEY
+    from .seed import DEMO_GUEST_KEY, DEMO_TRAINING_KEY, DEMO_VERIFY_KEY
     demo_left = any(e.used_at is None for e in repo.enrolments if e.issued_by == "setup") \
-        or repo.verify_client(DEMO_VERIFY_KEY) or repo.verify_client(DEMO_TRAINING_KEY)
+        or repo.verify_client(DEMO_VERIFY_KEY) or repo.verify_client(DEMO_TRAINING_KEY) or repo.verify_client(DEMO_GUEST_KEY)
     c.append(_check("demo-secrets", "Installation", "Demo codes and keys", (WARN if demo else FAIL) if demo_left else PASS,
                     "Demo enrolment codes or the demo verification key still work" if demo_left else "None left",
                     "Revoke the demo verification key and let demo codes expire" if demo_left else ""))
-    off = [n for n, k in (("card orders", "second_approver_cards"), ("issuer access", "second_approver_access")) if not repo.policy[k]]
+    off = [n for n, k in (("card orders", "second_approver_cards"), ("issuer access", "second_approver_access"),
+                          ("guests", "second_approver_guests")) if not repo.policy[k]]
     c.append(_check("two-person", "Policy", "Second approver", WARN if off else PASS,
-                    "Off for " + " and ".join(off) if off else "On for card orders and issuer access",
+                    "Off for " + " and ".join(off) if off else "On for card orders, issuer access and guests",
                     "Turn it on under Settings > Security policy" if off else ""))
     if repo.policy.get("issuer_enrolment"):
         c.append(_check("issuer-enrol", "Policy", "Issuers may issue enrolment codes", INFO, "On (user accounts at their own site)"))

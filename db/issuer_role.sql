@@ -170,4 +170,5 @@ REVOKE ALL ON FUNCTION needs_second(text), set_approval_policy(text,boolean), ma
   request_limited_access(bigint,int,bigint,int), decide_limited_access(bigint,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION set_approval_policy(text,boolean), request_limited_access(bigint,int,bigint,int),
   decide_limited_access(bigint,boolean) TO app_admin;
+GRANT EXECUTE ON FUNCTION may_give_zone(int,bigint,boolean) TO app_user;      -- the row rules above call it
 COMMIT;

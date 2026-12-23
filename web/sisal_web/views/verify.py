@@ -1,4 +1,5 @@
-"""Card verification API for other systems: door controllers, reception tablets, partner gates.
+"""API for other systems: door controllers, reception tablets, partner gates. Cards first; driver permit clearances
+and guests with their vehicles are further down, each with a key scope of its own.
 
     POST /api/verify/v1/card
     Authorization: Bearer svk_...
@@ -14,7 +15,7 @@ The browser's QR page (/api/scan) stays for people; this API is for machines, wi
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 
 router = APIRouter(prefix="/api/verify/v1", tags=["verify"])
@@ -105,3 +106,48 @@ def permit_clearance(body: ClearanceApiIn, request: Request, client=Depends(veri
     except (LookupError, ValueError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "cleared": out["cleared"], "level": body.level.upper(), "owner": body.owner}
+
+
+# ---------------------------------------------------------------- guests and their vehicles
+def guest_client(client=Depends(verify_client)):
+    """A system whose key has the 'guests' scope. The answers hold names and phone numbers, so few should have it."""
+    if "guests" not in client.scopes:
+        raise HTTPException(403, "This key may not read guests")
+    return client
+
+
+@router.get("/guests")
+def guests(request: Request, site: str | None = Query(default=None, max_length=100), client=Depends(guest_client)):
+    """GET /api/verify/v1/guests, optionally ?site=Site North: everyone who is here or expected, whom they visit and
+    their vehicle. The status values are those of DemoRepo.visit_status()."""
+    from ..repo import last_day, now
+    r = request.app.state.repo
+    out = []
+    for v in r.visits_open(client, site):
+        plate = r.visit_plate(v)
+        out.append({"ref": v.ref, "guest": r.name(v.person_id), "company": v.company, "site": v.site, "host": r.visit_host(v),
+                    "status": r.visit_status(v), "first_day": v.first_day.isoformat(), "last_day": last_day(v).isoformat(),
+                    "vehicle": {"plate": plate, "parking_allowed": r.parking_allowed(v)} if plate else None})
+    return {"checked_at": now().isoformat(), "guests": out}
+
+
+class VehicleIn(BaseModel):
+    """A number plate, as a camera or a person reads it. Spaces, dashes and case do not matter."""
+    plate: str = Field(min_length=2, max_length=15)
+    site: str | None = Field(default=None, max_length=100)
+
+
+@router.post("/vehicle")
+def vehicle(body: VehicleIn, request: Request, client=Depends(guest_client)):
+    """POST /api/verify/v1/vehicle, for a barrier or a parking attendant: does this car belong to a guest?
+    parking_allowed = the guest is here and may park. expected_today = pre-registered, but not at the desk yet.
+    No names. An unknown car gets the same shape with both false."""
+    from ..repo import last_day, now
+    r = request.app.state.repo
+    try:
+        v = r.find_vehicle(client, body.plate, body.site)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"checked_at": now().isoformat(), "known": v is not None, "parking_allowed": bool(v and r.parking_allowed(v)),
+            "expected_today": bool(v and r.expected_today(v)), "site": v.site if v else None,
+            "last_day": last_day(v).isoformat() if v else None}

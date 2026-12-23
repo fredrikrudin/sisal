@@ -4,7 +4,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
-import { Activity, CreditCard, DoorOpen, FileText, Home, KeyRound, Users, Wallet } from "lucide-react"
+import { Activity, CreditCard, DoorOpen, FileText, Home, IdCard, KeyRound, Users, Wallet } from "lucide-react"
 import "@/index.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
@@ -14,6 +14,7 @@ import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { SecurityPage } from "@/shared/security-page"
 import { CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
+import { UserGuests } from "./guests"
 import { ScanPage } from "./scan"
 import { UserAccess, UserActivity, UserCards, UserHome } from "./user"
 
@@ -21,6 +22,7 @@ const userNav = [{ label: "My SISAL", items: [
   { to: "/user", label: "Overview", icon: <Home /> },
   { to: "/user/cards", label: "Cards", icon: <CreditCard /> },
   { to: "/user/access", label: "Access", icon: <DoorOpen /> },
+  { to: "/user/guests", label: "My guests", icon: <IdCard /> },
   { to: "/user/activity", label: "Activity", icon: <Activity /> },
   { to: "/user/security", label: "Sign-in and security", icon: <KeyRound /> },
 ] }]
@@ -49,6 +51,7 @@ function App() {
           <Route index element={<UserHome />} />
           <Route path="cards" element={<UserCards />} />
           <Route path="access" element={<UserAccess />} />
+          <Route path="guests" element={<UserGuests />} />
           <Route path="activity" element={<UserActivity />} />
           <Route path="security" element={<SecurityPage />} />
         </Route>
