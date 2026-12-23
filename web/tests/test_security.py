@@ -781,6 +781,65 @@ def test_issuer_reissues_lost_card_with_second_approver(app):
     assert adm.post(f"/api/admin/cards/{new_id}/approve", headers={"X-CSRF-Token": csrf}).json()["status"] == "approved"
 
 
+def test_desk_stops_a_card_without_ordering_a_new_one(app):
+    """An issuer or an admin stops a card in use as lost or stolen. Never their own, and never at another site."""
+    repo = app.state.repo
+    c, h = _issuer(app)
+    stop = lambda card, reason: c.post(f"/api/admin/cards/{card.id}/stop", json={"reason": reason}, headers=h)
+    card = next(x for x in repo.cards if x.card_no == "7K4M-92QX")           # Anna's, in use
+    assert c.get(f"/api/admin/cards/{card.id}").json()["may_stop"]
+    assert c.post(f"/api/admin/cards/{card.id}/stop", json={"reason": "lost"}).status_code == 403      # no CSRF token
+    assert stop(card, "returned").status_code == 422 and stop(card, "cancelled").status_code == 400 and card.status == "active"
+    before = len(repo.cards)
+    r = stop(card, "stolen").json()
+    assert r["status"] == "ended" and not r["may_stop"] and card.end_reason == "stolen" and len(repo.cards) == before
+    assert stop(card, "lost").status_code == 400 and card.end_reason == "stolen"         # the first reason stays
+    assert any(e["what"] == "card ended (stolen)" and e["site"] == "Site North" for e in repo.audit)
+    sara = next(a.person_id for a in repo.accounts.values() if a.username == "adm-sara")
+    for person in (sara, _pid(app, "Lisa Berg")):                            # her own card, and one at Site South
+        other = next(x for x in repo.cards if x.person_id != card.person_id and x.status == "active")
+        owner, other.person_id = other.person_id, person
+        assert stop(other, "lost").status_code in (400, 404) and other.status == "active"
+        other.person_id = owner
+
+
+def test_card_on_its_way_can_only_be_cancelled(app):
+    repo = app.state.repo
+    c, h, card = _omars_card(app)                                            # printed, not handed over
+    url = f"/api/admin/cards/{card.id}/stop"
+    assert c.post(url, json={"reason": "lost"}, headers=h).status_code == 400 and card.status == "produced"
+    assert c.post(url, json={"reason": "cancelled"}, headers=h).json()["status"] == "ended"
+    assert _hand_over(c, h, card).status_code == 400
+    assert c.post(f"/api/admin/people/{card.person_id}/cards", json={"reason": "new"}, headers=h).status_code == 200   # free to order again
+
+
+def test_held_card_is_not_cancelled_by_an_issuer(app):
+    """Otherwise the hold could be avoided: cancel the card, and order it again without the hold."""
+    repo = app.state.repo
+    c, h = _issuer(app)
+    card = c.post(f"/api/admin/people/{_pid(app, 'Jonas Ek')}/cards", headers=h,
+                  json={"reason": "damaged", "note": "Came with someone else's ID", "hold": True}).json()
+    url = f"/api/admin/cards/{card['id']}/stop"
+    assert not card["may_stop"] and c.post(url, json={"reason": "cancelled"}, headers=h).status_code == 400
+    assert repo.card(card["id"]).status == "ordered"
+    adm, csrf = _admin(app)
+    assert adm.post(url, json={"reason": "cancelled"}, headers={"X-CSRF-Token": csrf}).json()["status"] == "ended"
+
+
+def test_guest_whose_card_is_lost_is_still_on_site(app):
+    """The guest is still here without a card. Check-out works, and does not ask about a card that is gone."""
+    app.state.repo.policy["second_approver_guests"] = False
+    c, h = _issuer(app)
+    v = c.post("/api/admin/guests", json=_guest(app), headers=h).json()
+    card = v["card"]["id"]
+    assert c.post(f"/api/admin/cards/{card}/print", headers=h).status_code == 200
+    _consent(c, h, card)
+    assert c.post(f"/api/admin/cards/{card}/hand-over", json={"id_check": "passport"}, headers=h).status_code == 200
+    assert c.post(f"/api/admin/cards/{card}/stop", json={"reason": "lost"}, headers=h).json()["visit"]["status"] == "on_site"
+    out = c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": False}, headers=h).json()
+    assert out["status"] == "ended" and app.state.repo.card(card).end_reason == "lost"
+
+
 def test_second_approver_for_cards_can_be_turned_off(app):
     app.state.repo.policy["second_approver_cards"] = False
     c, h = _issuer(app)

@@ -107,6 +107,24 @@ BEGIN
   UPDATE issued_card SET status = 'approved', approved_by = u, held = false WHERE id = p_card;    -- held_by stays, as a record
 END $$;
 
+-- end_card(), now with a rule for held cards. Without it an issuer could cancel a held card and order the same card again
+-- without the hold.
+CREATE OR REPLACE FUNCTION end_card(p_card bigint, p_reason text) RETURNS void LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE c issued_card; u bigint;
+BEGIN
+  SELECT * INTO c FROM issued_card WHERE id = p_card FOR UPDATE;
+  u := need_card_right('card', 'update', c.person_id);       -- never your own card
+  IF c.status = 'active' AND (p_reason IN ('lost','stolen','damaged','returned')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'A card in use is stopped as lost, stolen, damaged or returned'; END IF;
+  IF c.status IN ('ordered','approved','produced') AND p_reason IS DISTINCT FROM 'cancelled' THEN
+    RAISE EXCEPTION 'A card that is not handed over can only be cancelled'; END IF;
+  IF c.held AND c.status <> 'ended' AND (u = c.held_by OR NOT is_full_admin_for(c.person_id)) THEN
+    RAISE EXCEPTION 'The card is held: an admin other than the one who held it must decide'; END IF;
+  UPDATE issued_card SET status = 'ended', ended_at = now(), end_reason = p_reason WHERE id = p_card AND status <> 'ended';
+  IF NOT FOUND THEN RAISE EXCEPTION 'The card has already ended'; END IF;
+END $$;
+
 -- Reports: the one who raised it, and full admins for the person. Never the person it is about.
 ALTER TABLE security_report ENABLE ROW LEVEL SECURITY;
 CREATE POLICY p_read ON security_report FOR SELECT TO app_admin
