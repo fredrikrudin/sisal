@@ -28,7 +28,7 @@ class DirectoryIn(BaseModel):
 
 @router.get("/permits")
 def permits(request: Request, c: Caller = Depends(settings_caller)):
-    """Förarbevis levels per site and company."""
+    """Driver permit levels per site and company."""
     return request.app.state.repo.permit_owners()
 
 
@@ -46,7 +46,7 @@ class LevelsIn(BaseModel):
 
 @router.post("/permits/{owner}")
 def set_permits(owner: str, body: LevelsIn, request: Request, c: Caller = Depends(settings_caller)):
-    """Set the förarbevis levels of one owner."""
+    """Set the driver permit levels of one owner."""
     try:
         return request.app.state.repo.set_permit_levels(c.account, owner, [l.model_dump() for l in body.levels])
     except LookupError as e:
@@ -280,7 +280,7 @@ class VerifyClientIn(BaseModel):
     """reason: may also see why a card is not active."""
     name: str = Field(min_length=3, max_length=60)
     reason: bool = False
-    permit_clearance: bool = False          # may clear people for förarbevis levels (a training system)
+    permit_clearance: bool = False          # may clear people for driver permit levels (a training system)
     guests: bool = False                    # may read guests with names, whom they visit and their vehicles
 
 

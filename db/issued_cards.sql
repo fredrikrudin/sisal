@@ -27,7 +27,7 @@ CREATE TABLE card_design (
   version            smallint     NOT NULL,        -- a changed design is a new version
   credential_type_id smallint     NOT NULL REFERENCES credential_type(id),
   layout             jsonb        NOT NULL,        -- positions, colours and which fields to print
-  kind               varchar(6)   NOT NULL DEFAULT 'id' CHECK (kind IN ('id','permit')),  -- permit = förarbevis
+  kind               varchar(6)   NOT NULL DEFAULT 'id' CHECK (kind IN ('id','permit')),  -- permit = driver permit
   max_months         smallint     NOT NULL DEFAULT 24 CHECK (max_months BETWEEN 1 AND 60),
   active             boolean      NOT NULL DEFAULT true,
   UNIQUE (code, version)
