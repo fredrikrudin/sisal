@@ -368,11 +368,11 @@ Rules: `sisal_web/schedule.py`, and [`db/issuing_schedule.sql`](../db/issuing_sc
 
 | An admin sets the hours | The day at the desk |
 |---|---|
-| ![New schedule](docs/screenshots/134-schedule-hours.png) | ![A day in the schedule](docs/screenshots/135-schedule-day.png) |
+| ![New schedule](docs/screenshots/135-schedule-hours.png) | ![A day in the schedule](docs/screenshots/136-schedule-day.png) |
 
 | Place a person | The week |
 |---|---|
-| ![Place a person](docs/screenshots/136-schedule-place.png) | ![The week](docs/screenshots/137-schedule-week.png) |
+| ![Place a person](docs/screenshots/137-schedule-place.png) | ![The week](docs/screenshots/138-schedule-week.png) |
 
 ## Driver permits
 
