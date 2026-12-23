@@ -163,6 +163,7 @@ Everyone who is issued a card, guests and driver permits included, is asked to c
 - **Withdraw** in the same place as the answer was given: the link works until the card ends. The card does not stop by itself. It shows on the security dashboard under *Consent withdrawn or refused*, and an admin decides.
 - Cards handed over before this was added have no answer, and keep working.
 - An address typed at the desk is used once and not saved.
+- **Whoever has the link can answer**, also the admin who made it or chose the address. SISAL therefore keeps who made each link, and writes to the security log when it is opened by a browser that is signed in as somebody else, or from the same network address as that admin. The desk sees a text about it by the answer. The address is a sign and no proof, since the holder may be on the same network, so the answer still counts. An admin on another network is not noticed: the strongest answer is the one given at the desk with a witness.
 
 > **Before real use:** the texts, in Swedish and English in `sisal_web/consent.py`, are a draft. Have a lawyer or your data protection officer approve them. Consent is often a weak ground under the GDPR between employer and employee, because it is hard to call it voluntary, above all when the card depends on it. They may advise another legal ground, with this text as information. Then turn off the GDPR switch.
 
@@ -187,6 +188,7 @@ The same sentences exist in Swedish. They are in `sisal_web/replies.py`.
 - **Proof of who answers:** the subject has a random reference that works only for that card, and only from the address the mail was sent to. The address is kept only as a keyed hash, until the card ends. A sender address alone is easy to fake, so it is never enough. Someone who can read the holder's mail can still answer for them, as with the link.
 - **A yes counts once**, for 14 days (1 to 60 can be chosen). If the card has had another answer since, an old mail cannot turn it into a yes. A no counts until the card ends.
 - **Never a consent:** an unclear reply, extra conditions, the quoted mail, an out-of-office reply. For an unclear reply the holder gets a mail with the link, at most twice for each consent mail, and the desk sees it on the card.
+- **A reply from another address** than the mail was sent to never counts, even with the right reference. The desk sees on the card that one has come, and it is logged with the card number but without the address. SISAL does not answer it.
 - **What is kept:** date, yes or no, language and the text of the mail. The reply itself is deleted from the mailbox when it has been read.
 
 **The mailbox:** an address of its own, read with IMAP over TLS every two minutes, for the whole installation. Use it for nothing else. SISAL touches only mail with a reference in the subject. Mail that it cannot handle is flagged and left. **Test the saved mailbox** signs in and counts, and changes nothing. A server that keeps its own copies of deleted mail, such as a backup, needs a time limit there too.
@@ -622,7 +624,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 - Admin site: passkey with user verification only. Admins have no password; the first passkey is registered with a one-time enrolment code given after an ID check (see above). In production, `open_admin_session()` in `admin_accounts.sql` opens the admin session in the database, and the database itself refuses fewer than two factors.
 - Each site is its own WebAuthn relying party, so an admin passkey only works on the admin host. Phishing-resistant origin checks, single-use challenges, and detection of cloned keys through the signature counter.
 - Each TOTP code works only once. The TOTP secrets are stored encrypted.
-- An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. The lock also counts for the app code after a right password. A wrong username and a wrong password get the same answer, and take the same time.
+- An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. The lock also counts for the app code after a right password, but **not for a passkey**: it cannot be guessed, and otherwise anyone who knows a username could keep its owner out. A wrong username and a wrong password get the same answer, and take the same time.
 
 **Sessions**
 - The session cookie is a random token named `__Host-sisal`, with `HttpOnly`, `Secure`, `SameSite=Strict` and no `Domain`. The server stores only its hash. The token is replaced at every step up, and on logout it is dropped on the server.

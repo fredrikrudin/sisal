@@ -6,7 +6,7 @@ import pytest
 from conftest import ADMIN, PUBLIC, client, code_for
 from sisal_web.repo import Card, now
 from sisal_web.seed import DEMO, DEMO_GUEST_KEY, DEMO_TRAINING_KEY
-from test_security import _admin, _anna, _guest, _Inbox, _issuer, _pid
+from test_security import _admin, _anna, _enroll_admin, _guest, _Inbox, _issuer, _passkey_sign_in, _pid
 
 
 def _overdue_guest(app):
@@ -147,6 +147,20 @@ def test_locked_account_cannot_finish_with_the_app(app):
         assert c.post("/api/auth/totp", json={"code": wrong}, headers=h).status_code == 401
     assert c.post("/api/auth/totp", json={"code": code_for("anna")}, headers=h).status_code == 401
     assert c.get("/api/auth/me").json()["stage"] == "mfa"
+
+
+def test_wrong_passwords_do_not_lock_out_a_passkey(app):
+    owner, stranger, acc = client(app, ADMIN), client(app, PUBLIC), app.state.repo.account_by_username("adm-erik")
+    key = _enroll_admin(owner)
+    for _ in range(5):
+        app.state.limiter._hits.clear()
+        assert stranger.post("/api/auth/login", json={"username": "adm-erik", "password": "a guess"}).status_code == 401
+    assert acc.locked_until > now()
+    r = _passkey_sign_in(owner, key, ADMIN)
+    assert r.status_code == 200 and r.json()["stage"] == "full"
+    assert acc.locked_until > now()                             # passwords and app codes still wait
+    acc.status = "closed"                                       # a closed account is closed for passkeys too
+    assert _passkey_sign_in(owner, key, ADMIN).status_code == 401
 
 
 def test_limiter_forgets_old_keys(monkeypatch):

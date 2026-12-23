@@ -39,7 +39,8 @@ CREATE TABLE consent_reply_ref (                      -- one row for each consen
   sent_at     timestamptz NOT NULL DEFAULT now(),
   yes_until   timestamptz NOT NULL,
   used        boolean     NOT NULL DEFAULT false,     -- the card has had an answer since, in any way
-  unclear     int         NOT NULL DEFAULT 0          -- replies that could not be counted
+  unclear     int         NOT NULL DEFAULT 0,         -- replies that could not be counted
+  other_sender int        NOT NULL DEFAULT 0          -- replies with this reference from another address, which never count
 );
 CREATE INDEX ix_reply_card ON consent_reply_ref (card_id);
 
@@ -72,11 +73,11 @@ BEGIN
 END $$;
 
 -- For the desk: the latest mail that can still be answered with a yes
-CREATE FUNCTION consent_reply_wait(p_card bigint) RETURNS TABLE (sent_at timestamptz, yes_until timestamptz, unclear int)
+CREATE FUNCTION consent_reply_wait(p_card bigint) RETURNS TABLE (sent_at timestamptz, yes_until timestamptz, unclear int, other_sender int)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM need_card_right('card', 'update', (SELECT person_id FROM issued_card WHERE id = p_card));
-  RETURN QUERY SELECT r.sent_at, r.yes_until, r.unclear FROM consent_reply_ref r
+  RETURN QUERY SELECT r.sent_at, r.yes_until, r.unclear, r.other_sender FROM consent_reply_ref r
     WHERE r.card_id = p_card AND NOT r.used AND r.yes_until > now() AND (SELECT enabled FROM consent_reply_mail) ORDER BY r.sent_at DESC LIMIT 1;
 END $$;
 
@@ -86,6 +87,15 @@ CREATE FUNCTION consent_reply_card(p_secret_hash bytea, p_sender_bidx bytea) RET
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT c.id FROM consent_reply_ref r JOIN issued_card c ON c.id = r.card_id AND c.status <> 'ended' AND c.valid_to > now()
    WHERE r.secret_hash = p_secret_hash AND r.sender_bidx = p_sender_bidx AND (SELECT enabled FROM consent_reply_mail);
+$$;
+
+-- When consent_reply_card() is empty: note for the desk that a reply with the right reference came from another address, and
+-- return the card, for the security log. Empty = the reference is wrong too, or the card has ended. The address is not saved.
+CREATE FUNCTION consent_reply_from_other(p_secret_hash bytea) RETURNS bigint LANGUAGE sql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  UPDATE consent_reply_ref r SET other_sender = r.other_sender + 1 FROM issued_card c
+   WHERE r.secret_hash = p_secret_hash AND c.id = r.card_id AND c.status <> 'ended' AND c.valid_to > now()
+     AND (SELECT enabled FROM consent_reply_mail) RETURNING c.id;
 $$;
 
 -- A clear reply. 'saved'; 'same' = that no was already saved; 'not_counted' = a yes that came too late or after another answer
@@ -151,8 +161,8 @@ GRANT SELECT ON consent_reply_mail TO app_sync;
 
 REVOKE ALL ON FUNCTION use_reply_refs(), new_consent_reply_ref(bigint,bytea,bytea,text,jsonb,jsonb), consent_reply_wait(bigint),
   consent_reply_card(bytea,bytea), answer_consent_by_reply(bytea,bytea,boolean,boolean,text), unclear_consent_reply(bytea,bytea),
-  log_reply_mail(bigint,text,text), delete_old_reply_refs() FROM PUBLIC;
+  consent_reply_from_other(bytea), log_reply_mail(bigint,text,text), delete_old_reply_refs() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION new_consent_reply_ref(bigint,bytea,bytea,text,jsonb,jsonb), consent_reply_wait(bigint) TO app_admin;
 GRANT EXECUTE ON FUNCTION consent_reply_card(bytea,bytea), answer_consent_by_reply(bytea,bytea,boolean,boolean,text),
-  unclear_consent_reply(bytea,bytea), log_reply_mail(bigint,text,text), delete_old_reply_refs() TO app_sync;
+  unclear_consent_reply(bytea,bytea), consent_reply_from_other(bytea), log_reply_mail(bigint,text,text), delete_old_reply_refs() TO app_sync;
 COMMIT;

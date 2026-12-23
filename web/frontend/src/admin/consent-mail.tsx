@@ -16,7 +16,7 @@ import { CheckTable, type Check } from "./system-pages"
 type ReplyMail = {
   enabled: boolean; address: string | null; host: string | null; port: number; security: "tls" | "starttls"; username: string | null
   valid_days: number; password_set: boolean
-  status: { checked_at: string | null; error: string | null; saved: number; unclear: number; automatic: number; unknown: number }
+  status: { checked_at: string | null; error: string | null; saved: number; unclear: number; automatic: number; other_sender: number; unknown: number }
 }
 const URL = "/api/settings/consent-mail"
 
@@ -77,8 +77,8 @@ export function ConsentMailPage() {
         {data.enabled && <Section title="Replies since SISAL started" description={s.checked_at ? `Last read ${fmtTime(s.checked_at)}.` : "Not read yet."}
           action={<Button variant="outline" disabled={busy} onClick={() => void run(async () => { await api.post(`${URL}/check`); await reload() })}><Inbox /> Read now</Button>}>
           {s.error && <Alert variant="destructive" className="mb-3"><AlertDescription>{s.error}</AlertDescription></Alert>}
-          <dl className="grid gap-3 text-sm sm:grid-cols-4">
-            {([["Saved answers", s.saved], ["Unclear or too late", s.unclear], ["Automatic replies", s.automatic], ["Wrong reference or sender", s.unknown]] as const).map(([k, n]) =>
+          <dl className="grid gap-3 text-sm sm:grid-cols-5">
+            {([["Saved answers", s.saved], ["Unclear or too late", s.unclear], ["Automatic replies", s.automatic], ["From another address", s.other_sender], ["Wrong or old reference", s.unknown]] as const).map(([k, n]) =>
               <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="text-xl font-semibold">{n}</dd></div>)}
           </dl>
         </Section>}

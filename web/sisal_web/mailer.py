@@ -155,8 +155,8 @@ def build_consent(r: DemoRepo, c: Card, to: str, url: str, ref: str | None = Non
     return m
 
 
-def send_consent(r: DemoRepo, c: Card, to: str | None) -> str:
-    """Send the consent for a card. The outcome is returned as from send(), and kept on the page Sent e-mail without the address."""
+def send_consent(r: DemoRepo, c: Card, to: str | None, by=None, ip: str | None = None) -> str:
+    """Send the consent for a card. by and ip are the admin who chose the address, see new_consent_link(). The outcome is returned as from send(), and kept on the page Sent e-mail without the address."""
     site, error = r.people[c.person_id].home_site, None
     try:
         if not r.smtp_for(site).get("host"):
@@ -164,7 +164,7 @@ def send_consent(r: DemoRepo, c: Card, to: str | None) -> str:
         elif not to:
             out = "no_address"
         else:
-            m = build_consent(r, c, to, r.new_consent_link(c), r.new_reply_ref(c, to) if r.reply_ready() else None)
+            m = build_consent(r, c, to, r.new_consent_link(c, by, ip), r.new_reply_ref(c, to) if r.reply_ready() else None)
             with connect(r.smtp_for(site), r.smtp_password(site)) as srv:
                 srv.send_message(m)
             out = "sent"

@@ -562,7 +562,7 @@ def _card_out(r, c, admin):
             "may_hand_over": c.status == "produced" and admin.person_id != c.person_id,
             "consent": r.consent_state(c), "consent_missing": r.consent_missing(c), "consent_history": [
                 {"at": x["at"].isoformat(), "gdpr": x["gdpr"], "ssl": x["ssl"], "withdrawn": x["withdrawn"], "how": x["how"],
-                 "witness": x["witness"], "version": x["version"]} for x in c.consents]}
+                 "witness": x["witness"], "version": x["version"], "by_other": x["by_other"]} for x in c.consents]}
 
 
 @router.get("/cards")
@@ -833,7 +833,7 @@ def consent_answer(card_id: int, body: ConsentIn, request: Request, c: Caller = 
 def consent_link(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
     """A new link as a QR code, for the holder's own phone."""
     r = request.app.state.repo
-    url = _card_action(lambda: r.new_consent_link(_consent_card(r, card_id, c.account)))
+    url = _card_action(lambda: r.new_consent_link(_consent_card(r, card_id, c.account), c.account, request.state.ip, "QR code"))
     r.log(c.account.username, "consent link shown", r.card(card_id).card_no, site=r._home(r.card(card_id).person_id))
     return {"qr": qr_path(url)}
 
@@ -851,7 +851,7 @@ def consent_mail(card_id: int, body: ConsentMailIn, request: Request, c: Caller 
     if card.status == "ended":
         raise HTTPException(400, "The card has ended")
     to = _card_action(lambda: clean_email(body.to, "the card holder"))
-    out = mailer.send_consent(r, card, to)
+    out = mailer.send_consent(r, card, to, c.account, request.state.ip)
     r.log(c.account.username, "consent e-mail", f"{card.card_no}: {out}", site=r._home(card.person_id))
     return {"status": out}
 

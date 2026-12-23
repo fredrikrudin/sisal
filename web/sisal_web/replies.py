@@ -142,20 +142,23 @@ def automatic(m: EmailMessage) -> bool:
 
 
 def handle(r: DemoRepo, raw: bytes) -> str | None:
-    """Decide and save what one mail means: 'saved', 'unclear', 'automatic' or 'unknown' (a wrong or old reference, or
-    another sender). None when the subject has no reference: then the mail is not for SISAL, and is left alone."""
+    """Decide and save what one mail means: 'saved', 'unclear', 'automatic', 'other_sender' (the reference is right, but
+    the mail was sent to another address) or 'unknown' (a wrong or old reference). None when the subject has no reference: then the mail is not for SISAL, and is left alone."""
     m = message_from_bytes(raw, policy=policy.default)
     ref = REFERENCE.search(str(m.get("Subject", "")))
     if not ref:
         return None
     sender = [a for _, a in getaddresses([str(x) for x in m.get_all("From", [])])]
     found = r.find_reply_ref(ref[1], sender[0]) if len(sender) == 1 else None
-    if not found:
+    card, entry = found or r.reply_from_other(ref[1]) or (None, None)
+    if not card:
         return "unknown"
-    card, entry = found
-    if automatic(m):
+    if automatic(m):                                  # also a delivery report, which comes from the mail server's address
         r.log("system", "consent reply not counted", f"{card.card_no}: automatic", result="failed", site=r._home(card.person_id))
         return "automatic"
+    if not found:
+        r.note_other_sender(card, entry)              # no answer goes there: SISAL writes only to the holder's address
+        return "other_sender"
     from . import mailer
     answer = read_answer(body_text(m))
     if answer and (new := r.answer_by_reply(card, entry, *answer)) is not None:
@@ -239,7 +242,7 @@ def check(r: DemoRepo) -> dict | None:
         cfg = r.reply_mail
         if not r.reply_ready():
             return None
-        n, error = {"saved": 0, "unclear": 0, "automatic": 0, "unknown": 0}, None
+        n, error = {"saved": 0, "unclear": 0, "automatic": 0, "other_sender": 0, "unknown": 0}, None
         try:
             box = connect(cfg, r.reply_password())
             try:
@@ -278,6 +281,6 @@ def check(r: DemoRepo) -> dict | None:
         if error and error != r.reply_status["error"]:
             r.log("system", "consent mailbox not read", error, category="system", result="failed")
         if n["unknown"]:
-            r.log("system", "consent replies not counted", f"{n['unknown']} with a wrong or old reference, or from another address", result="failed")
+            r.log("system", "consent replies not counted", f"{n['unknown']} with a wrong or old reference", result="failed")
         r.reply_status = {"checked_at": now(), "error": error, **{k: r.reply_status[k] + v for k, v in n.items()}}
         return n
