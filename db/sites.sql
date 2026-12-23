@@ -1,6 +1,6 @@
 -- Documentation: sites.md
 -- CENTRAL database: several sites in one installation: settings, zones, blocks, logs, e-mail and admins per site (PostgreSQL 15+)
--- Run after card_photo.sql (and consent_reply.sql, if you have it), as the owner of the tables.
+-- Run after consent_reply.sql, as the owner of the tables.
 --
 -- Rights were already given per place (admin_right.location_id), so admins, cards, access and guests follow the site before
 -- this script. It adds what was the same for everyone: a site may now differ, and its own admins may look after it.

@@ -6,8 +6,8 @@
  *    node docs/take-screenshots.mjs            (restart the demo before every run: it uses the one-time codes)
  *
  *  Run it again after a change that is visible in the menus or on these pages. It overwrites pictures in
- *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100), the security log (107 to 109)
- *  the scanner pages (110 to 117) and the camera pages (118 to 122, with a drawn face as the camera) are not
+ *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100), the security log (107 to 109),
+ *  the scanner pages (110 to 117), the camera pages (118 to 122, with a drawn face as the camera) and the consent mail (124) are not
  *  included; they were taken by hand.
  *  The passwords and codes are the public demo logins from README.md. Never point this at a real installation. */
 
@@ -175,6 +175,10 @@ for (const [path, heading, name, height] of [
   await open(erik, path, heading)
   await shot(erik, name, { height })
 }
+await open(erik, "/settings/consent-mail", "Consent by e-mail")
+for (const [label, text] of [["Address for replies", "consent@example.se"], ["Incoming mail server (IMAP)", "imap.example.se"], ["User name", "consent@example.se"]])
+  await erik.getByLabel(label).fill(text)
+await shot(erik, "123-consent-mail-settings", { height: 1000 })
 await open(erik, "/admin/secdash", "Security dashboard")
 await erik.getByRole("button", { name: "Choose panels" }).click()
 await shot(erik, "85-secdash-choose", { height: 1150 })
@@ -246,7 +250,7 @@ await dialog(erik).getByLabel("Employee").fill("Omar")
 await dialog(erik).getByRole("button", { name: "Omar Haddad" }).click()
 await pick(erik, "Role", /Issuer/)
 await dialog(erik).getByLabel("Site South").check()
-await shot(erik, "125-give-admin-right", { height: 1000 })
+await shot(erik, "128-give-admin-right", { height: 1000 })
 await dialog(erik).getByRole("button", { name: "Give right" }).click()
 await erik.getByText("waits until a second person confirms it").waitFor()
 await shot(erik, "16-settings-admins", { height: 1000 })
@@ -254,24 +258,24 @@ await open(erik, "/settings/policy", "Security policy")
 await erik.getByRole("combobox", { name: "Applies to" }).click()
 await erik.getByRole("option", { name: "Site South" }).click()
 await erik.getByText("Settings for Site South").waitFor()
-await shot(erik, "126-site-policy", { height: 1000 })
+await shot(erik, "129-site-policy", { height: 1000 })
 await open(erik, "/settings/places", "Places and zones")
 await erik.getByRole("button", { name: "Add zone" }).click()
 await dialog(erik).getByLabel("Name").fill("Laboratory")
 await pick(erik, "Used at", "Only Site North")
 await pick(erik, "Letter on the card", /^D/)
-await shot(erik, "127-add-zone", { height: 1000 })
+await shot(erik, "130-add-zone", { height: 1000 })
 await open(erik, "/admin/approvals", "Approvals")
 await erik.setViewportSize({ width: 1360, height: 760 })        // a new size would close the menu
 await erik.getByRole("combobox", { name: "Site" }).click()
-await shot(erik, "128-site-choice", { height: 760 })
+await shot(erik, "131-site-choice", { height: 760 })
 await erik.getByRole("option", { name: "Site South" }).click()
 await erik.getByText("Safety round at the quay").waitFor()
 
 const maja = await enrolAdmin("adm-maja", "M4JA8-S0VTH-W3KQ2-2026Q")
-await shot(maja, "129-site-admin", { height: 1000 })
+await shot(maja, "132-site-admin", { height: 1000 })
 await person(maja, "Anna Lindqvist")
-await shot(maja, "130-visitor-from-another-site", { height: 1000 })
+await shot(maja, "133-visitor-from-another-site", { height: 1000 })
 
 await browser.close()
 if (errors.length) { console.error("Errors on the pages:", errors); process.exit(1) }

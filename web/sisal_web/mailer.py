@@ -3,7 +3,9 @@
     ticket     to the guest: when the host pre-registers them, otherwise when the card is handed over
     notice     to the host: the guest has their card, and how long it lasts
     cancelled  to the guest: the host cancelled a visit they had a ticket for
-    consent    to whoever gets a card: the full text, and a link to answer it (send_consent)
+    consent    to whoever gets a card: the full text, and a link to answer it (send_consent). With the option in
+               replies.py turned on, it can also be answered by a reply
+    reply      the answer to such a reply: saved, or not understood (send_reply_receipt)
 
 Mail is sent after the answer to the browser, so a slow mail server never holds up the desk. Each site can have a mail server
 of its own; the others use the default (DemoRepo.smtp_for). A failure is shown on the
@@ -16,7 +18,9 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 from html import escape
+from urllib.parse import quote
 
+from . import consent, replies
 from .repo import Card, DemoRepo, Visit, last_day
 
 
@@ -117,17 +121,26 @@ def send(r: DemoRepo, v: Visit, kind: str) -> str:
     return out
 
 
-def build_consent(r: DemoRepo, c: Card, to: str, url: str) -> EmailMessage:
-    """The consent mail: both languages in full, and the link. The answer is given on the page, never by just opening the mail."""
+def build_consent(r: DemoRepo, c: Card, to: str, url: str, ref: str | None = None) -> EmailMessage:
+    """The consent mail: both languages in full, and the link. Opening the mail answers nothing. It never says whose card it is.
+
+    With ref it can also be answered by a reply. The first line then marks where the reply ends and this mail begins."""
     cfg, company = r.smtp_for(r.people[c.person_id].home_site), r.card_text.get("company") or "SISAL"
     m = EmailMessage()
     m["From"], m["To"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>', to
     m["Subject"] = f"Samtycke för ditt kort hos {company} / Consent for your card"
     plain, html = [], []
+    if ref:
+        _answerable(m, r, ref)
+        plain, html = [REPLY_ABOVE, ""], [f'<p style="color:#5b6670;font-size:12px">{REPLY_ABOVE}</p>']
     for lang, ask in (("sv", "Läs texten och svara här"), ("en", "Read the text and answer here")):
         t = r.consent_text(c, lang)
         plain += [t["title"].upper(), "", f"{ask}: {url}", ""]
         html.append(f'<h2 style="font-size:18px">{escape(t["title"])}</h2><p><a href="{escape(url)}" style="display:inline-block;background:#006D77;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:700">{ask}</a></p>')
+        if ref:
+            text, buttons = _how_to_reply(r, lang, ref)
+            plain += [*text, ""]
+            html.append(buttons)
         for part in (t["gdpr"], t["ssl"]):
             plain += [part["heading"], "", *(line for p in part["body"] for line in (p, ""))]
             html.append(f'<h3 style="font-size:15px">{escape(part["heading"])}</h3>' + "".join(f"<p>{escape(p)}</p>" for p in part["body"]))
@@ -145,13 +158,72 @@ def send_consent(r: DemoRepo, c: Card, to: str | None) -> str:
         elif not to:
             out = "no_address"
         else:
-            m = build_consent(r, c, to, r.new_consent_link(c))
+            m = build_consent(r, c, to, r.new_consent_link(c), r.new_reply_ref(c, to) if r.reply_ready() else None)
             with connect(r.smtp_for(site), r.smtp_password(site)) as srv:
                 srv.send_message(m)
             out = "sent"
     except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
         out, error = "failed", reason(e)
     r.log_mail("consent", out, error, site)
+    return out
+
+
+# ---- a consent mail that can be answered by a reply (replies.py)
+REPLY_ABOVE = f"{replies.MARKER} Svara ovanför den här raden / Reply above this line {replies.MARKER[::-1]}"
+REPLY = {"sv": {"intro": "Du kan också svara på det här mejlet. Skriv bara raden eller raderna du samtycker till. En del du inte nämner räknas som nej.",
+                "gdpr": "Personuppgifter", "ssl": "Säkerhetsprövning", "both": "Båda delarna", "no": "Nej, eller återkalla",
+                "saved": "Ditt svar är sparat med datum. Du ser det, och kan ändra det, på sidan nedan. Du kan också återkalla ditt samtycke genom att svara på det här mejlet med raden:",
+                "unclear": "Vi kunde inte räkna ditt svar. Det var otydligt, för sent, eller så har du redan svarat. Inget samtycke har sparats från det. Svara på sidan nedan."},
+         "en": {"intro": "You can also reply to this mail. Write only the line or lines you consent to. A part you do not mention counts as a no.",
+                "gdpr": "Personal data", "ssl": "Security vetting", "both": "Both parts", "no": "No, or withdraw",
+                "saved": "Your answer is saved with the date. You can see it, and change it, on the page below. You can also withdraw your consent by replying to this mail with the line:",
+                "unclear": "We could not count your reply. It was unclear, too late, or you have already answered. No consent has been saved from it. Please answer on the page below."}}
+
+
+def _answerable(m: EmailMessage, r: DemoRepo, ref: str) -> None:
+    """The headers of a mail that can be answered: the reference in a subject of plain letters, and where replies go. The last two ask
+    mail programs not to send out-of-office replies."""
+    del m["Subject"]
+    m["Subject"] = f"Samtycke / Consent SISAL-{ref}"
+    m["Reply-To"] = r.reply_mail["address"]
+    m["Auto-Submitted"], m["X-Auto-Response-Suppress"] = "auto-generated", "OOF, AutoReply"
+
+
+def _how_to_reply(r: DemoRepo, lang: str, ref: str) -> tuple[list[str], str]:
+    """The sentences to reply with, as text, and as HTML links that open a reply with the sentence already written."""
+    t, yes = REPLY[lang], replies.YES[lang]
+    choices = [(t["gdpr"], [yes["gdpr"]]), (t["ssl"], [yes["ssl"]]), (t["both"], [yes["gdpr"], yes["ssl"]]), (t["no"], [replies.NO[lang][0]])]
+    to = f"mailto:{quote(r.reply_mail['address'], safe='@')}?subject={quote(f'Samtycke / Consent SISAL-{ref}')}&body="
+    text = [t["intro"], "", *(f'{name}: "{lines[0]}"' for name, lines in choices if len(lines) == 1)]
+    rows = "".join(f'<li style="margin:6px 0"><a href="{escape(to + quote(chr(13) + chr(10)).join(quote(x) for x in lines))}">{escape(name)}</a>: '
+                   f'{" + ".join(f"&rdquo;{escape(x)}&rdquo;" for x in lines)}</li>' for name, lines in choices)
+    return text, f'<p>{escape(t["intro"])}</p><ul style="padding-left:18px">{rows}</ul>'
+
+
+def send_reply_receipt(r: DemoRepo, c: Card, to: str, ref: str, understood: bool) -> str:
+    """Answer a reply: saved, or not counted, with a link to the page. It does not repeat the answer, so that it holds no
+    personal data. The same reference is used, so that a reply to this mail can withdraw the consent."""
+    site, error = r.people[c.person_id].home_site, None
+    m, cfg, url = EmailMessage(), r.smtp_for(site), r.new_consent_link(c)
+    try:
+        m["From"], m["To"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>', to
+        _answerable(m, r, ref)
+        plain, html = [REPLY_ABOVE, ""], [f'<p style="color:#5b6670;font-size:12px">{REPLY_ABOVE}</p>']
+        for lang in consent.LANGS:
+            say = REPLY[lang]["saved" if understood else "unclear"] + (f' "{replies.NO[lang][1]}"' if understood else "")
+            plain += [say, "", url, ""]
+            html.append(f'<p>{escape(say)}</p><p><a href="{escape(url)}">{escape(r.consent_text(c, lang)["title"])}</a></p>')
+        m.set_content("\n".join(plain))
+        m.add_alternative(f'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#11181f;max-width:560px">{"".join(html)}</div>', subtype="html")
+        if not cfg.get("host"):
+            out = "not_set_up"
+        else:
+            with connect(cfg, r.smtp_password(site)) as srv:
+                srv.send_message(m)
+            out = "sent"
+    except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
+        out, error = "failed", reason(e)
+    r.log_mail("reply", out, error, site)
     return out
 
 

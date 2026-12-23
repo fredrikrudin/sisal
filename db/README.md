@@ -71,11 +71,12 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 23 | [security_log](security_log.md) | The security log (NIS2), protection of all logs, retention time |
 | 24 | [guest_scan](guest_scan.md) | Check guests in and out by scan, a setting |
 | 25 | [card_photo](card_photo.md) | Pictures from a camera or a file, stored or new at reissue |
-| 27 | [sites](sites.md) | Settings, zones, blocks, log, e-mail and admins per site. Number 26 is taken by a script that is not merged yet |
+| 26 | [consent_reply](consent_reply.md) | Consent by replying to an e-mail, a setting |
+| 27 | [sites](sites.md) | Settings, zones, blocks, log, e-mail and admins per site |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql` and `sites.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql` and `sites.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql

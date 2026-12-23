@@ -409,3 +409,17 @@ def test_system_key_for_one_site(app, erik, maja):
     assert len(c.get("/api/verify/v1/guests", headers={"Authorization": f"Bearer {DEMO_GUEST_KEY}"}).json()["guests"]) == 2
     other = next(v["id"] for v in erik.get("/api/settings/verify-clients").json() if v["name"].startswith("Reception"))
     assert maja.post(f"/api/settings/verify-clients/{other}/revoke").status_code == 404
+
+
+def test_consent_mailbox_is_for_admins_of_every_site(app, erik, maja):
+    """One mailbox serves every site. What happens to a reply is in the log of the holder's home site."""
+    url = "/api/settings/consent-mail"
+    cfg = {"address": "consent@example.org", "host": "imap.example.org", "username": "consent", "password": "x"}
+    assert erik.get(url).status_code == 200 and erik.post(url, cfg).status_code == 200
+    assert [maja.get(url).status_code, maja.post(url, cfg).status_code, maja.post(f"{url}/test").status_code,
+            maja.post(f"{url}/check").status_code] == [403] * 4
+    r = app.state.repo
+    for c in [next(c for c in r.cards if r.people[c.person_id].home_site == s) for s in ("Site North", "Site South")]:
+        r.unclear_reply(c, {"unclear": 0})
+    seen = [e for e in r.log_for(account(app, "adm-maja")) if e["event"] == "consent reply not counted"]
+    assert [e["site"] for e in seen] == ["Site South"]

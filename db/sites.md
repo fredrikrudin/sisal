@@ -5,7 +5,7 @@ Several sites in one installation: each site can have its own settings, zones, b
 | | |
 |---|---|
 | Runs in | Central database, script 27 |
-| Needs | [card_photo](card_photo.md). **Set `app.actor_id` first**, or the script fails |
+| Needs | [card_photo](card_photo.md). It runs after [consent_reply](consent_reply.md), but does not use it. **Set `app.actor_id` first**, or the script fails |
 | Same rules in the app | [`web/sisal_web/sites.py`](../web/sisal_web/sites.py) |
 | Next | None |
 
@@ -63,7 +63,7 @@ It replaces the functions listed in [README.md](README.md#objects-that-later-scr
 
 ## Tested
 
-On 2026-12-23 it ran after all the scripts before it on PostgreSQL 16, on top of a minimal stand-in for the base schema, both before and after `consent_reply.sql`. 105 checks with two sites, two admins of every site, two admins of one site and an issuer gave the expected answer, and `seclog.py` accepted the hashes from the database.
+On 2026-12-23 it ran after all the scripts before it on PostgreSQL 16, on top of a minimal stand-in for the base schema, `consent_reply.sql` included. 105 checks with two sites, two admins of every site, two admins of one site and an issuer gave the expected answer, and `seclog.py` accepted the hashes from the database.
 
 ## Known gaps
 

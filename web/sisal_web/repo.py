@@ -221,6 +221,8 @@ class Card:
     # The holder's answers about consent, oldest first; the last one counts and none is ever changed. See answer_consent()
     consents: list[dict] = field(default_factory=list)
     consent_links: list[bytes] = field(default_factory=list)   # SHA-256 of the secrets in links to the consent page
+    # Consent mails that can be answered by a reply (replies.py): hash of the reference, keyed hash of the address, the texts
+    reply_refs: list[dict] = field(default_factory=list)
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
     qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
     # The NFC credential's public reference (credential.public_ref), what a reader gets from the chip
@@ -361,6 +363,10 @@ class DemoRepo(SiteRules):
         self.smtp: dict = {"host": None, "port": 587, "security": "starttls", "username": None, "password_enc": None,
                            "from_addr": None, "from_name": "SISAL"}   # password encrypted with the data key
         self.site_smtp: dict[str, dict] = {}      # sites with a mail server of their own; the others use self.smtp
+        # Consent by replying to an e-mail (replies.py): one address and mailbox for the whole installation
+        self.reply_mail: dict = {"enabled": False, "address": None, "host": None, "port": 993, "security": "tls", "username": None,
+                                 "password_enc": None, "valid_days": 14}
+        self.reply_status: dict = {"checked_at": None, "error": None, "saved": 0, "unclear": 0, "automatic": 0, "unknown": 0}
         self.dashboard_prefs: dict[int, list[str]] = {}   # account id -> security dashboard panels, in order
         self.dashboard_defaults: dict[str, list[str]] = {}  # role -> panels; empty = built-in default
         # Driver permit: levels per site or company. owner = "site:<name>", "org:<id>" or "own"
@@ -1478,11 +1484,12 @@ class DemoRepo(SiteRules):
                  if self.policy["consent_" + key] and not s[key]]
         return f"The holder has not consented to: {' and '.join(parts)}" if parts else None
 
-    def answer_consent(self, c: Card, gdpr: bool, ssl: bool, lang: str, how: str, witness: Account | None = None) -> dict:
+    def answer_consent(self, c: Card, gdpr: bool, ssl: bool, lang: str, how: str, witness: Account | None = None,
+                       sent: dict | None = None) -> dict:
         """Save the holder's answer with the card: the time, each part, and the exact text they saw.
 
-        how is 'link' (from an e-mail or QR code), 'signed_in' (My SISAL) or 'desk' (on the desk's screen, with the
-        admin there as witness). A later answer is added after the earlier ones. Two noes after a yes is a withdrawal. It
+        how is 'link' (from an e-mail or QR code), 'reply' (to an e-mail), 'signed_in' (My SISAL) or 'desk' (on the
+        desk's screen, with the admin there as witness). sent is the mail that a reply answers, with its version and texts. A later answer is added after the earlier ones. Two noes after a yes is a withdrawal. It
         does not end a card in use: that is for an admin to decide, who sees it on the security dashboard."""
         if c.status == "ended":
             raise ValueError("The card has ended")
@@ -1490,12 +1497,15 @@ class DemoRepo(SiteRules):
             raise PermissionError("Nobody can handle their own card")
         if witness and not self.in_scope(witness, c.person_id):
             raise PermissionError("The person is not at your site")
-        shown, before = self.consent_text(c, lang), self.consent_state(c)
+        before = self.consent_state(c)
+        version, shown = (sent["version"], sent["text"][lang]) if sent else (consent.VERSION, self.consent_text(c, lang))
         withdrawn = not (gdpr or ssl) and (before["gdpr"] or before["ssl"] or before["status"] == "withdrawn")
-        c.consents.append({"at": now(), "gdpr": gdpr, "ssl": ssl, "withdrawn": withdrawn, "lang": lang, "version": consent.VERSION,
+        c.consents.append({"at": now(), "gdpr": gdpr, "ssl": ssl, "withdrawn": withdrawn, "lang": lang, "version": version,
                            "text": shown, "how": how, "witness": witness.username if witness else None})
+        for x in c.reply_refs:                        # an old mail cannot turn this answer into a yes
+            x["used"] = True
         state = self.consent_state(c)
-        self.log(witness.username if witness else "holder", f"consent {state['status']}", f"{c.card_no}, {how}, text {consent.VERSION}", site=self._home(c.person_id))
+        self.log(witness.username if witness else "holder", f"consent {state['status']}", f"{c.card_no}, {how}, text {version}", site=self._home(c.person_id))
         return state
 
     def new_consent_link(self, c: Card) -> str:
@@ -1515,6 +1525,83 @@ class DemoRepo(SiteRules):
         if not c:
             raise LookupError("The link does not work, or the card has ended")
         return c
+
+    # ---- consent by replying to an e-mail (consent_reply.sql). What a reply means is decided in replies.py
+    def set_reply_mail(self, admin: Account, values: dict) -> None:
+        """Save the address and the mailbox, which every site shares. An empty password keeps the old one, unless the server or
+        the user changes."""
+        if not self.everywhere(admin):
+            raise PermissionError("Only an admin of every site can change this")
+        cfg = dict(self.reply_mail)
+        if any(values[k] != cfg[k] for k in ("host", "username")):
+            cfg["password_enc"] = None
+        cfg |= {k: values[k] for k in ("enabled", "address", "host", "port", "security", "username", "valid_days")}
+        if values.get("password"):
+            cfg["password_enc"] = self.keys.active.encrypt(values["password"], "consent_reply_mail.password")
+        if cfg["enabled"]:
+            if not all(cfg[k] for k in ("address", "host", "username", "password_enc")):
+                raise ValueError("Give the address, the server, the user name and the password first")
+            if not self.smtp["host"] and not self.site_smtp:
+                raise ValueError("Set up the server that sends e-mail first")
+        self.reply_mail = cfg
+        self.log(admin.username, "consent by e-mail reply changed", f"{'on' if cfg['enabled'] else 'off'}, {cfg['host']}:{cfg['port']} {cfg['security']}, {cfg['valid_days']} days")
+
+    def reply_ready(self) -> bool:
+        """Is consent by reply turned on?"""
+        return bool(self.reply_mail["enabled"])
+
+    def reply_password(self) -> str | None:
+        """The password for the mailbox, decrypted, or None. Never send it to a browser."""
+        e = self.reply_mail["password_enc"]
+        return self.keys.active.decrypt_str(e, "consent_reply_mail.password") if e else None
+
+    def _reply_sender(self, address: str) -> bytes:
+        """A keyed hash of an address: enough to see that a reply comes from it, without keeping the address."""
+        return self.keys.active.blind_index(address.strip().lower(), "consent_reply_ref.sender")
+
+    def new_reply_ref(self, c: Card, to: str) -> str:
+        """A reference for the subject of a consent mail: 100 random bits, tied to this card and address. Only its hash is
+        kept, with the texts of the mail, so that the answer is saved with what the person was sent."""
+        ref = "".join(secrets.choice(self._ALPHABET) for _ in range(20))
+        c.reply_refs.append({"hash": hashlib.sha256(ref.encode()).digest(), "sender": self._reply_sender(to), "sent_at": now(), "used": False, "unclear": 0,
+                             "yes_until": now() + timedelta(days=self.reply_mail["valid_days"]), "version": consent.VERSION,
+                             "text": {lang: self.consent_text(c, lang) for lang in consent.LANGS}})
+        del c.reply_refs[:-10]                        # the ten latest work
+        return ref
+
+    def find_reply_ref(self, ref: str, sender: str) -> tuple[Card, dict] | None:
+        """The card and the mail a reply belongs to. None for a wrong reference, another sender, or a card that has ended."""
+        h, s = hashlib.sha256(ref.upper().encode()).digest(), self._reply_sender(sender)
+        return next(((c, x) for c in self.cards if c.status != "ended" and c.valid_to > now()
+                     for x in c.reply_refs if x["hash"] == h and x["sender"] == s), None)
+
+    def answer_by_reply(self, c: Card, ref: dict, lang: str, gdpr: bool, ssl: bool) -> bool | None:
+        """Save a clear reply. True = saved, False = that no was already saved, None = a yes that does not count, because
+        the mail is too old or the card has had an answer since."""
+        if gdpr or ssl:
+            if ref["used"] or ref["yes_until"] <= now():
+                return None
+        elif self.consent_state(c)["status"] in ("declined", "withdrawn"):
+            return False
+        self.answer_consent(c, gdpr, ssl, lang, "reply", sent=ref)
+        return True
+
+    def unclear_reply(self, c: Card, ref: dict) -> int:
+        """Note that a reply could not be counted, for the desk to see. Returns how many there have been to this mail."""
+        ref["unclear"] += 1
+        self.log("system", "consent reply not counted", f"{c.card_no}: unclear, too old or already answered", result="failed", site=self._home(c.person_id))
+        return ref["unclear"]
+
+    def reply_wait(self, c: Card) -> dict | None:
+        """The latest consent mail that can still be answered with a yes: when it was sent, until when, and unclear replies."""
+        x = next((x for x in reversed(c.reply_refs) if not x["used"] and x["yes_until"] > now()), None) if self.reply_ready() else None
+        return {"sent_at": x["sent_at"].isoformat(), "until": x["yes_until"].isoformat(), "unclear": x["unclear"]} if x else None
+
+    def delete_old_reply_refs(self) -> None:
+        """Forget the references, and with them the hashed addresses, of cards that have ended. main.py runs it every hour."""
+        for c in self.cards:
+            if c.status == "ended" or c.valid_to <= now():
+                c.reply_refs.clear()
 
     def _contact(self) -> str:
         """Where to write or call about personal data: the address and phone number on the back of the card."""

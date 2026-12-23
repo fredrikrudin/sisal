@@ -142,6 +142,26 @@ def smtp_test(cfg: dict, password: str | None, to: str | None = None, timeout: f
         return _check("smtp", "E-mail", "SMTP server", FAIL, f"{type(e).__name__}: {_short(e)}", "Check host, port and firewall")
 
 
+# ------------------------------------------------------------------ the mailbox for consent by reply
+def reply_public(cfg: dict) -> dict:
+    """The settings for a browser: never the password, only whether one is set."""
+    return smtp_public(cfg)
+
+
+def reply_test(cfg: dict, password: str | None) -> dict:
+    """Connects to the mailbox and counts the mail in it. Reads and deletes nothing."""
+    if not cfg.get("host"):
+        return _check("consent-mail", "E-mail", "Mailbox for consent", INFO, "Not set up")
+    from .replies import MailboxError, count
+    try:
+        total, ours = count(cfg, password)
+    except MailboxError as e:
+        return _check("consent-mail", "E-mail", "Mailbox for consent", FAIL, str(e), "Check the server, the user name and the password")
+    others = f". {total - ours} other mails, which SISAL leaves alone" if total > ours else ""
+    return _check("consent-mail", "E-mail", "Mailbox for consent", WARN if others else PASS, f"{cfg['host']}:{cfg['port']}: signed in, {ours} replies waiting{others}",
+                  "Use an address and mailbox for this only" if others else "")
+
+
 # ------------------------------------------------------------------ the whole installation
 def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dict]:
     """live=True also connects to the database and every SMTP server. log_copy is the Forwarder of the security log."""
@@ -213,6 +233,13 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dic
         else:
             x = _check("smtp", "E-mail", "", WARN, "Not set up: guests get no ticket, and hosts no notice", "Set it under Settings > E-mail")
         c.append(x | {"id": f"smtp:{site}" if site else "smtp", "title": f"SMTP server, {site or 'default'}"})
+    if not repo.reply_ready():
+        c.append(_check("consent-mail", "E-mail", "Consent by e-mail reply", INFO, "Off"))
+    elif live:
+        c.append(reply_test(repo.reply_mail, repo.reply_password()))
+    else:
+        err = repo.reply_status["error"]
+        c.append(_check("consent-mail", "E-mail", "Consent by e-mail reply", FAIL if err else PASS, err or "On", "See Settings > Consent by e-mail" if err else ""))
 
     # people and policy
     admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin"]

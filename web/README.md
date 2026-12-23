@@ -155,6 +155,7 @@ Everyone who is issued a card, guests and driver permits included, is asked to c
 | On the desk's screen | Card printing, open the card, **Show on this screen**. The admin is saved as the witness |
 | On their own phone | **Answer on their phone** shows a QR code. No sign-in |
 | By e-mail | **Send by e-mail**. The mail has the whole text and a link. A guest with an e-mail address gets it by itself when the card is ordered |
+| By replying to the e-mail | An option, off from the start. See [Consent by replying to an e-mail](#consent-by-replying-to-an-e-mail-option) |
 | In My SISAL | **Cards**, for people with a sign-in. The start page says when an answer is needed |
 
 - **No hand-over without consent.** Security policy has a switch for each part, both on from the start.
@@ -168,6 +169,35 @@ Everyone who is issued a card, guests and driver permits included, is asked to c
 | Consent page, on a phone | At hand-over | In My SISAL |
 |---|---|---|
 | ![](docs/screenshots/100-consent-page.png) | ![](docs/screenshots/101-consent-at-hand-over.png) | ![](docs/screenshots/102-consent-my-sisal.png) |
+
+### Consent by replying to an e-mail (option)
+
+Turn it on under **Settings > Consent by e-mail**. The consent mail then says that the holder can also answer by replying, with the exact sentences to write. In most mail programs a click on a choice opens a reply that is already written. The link in the mail works as before.
+
+| The holder writes | Saved as |
+|---|---|
+| *I consent to my personal data being processed* | Yes to personal data (GDPR) |
+| *I consent to a register check and a special personal investigation* | Yes to security vetting (säkerhetsskyddslagen) |
+| Both lines | Yes to both. A part that is not mentioned is a no |
+| *I do not consent*, or *I withdraw my consent* | No to both, or a withdrawal |
+
+The same sentences exist in Swedish. They are in `sisal_web/replies.py`.
+
+- **No personal data in the mail:** no name, no card number, and SISAL's answer does not repeat what the holder said.
+- **Proof of who answers:** the subject has a random reference that works only for that card, and only from the address the mail was sent to. The address is kept only as a keyed hash, until the card ends. A sender address alone is easy to fake, so it is never enough. Someone who can read the holder's mail can still answer for them, as with the link.
+- **A yes counts once**, for 14 days (1 to 60 can be chosen). If the card has had another answer since, an old mail cannot turn it into a yes. A no counts until the card ends.
+- **Never a consent:** an unclear reply, extra conditions, the quoted mail, an out-of-office reply. For an unclear reply the holder gets a mail with the link, at most twice for each consent mail, and the desk sees it on the card.
+- **What is kept:** date, yes or no, language and the text of the mail. The reply itself is deleted from the mailbox when it has been read.
+
+**The mailbox:** an address of its own, read with IMAP over TLS every two minutes, for the whole installation. Use it for nothing else. SISAL touches only mail with a reference in the subject. Mail that it cannot handle is flagged and left. **Test the saved mailbox** signs in and counts, and changes nothing. A server that keeps its own copies of deleted mail, such as a backup, needs a time limit there too.
+
+> **Microsoft 365 does not work yet.** It accepts only OAuth for IMAP, not a password. The option needs a server that accepts a password over TLS.
+
+SMS is not built. It would need a provider and a way in for answers. The references have a channel, and `read_answer()` does not depend on e-mail, so both can be reused.
+
+| Settings | The mail |
+|---|---|
+| ![](docs/screenshots/123-consent-mail-settings.png) | ![](docs/screenshots/124-consent-mail.png) |
 
 ## First sign-in, My account and what I have agreed to
 
@@ -205,22 +235,22 @@ One installation serves several sites. An admin works with **every site**, or on
 - **Admin rights** (Settings): choose person, role, sites, and an end date within a year. A second person must confirm a new or wider right. A narrower one counts at once. Nobody handles their own right or gives more than they have, so an admin of a site can only make admins of that site.
 - **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more.
 - **Places and zones:** a site can have zones of its own next to the shared ones. The letter on the card means the same at every site.
-- **The same for every site:** sign-in, sessions, log retention, consent, company name and logo, directories and database.
+- **The same for every site:** sign-in, sessions, log retention, consent and the mailbox for replies, company name and logo, directories and database.
 - **Systems and partners:** an API key and a partner agreement can be limited to some sites.
 
 Demo: sign in as `adm-maja` for Site South, and as `adm-erik` for every site.
 
 | Choice of site | An admin of one site |
 |---|---|
-| ![Choice of site](docs/screenshots/128-site-choice.png) | ![Overview for Site South only](docs/screenshots/129-site-admin.png) |
+| ![Choice of site](docs/screenshots/131-site-choice.png) | ![Overview for Site South only](docs/screenshots/132-site-admin.png) |
 
 | Give an admin right | Settings for one site |
 |---|---|
-| ![Give an admin right](docs/screenshots/125-give-admin-right.png) | ![Security policy for one site](docs/screenshots/126-site-policy.png) |
+| ![Give an admin right](docs/screenshots/128-give-admin-right.png) | ![Security policy for one site](docs/screenshots/129-site-policy.png) |
 
 | A zone for one site | A visitor from another site |
 |---|---|
-| ![Add a zone](docs/screenshots/127-add-zone.png) | ![Only the access at this site is shown](docs/screenshots/130-visitor-from-another-site.png) |
+| ![Add a zone](docs/screenshots/130-add-zone.png) | ![Only the access at this site is shown](docs/screenshots/133-visitor-from-another-site.png) |
 
 ## Issuer role (guard or helpdesk)
 
@@ -377,6 +407,7 @@ Kept until it is settled: a guest who has not been checked out, is blocked, or h
 | Ticket, with a QR code | Guest | At pre-registration, otherwise when the card is handed over |
 | Card issued, and until when | Host | When the card is handed over |
 | Consent for the card, with a link | Guest | When the card is ordered |
+| Answer to a reply about consent | Whoever replied | When the reply is saved or cannot be counted, if that [option](#consent-by-replying-to-an-e-mail-option) is on |
 | Cancelled | Guest | When the host cancels a visit that had a ticket |
 
 The ticket helps the desk find the visit. It opens no doors. At the desk the e-mail addresses are optional, and without one no mail is sent. A mail that fails never stops the visit; the visit shows what happened. The texts are in English.
@@ -595,9 +626,10 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
 4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
-5. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
-6. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-7. **An independent penetration test before launch**, as the design concept recommends.
+5. **OAuth for the consent mailbox**, so that Microsoft 365 can be used, and consent by SMS.
+6. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
+7. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
+8. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 
