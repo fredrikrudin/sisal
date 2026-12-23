@@ -6,7 +6,7 @@ import pytest
 from conftest import ADMIN, PUBLIC, client, code_for
 from sisal_web.repo import Card, now
 from sisal_web.seed import DEMO, DEMO_GUEST_KEY, DEMO_TRAINING_KEY
-from test_security import _admin, _guest, _Inbox, _issuer, _pid
+from test_security import _admin, _anna, _guest, _Inbox, _issuer, _pid
 
 
 def _overdue_guest(app):
@@ -32,6 +32,24 @@ def test_overdue_guest_gives_the_card_back_after_it_expired(app, returned, reaso
     assert c.get(f"/api/admin/scan/{card.qr_ref}").json()["check_out"] == visit.id
     c.post(f"/api/admin/guests/{visit.id}/check-out", json={"card_returned": returned}, headers=h)
     assert visit.card_returned is returned and card.end_reason == reason
+
+
+def test_card_stops_when_the_host_does_not_know_the_guest(app):
+    repo = app.state.repo
+    repo.policy.update(second_approver_guests=False, guest_scan=True)
+    c, h = _issuer(app)
+    host, hh = _anna(app)
+    v = c.post("/api/admin/guests", json=_guest(app, host_person_id=_pid(app, "Anna Lindqvist")), headers=h).json()
+    card, visit = repo.card(v["card"]["id"]), repo.visits[-1]
+    card.status, card.handed_over_by = "active", visit.registered_by
+    assert client(app, PUBLIC).get(f"/api/scan/{card.qr_ref}").json()["active"]
+    assert host.post(f"/api/user/guests/{v['id']}/answer", json={"known": False}, headers=hh).status_code == 200
+    assert not client(app, PUBLIC).get(f"/api/scan/{card.qr_ref}").json()["active"]
+    shown = next(x for x in c.get("/api/admin/guests").json()["open"] if x["id"] == v["id"])
+    assert shown["status"] == "on_site" and shown["card"]["with_guest"] and shown["host_answer"] == "denied"
+    assert c.get(f"/api/admin/scan/{card.qr_ref}").json()["check_out"] == v["id"]
+    c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": False}, headers=h)
+    assert card.end_reason == "lost" and visit.card_returned is False
 
 
 def test_expired_order_does_not_stand_in_the_way(app):

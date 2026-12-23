@@ -18,7 +18,7 @@ psql -v ON_ERROR_STOP=1 -d sisal -f guest_scan.sql
 |---|---|
 | `guest_policy.guest_scan` | The setting. `false` from the start |
 | `scan_guest_ticket(code)` | Finds the visit for a scanned ticket. Raises an error when the setting is off, or the ticket is unknown or from another site |
-| `visit_to_check_out(qr)` | Finds the visit to end when a guest's card is scanned, also when the card has expired. Empty when there is nothing to end |
+| `visit_to_check_out(qr)` | Finds the visit to end when a guest's card is scanned, also when the card has expired or the host has stopped it. Empty when there is nothing to end |
 
 Both are for `app_admin`, and need the right `guest` at the site.
 

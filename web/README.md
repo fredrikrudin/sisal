@@ -372,14 +372,14 @@ A guest gets a **temporary card** and access that both end with the visit, at mi
 | Arrival | The desk, under **Guests** | *Arrived* for an expected guest, or *Register guest* for one who just came. The card is ordered and the access is asked for |
 | Approval | Someone else at the site | Approves card and access in one step. **Not needed for a pre-registered guest**: the host and the desk are already two people |
 | Hand-over | The desk | ID check. The host gets an e-mail that the card is issued and for how long |
-| Acknowledge | The host | "Yes, my guest", or "I don't know this guest", which stops the card from being printed or handed over and shows in red at the desk |
+| Acknowledge | The host | "Yes, my guest", or "I don't know this guest", which stops the card from being printed or handed over and shows in red at the desk. A card that the guest already has stops at once, and is taken back at check-out |
 | Check-out | The desk | Card and access stop at once. A card that is not given back counts as lost |
 
 - **The card** says GUEST in big letters across the photo's place, since no photo is taken. A guest who needs parking has a car symbol and the number plate there too. The host's phone number is not printed.
 - **Parking** needs a number plate. On arrival the desk can correct it, if the guest came in another car.
 - **Guest status** shows who is here, who is expected, every vehicle and whether it may park now. It is for signed-in admins and issuers and updates every 30 seconds.
 - **Settings**, under Security policy: issuers may register guests (on), employees may pre-register (on), a guest's card and access need a second person (on), and the longest visit (30 days).
-- The acknowledgement is a record. It does not replace the approval.
+- The acknowledgement is a record. It does not replace the approval. "I don't know this guest" cannot be taken back: register the guest again if it was a mistake.
 - A guest has no personnummer in SISAL, and gets no driver permit.
 
 Demo: sign in as `adm-sara`. Maria Sandell (DEM 01A) is on site and Peter Hallberg (XYZ 98A) is expected. `anna` is their host.

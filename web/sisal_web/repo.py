@@ -903,8 +903,9 @@ class DemoRepo(SiteRules):
 
     @staticmethod
     def with_guest(c: Card) -> bool:
-        """Does the holder still have this card? Also when it expired: an overdue guest must give it back."""
-        return c.status == "active" or (c.end_reason == "expired" and c.handed_over_by is not None)
+        """Does the guest still have this card? Also when it has stopped, because it expired or because the host does not know
+        the guest: it must be given back."""
+        return c.status == "active" or (c.end_reason in ("expired", "cancelled") and c.handed_over_by is not None)
 
     def scan_ticket(self, code: str, admin: Account) -> Visit:
         """The visit behind a scanned ticket. It only finds the visit: guest_arrived() still decides whether the guest
@@ -1921,7 +1922,8 @@ class DemoRepo(SiteRules):
 
     def visit_status(self, v: Visit) -> str:
         """Before arrival: 'expected', or 'missed' when the last day has passed. After: 'waiting' (someone must
-        approve), 'ready' (the card can be printed and handed over), 'on_site' (has a working card) or 'overdue'
+        approve), 'ready' (the card can be printed and handed over), 'on_site' (has been given a card, also if
+        the host stopped it) or 'overdue'
         (time is up but not checked out). Then 'ended'."""
         if v.ended_at:
             return "ended"
@@ -1930,7 +1932,7 @@ class DemoRepo(SiteRules):
         if v.ends <= now():
             return "overdue"
         cards = [c for c in self.cards_of(v.person_id) if c.status != "ended"]
-        if any(c.status == "active" for c in cards):
+        if any(c.visit_id == v.id and self.with_guest(c) for c in self.cards_of(v.person_id)):
             return "on_site"
         return "waiting" if self.guest_requests(v.person_id) or any(c.status == "ordered" for c in cards) else "ready"
 
@@ -2166,12 +2168,17 @@ class DemoRepo(SiteRules):
 
     def host_answers(self, host: Account, visit_id: int, known: bool) -> Visit:
         """The host acknowledges the card and how long it lasts, or says that they do not know the guest. A guest the
-        host does not know gets no card; one who already has a card is marked in red at the desk. Answered once."""
+        host does not know gets no card, and one who already has a card is marked in red at the desk and the card stops at
+        once (Pezon 2026-12-23). It is still taken back at check-out. Answered once."""
         v = self._hosted(host, visit_id)
         if v.ended_at or not v.arrived_at or v.host_answer:
             raise ValueError("There is nothing to answer for this visit")
         v.host_answer = "confirmed" if known else "denied"
         self.log(host.username, "guest acknowledged by the host" if known else "guest not known to the host", f"visit {v.id}", site=v.site)
+        for c in self.cards:
+            if not known and c.visit_id == v.id and c.status == "active":
+                c.status, c.end_reason = "ended", "cancelled"
+                self.log(host.username, "card ended (the host does not know the guest)", c.card_no, site=v.site)
         return v
 
     def cancel_visit(self, host: Account, visit_id: int) -> Visit:

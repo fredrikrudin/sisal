@@ -120,6 +120,7 @@ export function UserGuests() {
           <div>
             <p className="font-medium">{v.guest}{v.company && `, ${v.company}`} came to visit you at {v.site}</p>
             <p className="text-muted-foreground text-sm">Temporary card {v.card_no}, valid through {fmtDate(v.last_day)}{v.plate && `. Parking for ${v.plate}`}</p>
+            <p className="text-muted-foreground text-sm">If you don't know this guest, the card stops at once.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => void act(`/api/user/guests/${v.id}/answer`, { known: true })}><Check /> Acknowledge</Button>
