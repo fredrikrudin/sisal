@@ -19,7 +19,7 @@ type Zone = { name: string; color: string; min_factors: number }
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
 type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean
   second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean
-  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean }
+  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean; guest_scan: boolean }
 type All = {
   locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null }[]
   zones: Zone[]
@@ -318,6 +318,10 @@ export function SecurityPolicy() {
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor="hpr" className="font-normal">Employees may pre-register their own guests</Label>
             <Switch id="hpr" checked={p.host_preregister} onCheckedChange={(v) => setP({ ...p, host_preregister: v })} />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="gsc" className="font-normal">Check guests in by scanning their ticket, and out by scanning their card</Label>
+            <Switch id="gsc" checked={p.guest_scan} onCheckedChange={(v) => setP({ ...p, guest_scan: v })} />
           </div>
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor="gmd" className="font-normal">Longest visit</Label>

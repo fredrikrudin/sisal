@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bits"
+import { LicenceCheck } from "./licence"
 import { VisitFacts, type Visit } from "./visit"
 import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
 
@@ -35,6 +36,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
   const [printing, setPrinting] = useState<CardLayout | null>(null)
   const [idCheck, setIdCheck] = useState("")
   const c = data && data.id === cardId ? data : null
+  const licenceOk = useCallback(() => setIdCheck("driving_licence"), [])     // the guard still presses Hand over
   const finished = useCallback(() => { setPrinting(null); void reload(); onChanged?.() }, [reload, onChanged])
 
   async function act(fn: () => Promise<unknown>) {
@@ -76,10 +78,11 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
                 <Alert><ShieldAlert /><AlertDescription>Cannot print yet: {c.print_blockers.join(". ")}.</AlertDescription></Alert>
               )}
               {c.may_hand_over && (
-                <div className="grid gap-2 sm:max-w-xs">
+                <div className="grid gap-2">
+                  <LicenceCheck personId={c.person_id} onMatch={licenceOk} />
                   <Label>ID checked at hand-over</Label>
                   <Select value={idCheck} onValueChange={setIdCheck}>
-                    <SelectTrigger className="w-full"><SelectValue placeholder="Choose the ID document" /></SelectTrigger>
+                    <SelectTrigger className="w-full sm:max-w-xs"><SelectValue placeholder="Choose the ID document" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="passport">Passport</SelectItem>
                       <SelectItem value="national_id">National ID card</SelectItem>

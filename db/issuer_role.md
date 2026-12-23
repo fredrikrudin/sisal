@@ -4,7 +4,7 @@ The issuer role for a guard or helpdesk, and the settings for when a second pers
 
 | | |
 |---|---|
-| Runs in | Central database, script 17 of 21 |
+| Runs in | Central database, script 17 of 22 |
 | Needs | [keys_and_certificates](keys_and_certificates.md). **Set `app.actor_id` first**, or the script fails |
 | Next | [directory_links](directory_links.md) |
 

@@ -17,6 +17,7 @@ The web demo shows all of this with sample data. The real database is not connec
 - **ID cards:** order, approve, print and hand over, with an ID check. Standard and temporary cards, and a [driver permit](web/README.md#driver-permits) as a card of its own.
 - **Card checks:** anyone can scan the QR code to see if a card is active. Other systems ask through an [API](web/README.md#card-verification-api).
 - **Guests:** pre-registration by the host, a temporary card that ends with the visit, parking, and e-mail to guest and host. [Read more](web/README.md#guests).
+- **USB scanners** (Zebra, Symbol, Honeywell): scan to check or reissue a card, to compare a driving licence used as ID, and, as an option, to check guests in and out. [Read more](web/README.md#scanning-with-a-usb-scanner).
 - **The desk:** guards and helpdesk staff issue cards at their own site, compare the person with what SISAL holds, and can report or hold a card.
 - **Partner companies:** register their staff and order access, but never grant it.
 - **Follow-up:** approvals, security reports, a dashboard per role, and a log of every change.
@@ -91,7 +92,7 @@ Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The 
 6. `id06_data.sql`: ID06 information
 7. `data_access_rights.sql`: rights to the data itself (row-level security)
 8. `access_groups_and_site_sync.sql`: access groups, labels, blocks, site sync
-9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`
+9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `guest_scan.sql`
 
 `site_database.sql` runs in each site's own database.
 

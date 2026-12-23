@@ -292,6 +292,63 @@ POST /api/verify/v1/vehicle
 
 The vehicle answer has no names, so it suits a parking barrier. An unknown car gets `false`. Spaces, dashes and case do not matter. Demo key: `svk_demo-parking-barrier-2026`. Database: [`db/guests.sql`](../db/guests.sql).
 
+## Scanning with a USB scanner
+
+A USB scanner works on **every admin page**, for admins and issuers. It needs no driver: in keyboard mode it types the code and presses Enter. SISAL recognises a scan by its speed and form, keeps it out of the field the cursor is in, and shows the answer on top of the page. A half-filled form stays as it was. An answer disappears after 60 seconds.
+
+| Scan | Where | What happens |
+|---|---|---|
+| **A card, to check it** | Any page, or **Scan a card** | Green *Active* or red *Not active* with the reason, the card and the name. For a card from another site, only the status |
+| **A card, to reissue it** | **Scan a card → Reissue the card** | Opens the reissue form for the holder. The identity check and the approvals are the same as always |
+| **A driving licence (körkort), as ID** | While the identity check or the hand-over is open | Compares the number with the person. See below |
+| **A guest's ticket, to check them in** | Any page | Finds the visit. *Check in* does the same as *Arrived* under Guests. **Off by default** |
+| **A guest's card, to check them out** | Any page | Adds *Check out guest*. **Off by default** |
+
+The two guest scans are turned on together under **Security policy → Guests**. Database: [`db/guest_scan.sql`](../db/guest_scan.sql).
+
+| Check a card | Reissue |
+| --- | --- |
+| ![Active card with photo and name](docs/screenshots/110-scan-check.png) | ![The reissue form opened by a scan](docs/screenshots/111-scan-reissue.png) |
+
+| Guest in | Guest out | The setting |
+| --- | --- | --- |
+| ![A scanned ticket with the visit and a Check in button](docs/screenshots/115-guest-check-in.png) | ![A guest's card with a Check out button](docs/screenshots/116-guest-check-out.png) | ![The guest scan setting](docs/screenshots/114-guest-scan-setting.png) |
+
+### Driving licence as ID
+
+The square code on the back of a Swedish driving licence is a Data Matrix that holds the holder's personnummer or samordningsnummer, and nothing else ([TSFS 2012:60, 7 §](https://www.transportstyrelsen.se/TSFS/TSFS%202012_60k.pdf)).
+
+- **A match only means that the number is the same.** The code is not signed, so it does not show that the licence is genuine or still valid. The guard still compares the photo and checks the expiry date, and the page says so.
+- At the hand-over, a match fills in *Driving licence* as the ID that was checked. The guard still presses the button.
+- **The number is never shown, stored or logged.** The browser sends it to the server, which answers match or no match. The log says only that a licence matched, or did not, for a person.
+- After four licences that did not match the same person, the check stops for that admin for an hour. Otherwise an issuer, who sees a masked personnummer, could find the hidden digits by trying.
+- If the code cannot be read, compare the number by eye. A guest has no personnummer in SISAL, so there is nothing to compare.
+
+| Match | No match |
+| --- | --- |
+| ![The licence belongs to the person](docs/screenshots/112-licence-match.png) | ![The licence belongs to somebody else](docs/screenshots/113-licence-other.png) |
+
+### Setting up the scanner
+
+Choose a **2D** scanner (imager). A 1D scanner cannot read QR or Data Matrix codes, for example the common Zebra/Symbol LS2208 and the Honeywell Voyager 1470g**1D**. Symbol scanners are now sold and documented by Zebra.
+
+| Setting | Zebra and Symbol | Honeywell |
+|---|---|---|
+| Keyboard mode | *USB HID Keyboard* (the default on DS2208 and DS4608) | *USB PC Keyboard* |
+| Enter after the code | *Add an Enter Key* | *Add CR Suffix* |
+| Same layout as the computer | *USB country keyboard type* | *Program Keyboard Country*, Sweden |
+| Numeric keypad | *Keypad Emulation* off | *Numeric Keypad Mode* off |
+| Codes on phones, for guests' tickets | *Mobile Phone/Display Mode* | *Mobile phone read mode* |
+| Program for the settings | 123Scan | EZConfig for Scanning |
+
+The settings are made by scanning codes in the manual for the model: for example [Zebra DS2208](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/product/ds2208-prg-en.pdf) and [Honeywell Voyager XP 1470g](https://katalog.atcomp.cz/katalog/EPHV1470USB/User-Guide.pdf) (a reseller's copy).
+
+Then open **Scan a card → Test the scanner** and scan the code there. It tells you which setting is wrong. The usual fault is a scanner set to a US keyboard on a Swedish computer. Cards still scan then, because SISAL allows for the changed signs.
+
+![Scanner test that found a wrong keyboard layout](docs/screenshots/117-scanner-test.png)
+
+This has been tested with simulated key presses, **not yet with a real scanner or a real driving licence**.
+
 ## Directory accounts (AD, Entra ID, other)
 
 A person can be linked to their accounts in other directories. These links are used for matching and sync only. They never let anyone sign in: sign-in identities are a separate thing (`person_identity` in `db/holder_identities.sql`).

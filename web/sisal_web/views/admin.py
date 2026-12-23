@@ -6,9 +6,10 @@ from pydantic import BaseModel, Field
 
 from .. import mailer
 from ..deps import Caller, admin_caller, full_admin_caller
-from ..repo import last_day, now, today
+from ..repo import qr_path, last_day, now, today
 
 router = APIRouter(prefix="/api/admin")
+SCANNER_TEST = "SISAL-TEST:https://sisal.test/0123456789/azqwyAZQWY_?&"
 
 
 def _person(r, p, full=False, issuer=False):
@@ -268,6 +269,29 @@ def identity(pid: int, request: Request, c: Caller = Depends(admin_caller)):
         raise HTTPException(404, "No such person")
 
 
+class LicenceIn(BaseModel):
+    """What the scanner read from the back of a driving licence. In the body, so it never lands in an address or a log."""
+    code: str = Field(min_length=10, max_length=20)
+
+
+@router.post("/people/{pid}/licence")
+def compare_licence(pid: int, body: LicenceIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Is this the number of the person at the desk? Four wrong numbers for one person in an hour is the limit:
+    an issuer sees a masked personnummer, and must not find the hidden digits by trying."""
+    st, key = request.app.state, f"{c.account.username}:{pid}"
+    if st.licence_limiter.full(key):
+        raise HTTPException(429, "Too many licences that did not match. Compare the number by eye, or try again in an hour")
+    try:
+        result = st.repo.compare_licence(c.account, pid, body.code)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    if result == "other":
+        st.licence_limiter.hit(key)
+    return {"result": result}
+
+
 @router.post("/people/{pid}/enrolment")
 def issue_enrolment(pid: int, body: EnrolmentIn, request: Request, c: Caller = Depends(admin_caller)):
     """After checking an ID document in person: a one-time code to register a second factor.
@@ -524,6 +548,27 @@ def check_out(vid: int, body: CheckOutIn, request: Request, c: Caller = Depends(
         raise HTTPException(404, str(e))
     except PermissionError as e:
         raise HTTPException(403, str(e))
+
+
+@router.get("/scan/ticket/{code}")
+def scan_ticket(code: str, request: Request, c: Caller = Depends(admin_caller)):
+    """Staff scanned the ticket a guest got by e-mail: the visit, and whether the guest can be checked in now."""
+    r = request.app.state.repo
+    try:
+        v = r.scan_ticket(code, c.account)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    return {"visit": _visit(r, v), "today": today().isoformat(),
+            "may_check_in": r.visit_status(v) == "expected" and v.first_day <= today() and r.may_register_guests(c.account)}
+
+
+@router.get("/scanner-test")
+def scanner_test(c: Caller = Depends(admin_caller)):
+    """The code for the scanner test. It has the characters that a wrong keyboard layout or Caps Lock changes, and none
+    that are dead keys on a Swedish keyboard. It is no card and no ticket, so a scan of it does nothing else."""
+    return {"text": SCANNER_TEST, "qr": qr_path(SCANNER_TEST)}
 
 
 @router.get("/scan/{qr_ref}")

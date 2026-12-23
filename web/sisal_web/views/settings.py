@@ -250,6 +250,7 @@ class PolicyIn(BaseModel):
     second_approver_guests: bool = True     # a second person approves a guest's card and access
     guest_max_days: int = 30                # the longest visit
     host_preregister: bool = True           # employees may pre-register their own guests
+    guest_scan: bool = False                # guests are checked in by scanning the ticket, and out by the card
 
 
 @router.post("/policy")

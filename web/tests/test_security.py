@@ -1454,3 +1454,87 @@ def test_old_guests_are_deleted_while_the_app_runs(app):
         import time
         time.sleep(0.2)
     assert v not in app.state.repo.visits
+
+
+# ------------------------------------------------------- scanning at the desk
+def test_scan_names_the_person_only_at_the_admins_own_site(app):
+    repo = app.state.repo
+    c, _ = _issuer(app)
+    own = next(x for x in repo.cards if repo.name(x.person_id) == "Anna Lindqvist" and x.kind == "id" and x.status == "active")
+    assert c.get(f"/api/admin/scan/{own.qr_ref}").json()["person_id"] == own.person_id
+    sara = repo.account_by_username("adm-sara")
+    other = next(x for x in repo.cards if not repo.in_scope(sara, x.person_id))
+    r = c.get(f"/api/admin/scan/{other.qr_ref}").json()
+    assert r["person_id"] is None and "name" not in r and c.get(f"/api/admin/cards/{other.id}").status_code == 404
+
+
+def test_guest_scan_is_off_until_an_admin_turns_it_on(app):
+    repo = app.state.repo
+    c, h = _issuer(app)
+    v = next(v for v in repo.visits if repo.visit_status(v) == "expected")
+    here = next(x for x in repo.cards if x.visit_id and x.status == "active")
+    assert c.get(f"/api/admin/scan/ticket/{v.code}").status_code == 403
+    assert c.get(f"/api/admin/scan/{here.qr_ref}").json()["check_out"] is None
+
+    repo.policy["guest_scan"] = True
+    r = c.get(f"/api/admin/scan/ticket/{v.code.lower()}").json()
+    assert r["visit"]["id"] == v.id and r["may_check_in"] and v.arrived_at is None       # the scan itself changes nothing
+    c.post(f"/api/admin/guests/{v.id}/arrived", json={}, headers=h)
+    assert not c.get(f"/api/admin/scan/ticket/{v.code}").json()["may_check_in"]           # a ticket works once
+    out = c.get(f"/api/admin/scan/{here.qr_ref}").json()["check_out"]
+    assert out == here.visit_id
+    assert c.post(f"/api/admin/guests/{out}/check-out", json={"card_returned": True}, headers=h).status_code == 200
+    r = c.get(f"/api/admin/scan/{here.qr_ref}").json()
+    assert not r["active"] and r["check_out"] is None
+
+
+def test_ticket_from_another_site_looks_unknown(app):
+    repo = app.state.repo
+    repo.policy["guest_scan"] = True
+    v = next(v for v in repo.visits if repo.visit_status(v) == "expected")
+    v.site = next(l["name"] for l in repo.locations if l.get("code") and l["name"] != "Site North")
+    c, _ = _issuer(app)
+    a, b = c.get(f"/api/admin/scan/ticket/{v.code}"), c.get("/api/admin/scan/ticket/2222-2222")
+    assert (a.status_code, a.json()) == (b.status_code, b.json()) == (404, a.json())
+
+
+def test_only_the_setup_admin_turns_on_guest_scan(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    p = c.get("/api/settings").json()["policy"]
+    assert p["guest_scan"] is False
+    assert c.post("/api/settings/policy", json=p | {"guest_scan": True}, headers=h).status_code == 200
+    assert app.state.repo.policy["guest_scan"] is True
+
+
+def test_licence_is_compared_but_never_shown_or_logged(app):
+    repo = app.state.repo
+    c, h = _issuer(app)
+    pid = _pid(app, "Anna Lindqvist")
+    say = lambda code: c.post(f"/api/admin/people/{pid}/licence", json={"code": code}, headers=h)
+    for code in ("8504122386", "198504122386"):                    # ten digits on the licence; twelve also work
+        assert say(code).json() == {"result": "match"}
+    assert say("8504122387").json() == {"result": "invalid"}
+    assert "8504122386" not in str(repo.audit) and "850412" not in str(repo.audit)
+    guest = next(v.person_id for v in repo.visits if repo.visit_status(v) == "on_site")
+    assert c.post(f"/api/admin/people/{guest}/licence", json={"code": "8504122386"}, headers=h).json() == {"result": "none"}
+    assert "8504122386" not in c.post(f"/api/admin/people/{pid}/licence", json={"code": "8504122386" * 3}, headers=h).text
+
+
+def test_licence_check_cannot_be_used_to_guess_the_hidden_digits(app):
+    c, h = _issuer(app)
+    pid = _pid(app, "Anna Lindqvist")
+    other = "8112189876"                                            # valid, and somebody else's
+    for _ in range(4):
+        assert c.post(f"/api/admin/people/{pid}/licence", json={"code": other}, headers=h).json() == {"result": "other"}
+    assert c.post(f"/api/admin/people/{pid}/licence", json={"code": "8504122386"}, headers=h).status_code == 429
+    assert "driving licence did not match the person" in [x["what"] for x in app.state.repo.audit]
+
+
+def test_licence_check_stays_at_the_issuers_site(app):
+    repo = app.state.repo
+    c, h = _issuer(app)
+    sara = repo.account_by_username("adm-sara")
+    away = next(p for p in repo.people if not repo.in_scope(sara, p))
+    assert c.post(f"/api/admin/people/{away}/licence", json={"code": "8504122386"}, headers=h).status_code == 404
+    assert c.post(f"/api/admin/people/{sara.person_id}/licence", json={"code": "8504122386"}, headers=h).status_code == 403

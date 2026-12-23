@@ -1,6 +1,6 @@
 /** Cards and access at the desk. */
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { CreditCard, DoorOpen, ScanFace } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -29,9 +29,11 @@ function Pick({ label, value, onChange, items }: { label: string; value: string;
   )
 }
 
-/** Issue or reissue a card, and give everyday access. Used by issuers (guard, helpdesk) and admins. */
-export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, onDone }: {
+/** Issue or reissue a card, and give everyday access. Used by issuers (guard, helpdesk) and admins.
+ *  After a scan, startCard opens the card form at once, and onBusy tells when a form is open. */
+export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, onDone, startCard, onBusy }: {
   personId: number; name: string; hasActiveCard: boolean; cardOnWay: boolean; kind: string; onDone: (cardId?: number) => void
+  startCard?: boolean; onBusy?: (busy: boolean) => void
 }) {
   const { data: o } = useApi<Options>("/api/admin/grant-options")
   const [open, setOpen] = useState<"card" | "access" | "who" | null>(null)
@@ -55,6 +57,8 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
     setErr(null); setReason(hasActiveCard ? "" : "new"); setDesign(guest ? "Temporary" : "Standard"); setCardDays(30); setNoteText(""); setReport(false); setHold(false)
     setZone(""); setPlace(""); setDays(90); setOpen(what)
   }
+  useEffect(() => { if (startCard && !cardOnWay) start("card") }, [])     // once, when the component appears
+  useEffect(() => { onBusy?.(open !== null) }, [open, onBusy])
   async function orderCard() {
     setErr(null)
     try {

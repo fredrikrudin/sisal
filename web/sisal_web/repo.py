@@ -8,6 +8,7 @@ until it is, production mode does not start (see main.create_app()).
 """
 from __future__ import annotations
 
+import hmac
 import re
 import itertools
 import secrets
@@ -338,6 +339,7 @@ class DemoRepo:
                        "second_approver_guests": True,   # guests' cards and access; replaces the two settings above
                        "guest_max_days": 30,
                        "host_preregister": True,      # employees may pre-register their own guests
+                       "guest_scan": False,           # check guests in by scanning the ticket, and out by the card
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
                        "offline_default_hours": 24, "offline_high_security_hours": 1}
@@ -747,7 +749,30 @@ class DemoRepo:
                   "blocked" if p.blocked else "expired" if c.valid_to <= now() else c.end_reason or c.status)
         self.scans.append({"card_id": c.id, "active": reason == "ok", "at": now(), "by_staff": admin.person_id})
         self.log(admin.username, "card checked by staff", c.card_no)
-        return {"card_id": c.id, "active": reason == "ok", "reason": reason, "card_no": c.card_no}
+        out = {"card_id": c.id, "active": reason == "ok", "reason": reason, "card_no": c.card_no, "kind": c.kind,
+               "person_id": None, "check_out": None}
+        if self.in_scope(admin, c.person_id):       # at another site: active or not and why, but not who it is
+            out["person_id"] = c.person_id
+            v = self.open_or_overdue_visit(c)
+            if v and self.policy["guest_scan"]:
+                out["check_out"] = v.id
+        return out
+
+    def open_or_overdue_visit(self, c: Card) -> Visit | None:
+        """The visit a guest's card was issued for, while the guest has not been checked out. Only for a card that has
+        been handed over: before that the guest is still on the way in."""
+        v = next((v for v in self.visits if v.id == c.visit_id), None)
+        return v if v and c.status == "active" and v.ended_at is None else None
+
+    def scan_ticket(self, code: str, admin: Account) -> Visit:
+        """The visit behind a scanned ticket. It only finds the visit: guest_arrived() still decides whether the guest
+        gets a card. Off until an admin turns it on (policy guest_scan). db/guest_scan.sql has the same rule."""
+        if not self.policy["guest_scan"]:
+            raise PermissionError("Checking guests in and out by scan is turned off")
+        v = next((v for v in self.visits if v.code == code.upper()), None)
+        if not v or not self.place_in_scope(admin, v.site):       # the same answer, so other sites' guests stay unknown
+            raise LookupError("No visit with this ticket at your site")
+        return v
 
     def photo(self, person_id: int) -> str | None:
         """Demo: a drawn stand-in with the initials. Production decrypts person_photo.image_enc to a data: URL."""
@@ -854,6 +879,29 @@ class DemoRepo:
             return None
         v = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
         return parse_pnr(v).masked
+
+    def compare_licence(self, admin: Account, person_id: int, code: str) -> str:
+        """Compare the code on the back of a Swedish driving licence with the person, when the licence is their ID.
+        The code holds only the personnummer or samordningsnummer, usually ten digits (TSFS 2012:60, 7 §).
+        Answers 'match', 'other' (another person's number), 'invalid' (not a personnummer) or 'none' (SISAL holds no
+        number for this person). It says nothing about whether the licence is genuine or still valid.
+        The scanned number is never stored, logged or returned."""
+        if person_id not in self.people or not self.in_scope(admin, person_id):
+            raise LookupError("No such person")
+        p = self.people[person_id]
+        if admin.person_id == person_id:
+            raise PermissionError("Nobody can check their own ID")
+        if not p.pnr_enc:
+            return "none"
+        try:
+            scanned = parse_pnr(code).digits
+        except ValueError:
+            return "invalid"
+        held = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
+        # The last ten digits: the code has no century, and no sign for someone over 100
+        same = hmac.compare_digest(scanned[-10:].encode(), held[-10:].encode())
+        self.log(admin.username, "driving licence matched the person" if same else "driving licence did not match the person", f"person {person_id}")
+        return "match" if same else "other"
 
     def identity_check(self, admin: Account, person_id: int) -> dict:
         """What the person at the desk can be checked against: the photo on file, their latest card as printed,
@@ -1743,7 +1791,7 @@ class DemoRepo:
                 new[k] = v
         new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
         for k in ("second_approver_cards", "second_approver_access", "issuer_enrolment", "issuer_guests", "second_approver_guests",
-                  "host_preregister"):
+                  "host_preregister", "guest_scan"):
             if k in values:
                 new[k] = bool(values[k])
         self.policy = new

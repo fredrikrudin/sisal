@@ -4,7 +4,7 @@ Groups that open many doors at once, blocks, and the sync of rights to each site
 
 | | |
 |---|---|
-| Runs in | Central database, script 8 of 21 |
+| Runs in | Central database, script 8 of 22 |
 | Needs | [data_access_rights](data_access_rights.md) |
 | Other side | [site_database](site_database.md), in every site's own database |
 | Next | [sync_roles_and_priorities](sync_roles_and_priorities.md) |

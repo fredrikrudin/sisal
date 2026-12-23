@@ -4,7 +4,7 @@ Links a person to their sign-in identities (Entra ID, BankID and others) and han
 
 | | |
 |---|---|
-| Runs in | Central database, script 5 of 21 |
+| Runs in | Central database, script 5 of 22 |
 | Needs | [roles_approval_cost](roles_approval_cost.md) |
 | Next | [id06_data](id06_data.md) |
 

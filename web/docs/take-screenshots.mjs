@@ -6,7 +6,7 @@
  *    node docs/take-screenshots.mjs            (restart the demo before every run: it uses the one-time codes)
  *
  *  Run it again after a change that is visible in the menus or on these pages. It overwrites pictures in
- *  docs/screenshots/. The cards, the scan pages, the logo and the guest pages (90 and up, except 91) are not
+ *  docs/screenshots/. The cards, the scan pages, the logo and the pages from 90 and up (except 91) are not
  *  included; they were taken by hand.
  *  The passwords and codes are the public demo logins from README.md. Never point this at a real installation. */
 

@@ -67,6 +67,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 19 | [security_reports](security_reports.md) | Notes, reports and held cards |
 | 20 | [driver_permit](driver_permit.md) | Driver permits |
 | 21 | [guests](guests.md) | Guests, temporary cards, vehicles, e-mail per site |
+| 22 | [guest_scan](guest_scan.md) | Check guests in and out by scan, a setting |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
