@@ -74,6 +74,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `seed.py` | Sample data and the demo accounts |
 | `crypto.py` | Field encryption and blind index, compatible with `tools/sisal_keys.py` |
 | `personnummer.py` | Checks personnummer and samordningsnummer |
+| `passport.py` | Reads the two machine-readable lines of a passport, and compares names |
 | `directory_ids.py` | Checks AD, Entra ID and other directory IDs |
 | `branding.py` | Turns an uploaded logo into safe PNGs |
 | `photos.py` | Checks a picture for the card and makes the JPEG that is stored |
@@ -123,7 +124,9 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 
 ## Scanning at the desk
 
-A USB scanner types like a keyboard. `lib/scanner.ts` listens for fast typing on the whole window, reads the code and takes the text out of the field again. `ScannerProvider` in `admin/scan.tsx` decides what the code is for: an open identity check gets a driving licence, everything else gets an answer on the Scan page or in a dialog. A dialog that opens from an answer must call `setBusy(true)`, so that the next scan cannot replace a form someone is filling in.
+A USB scanner types like a keyboard. `lib/scanner.ts` listens for fast typing on the whole window, reads the code and takes the text out of the field again. `ScannerProvider` in `admin/scan.tsx` decides what the code is for: an open identity check gets a passport or a driving licence (`admin/id-document.tsx`), everything else gets an answer on the Scan page or in a dialog. A dialog that opens from an answer must call `setBusy(true)`, so that the next scan cannot replace a form someone is filling in.
+
+A passport is two lines, often with Enter after each, so `lib/scanner.ts` waits for the second one. The browser only recognises the lines. `passport.py` reads them, and `compare_passport()` in `repo.py` compares them with the person.
 
 A scan never changes anything by itself. It finds a card or a visit, and the ordinary buttons and rules take over.
 

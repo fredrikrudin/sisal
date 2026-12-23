@@ -10,7 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { listenForScans, readCode, readLicence, type Burst, type Code } from "@/lib/scanner"
+import { isPassportPart, listenForScans, readCode, readLicence, readPassport, type Burst, type Code, type IdScan } from "@/lib/scanner"
 import { parsePersonnummer } from "@/lib/personnummer"
 import { fmtDate, useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader } from "@/shared/bits"
@@ -24,7 +24,8 @@ import { VisitFacts, visitDays, type Visit } from "./visit"
 const SCAN_PAGE = "/admin/scan"
 /** An answer disappears by itself, so that nobody's photo stays on an unattended screen. */
 const CLEAR_AFTER = 60_000
-const LICENCE = "That was a driving licence. Open the identity check for the person first, then scan it."
+const NO_CHECK_OPEN = "That was an ID document. Open the identity check for the person first, then scan it."
+const PART = "Only a part of the passport was read. Scan both lines under the photo in one go."
 const NOT_A_CODE = "That is not a card or ticket from SISAL, or the scanner is set up wrong."
 
 /** Listens for scans on every page inside it. */
@@ -35,7 +36,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const onScanPage = pathname === SCAN_PAGE
   const test = useRef<((b: Burst) => void) | null>(null)
-  const licence = useRef<((digits: string) => void)[]>([])
+  const idChecks = useRef<((doc: IdScan) => void)[]>([])
   const before = useRef<Element | null>(null)           // where the user was working when the answer opened on top
   const latest = useRef({ ref: "", at: 0, n: 0 })
 
@@ -55,9 +56,9 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   }, [show])
   const clear = useCallback(() => { setScan(null); setProblem(null); setBusy(false) }, [])
   const intercept = useCallback((fn: ((b: Burst) => void) | null) => { test.current = fn }, [])
-  const onLicence = useCallback((fn: (digits: string) => void) => {
-    licence.current.push(fn)                            // the last one is the form on top
-    return () => { licence.current = licence.current.filter((x) => x !== fn) }
+  const onIdScan = useCallback((fn: (doc: IdScan) => void) => {
+    idChecks.current.push(fn)                           // the last one is the form on top
+    return () => { idChecks.current = idChecks.current.filter((x) => x !== fn) }
   }, [])
 
   const handle = useRef<(b: Burst) => boolean>(() => false)
@@ -65,9 +66,12 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     if (test.current) { test.current(b); return true }
     const code = readCode(b.text)
     if (code) { show(code); return true }
-    const digits = readLicence(b.text)
-    if (digits && licence.current.length) { licence.current.at(-1)!(digits); return true }
-    if (digits && parsePersonnummer(digits).ok) { setScan(busy ? (s) => s : null); setProblem(LICENCE); return true }     // never left in a field
+    const digits = readLicence(b.text), lines = readPassport(b.text)
+    const doc: IdScan | null = lines ? { kind: "passport", code: lines } : digits ? { kind: "driving_licence", code: digits } : null
+    const refuse = (why: string) => { setScan(busy ? (s) => s : null); setProblem(why); return true }     // never left in a field
+    if (doc && idChecks.current.length) { setProblem(null); idChecks.current.at(-1)!(doc); return true }
+    if (lines || (digits && parsePersonnummer(digits).ok)) return refuse(NO_CHECK_OPEN)
+    if (isPassportPart(b.text)) return refuse(PART)
     if (onScanPage && !busy && b.end === "Enter" && b.text.length >= 12) { submit(b.text); return true }    // an old answer must not stay
     return false
   } })
@@ -85,7 +89,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   }, [bar, problem])
 
   return (
-    <ScannerContext.Provider value={{ scan, problem, submit, clear, setBusy, intercept, onLicence }}>
+    <ScannerContext.Provider value={{ scan, problem, submit, clear, setBusy, intercept, onIdScan }}>
       {children}
       <Dialog open={!!scan && !onScanPage} onOpenChange={(o) => !o && clear()}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl"

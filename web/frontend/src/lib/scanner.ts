@@ -16,6 +16,28 @@ export type Code = { kind: "card" | "ticket"; ref: string }
  *  (TSFS 2012:60, 7 §). Ten digits on the licences seen so far; twelve are accepted too. */
 export const readLicence = (text: string) => /^\s*((?:\d{2})?\d{10})\s*$/.exec(text)?.[1] ?? null
 
+/** The code on an ID document: a driving licence, or both machine-readable lines of a passport without a break. */
+export type IdScan = { kind: "driving_licence" | "passport"; code: string }
+
+/** Another keyboard layout changes the filler "<" (US to Swedish gives ";"), so every other sign counts as one.
+ *  Neither line has any other sign in it (ICAO Doc 9303 part 4). */
+const passportText = (text: string) => text.trim().toUpperCase().replace(/[^0-9A-Z]/g, "<")
+const FIRST_LINE = /^P[A-Z<]{4}[A-Z<]*<<[A-Z<]*$/
+const SECOND_LINE = /^[A-Z0-9<]{9}\d[A-Z<]{3}[0-9<]{6}\d[A-Z<]\d{7}[A-Z0-9<]{14}[0-9<]\d$/
+const isFirstLine = (t: string) => t.length === 44 && FIRST_LINE.test(t)
+
+/** The two lines under the photo in a passport, 88 characters. passport.py on the server checks what they say. */
+export function readPassport(text: string): string | null {
+  const t = passportText(text)
+  return t.length === 88 && isFirstLine(t.slice(0, 44)) ? t : null
+}
+
+/** A passport that was not read in full: one line, or a line and a piece. It must not stay in a field either. */
+export function isPassportPart(text: string) {
+  const t = passportText(text)
+  return t.length >= 40 && t.length < 100 && (FIRST_LINE.test(t.slice(0, 40)) || SECOND_LINE.test(t.slice(0, 44)))
+}
+
 /** The longest pause between two keys from a scanner, in milliseconds. Nobody types a whole code this fast. */
 const GAP = 100
 /** How long to wait for Enter before the scan counts as finished without it. */
@@ -44,7 +66,8 @@ function restore(field: Field) {
   if (field.caret !== null) field.el.setSelectionRange(field.caret, field.caret)
 }
 
-/** Calls onBurst for every fast run of keys, wherever the focus is. When it answers true, the run was a scan: its Enter
+/** Calls onBurst for every fast run of keys, wherever the focus is. A passport can come as two lines with Enter after
+ *  each; they are one run. When it answers true, the run was a scan: its Enter
  *  is stopped, so it presses no button and sends no form, and its text is taken out of the field it landed in.
  *  Returns a function that stops listening. */
 export function listenForScans(onBurst: (b: Burst) => boolean) {
@@ -72,7 +95,12 @@ export function listenForScans(onBurst: (b: Burst) => boolean) {
     const onKeypad = e.altKey && /^Numpad\d$/.test(e.code)
     if (onKeypad) keypad = true
     else if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      if (text || keypad) finish(e.key, e)
+      if (isFirstLine(passportText(text))) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        clearTimeout(timer)
+        timer = setTimeout(() => finish("none"), IDLE)
+      } else if (text || keypad) finish(e.key, e)
       return
     } else if ((e.key.length !== 1 && e.key !== "Dead") || ((e.ctrlKey || e.altKey) && !e.getModifierState("AltGraph")) || e.metaKey) return reset()
     const el = document.activeElement
@@ -89,6 +117,8 @@ export function listenForScans(onBurst: (b: Burst) => boolean) {
 /** The outcome of the scanner test. "works" = cards can be scanned although a setting should be changed. */
 export type Diagnosis = { level: "pass" | "works" | "fail"; title: string; todo: string }
 
+/** Does it look like the test code, also when some signs or letters arrived wrong? A passport can belong to a Mr Test. */
+export const isTestCode = (t: string) => /sis.l.test/i.test(t)
 const plain = (t: string) => t.replace(/[^0-9A-Za-z]/g, "")
 const swapCase = (t: string) => [...t].map((c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase())).join("")
 
@@ -105,6 +135,6 @@ export function diagnose(expected: string, b: Burst): Diagnosis {
   if (b.text.length >= 3 && expected.includes(b.text)) return { level: "fail", title: "Only a part of the code arrived", todo: "Scan again. If it keeps happening, set a longer delay between keystrokes in the scanner." }
   if (plain(b.text).toLowerCase() === plain(expected).toLowerCase())
     return { level: "works", title: "The scanner and the computer have different keyboard layouts", todo: "Set the scanner's keyboard country to the computer's layout, for example Swedish." }
-  if (!/test/i.test(b.text)) return { level: "fail", title: "That was another code", todo: "Scan the test code on this page." }
+  if (!isTestCode(b.text)) return { level: "fail", title: "That was another code", todo: "Scan the test code on this page." }
   return { level: "fail", title: "Letters or digits arrive wrong", todo: "Set the scanner's keyboard country to the computer's layout, for example Swedish." }
 }

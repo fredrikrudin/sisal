@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import consent, photos
+from . import consent, passport, photos
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
 from .seclog import RETENTION, SecurityLog
@@ -1057,6 +1057,47 @@ class DemoRepo:
         self.log(admin.username, "driving licence matched the person" if same else "driving licence did not match the person",
                  f"person {person_id}", category="read", result="ok" if same else "failed")
         return "match" if same else "other"
+
+    def compare_passport(self, admin: Account, person_id: int, code: str) -> str:
+        """Compare the machine-readable lines of a passport with the person, when the passport is their ID. Answers:
+          invalid    the lines were not read correctly
+          other      another personnummer or birth date than this person's
+          expired    this person's, as far as can be told, but the last day has passed
+          match      the personnummer in a Swedish passport is this person's
+          details    no personnummer to compare; birth date and name agree
+          name_only  SISAL holds no personnummer, and so no birth date; the name agrees
+          name       nothing else is wrong, but the name does not agree
+        It says nothing about whether the passport is genuine. What was scanned is never stored, logged or returned."""
+        if person_id not in self.people or not self.in_scope(admin, person_id):
+            raise LookupError("No such person")
+        if admin.person_id == person_id:
+            raise PermissionError("Nobody can check their own ID")
+        try:
+            doc = passport.parse(code)
+        except passport.PassportError:
+            return "invalid"
+        p = self.people[person_id]
+        held = parse_pnr(self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")) if p.pnr_enc else None
+        try:
+            number = parse_pnr(doc.optional).digits if doc.state == "SWE" else None
+        except ValueError:
+            number = None
+        same_name = passport.same_name(self.name(person_id), doc)
+        if held and number:
+            result = "match" if hmac.compare_digest(number.encode(), held.digits.encode()) else "other"
+        elif held and any(a != b for a, b in zip(doc.birth, f"{held.birth_date:%y%m%d}") if a != "<"):
+            result = "other"
+        elif not same_name:
+            result = "name"
+        else:
+            result = "details" if held and "<" not in doc.birth else "name_only"
+        if result != "other" and doc.expires < today():
+            result = "expired"
+        what, ok = {"match": ("passport matched the person", "ok"), "details": ("passport matched the person", "ok"),
+                    "name_only": ("passport matched the person's name", "ok"), "name": ("passport had another name than the person", "failed"),
+                    "other": ("passport did not match the person", "failed"), "expired": ("passport had expired", "failed")}[result]
+        self.log(admin.username, what, f"person {person_id}", category="read", result=ok)
+        return result
 
     def identity_check(self, admin: Account, person_id: int) -> dict:
         """What the person at the desk can be checked against: the photo on file, their latest card as printed,

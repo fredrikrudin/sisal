@@ -2,7 +2,7 @@
  *  dialogs that scan.tsx opens use it too. */
 
 import { createContext, useContext } from "react"
-import type { Burst, Code } from "@/lib/scanner"
+import type { Burst, Code, IdScan } from "@/lib/scanner"
 
 /** n is new for every scan, so an answer is never shown for the wrong card. */
 export type Scan = Code & { n: number }
@@ -13,7 +13,7 @@ type Scanner = {
   clear: () => void
   setBusy: (busy: boolean) => void                      // a form opened from the answer is open
   intercept: (fn: ((b: Burst) => void) | null) => void  // the scanner test takes every scan itself
-  onLicence: (fn: (digits: string) => void) => () => void   // an identity check is open; returns a function that ends it
+  onIdScan: (fn: (doc: IdScan) => void) => () => void   // an identity check is open; returns a function that ends it
 }
 export const ScannerContext = createContext<Scanner | null>(null)
 
