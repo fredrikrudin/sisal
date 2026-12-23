@@ -31,6 +31,12 @@ To see the built pages with sample data, build and start the demo server as desc
 
 Never import anything from `src/admin/` in `src/public/`. That is what keeps admin code off the public site.
 
+| Public site | Admin site |
+|:---:|:---:|
+| <img src="../docs/screenshots/02-user-home.png" alt="The user view on the public site" width="420"> | <img src="../docs/screenshots/11-admin-dashboard.png" alt="The overview on the admin site" width="420"> |
+
+After a change that shows in a menu or on a page, retake the pictures in the READMEs with [`docs/take-screenshots.mjs`](../docs/take-screenshots.mjs). Its header says how.
+
 ## Folders
 
 | Folder | Contents |
