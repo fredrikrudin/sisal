@@ -98,11 +98,12 @@ def test_cookie_flags(pub):
 
 
 def test_totp_code_works_once(app):
-    a, b = client(app, PUBLIC), client(app, PUBLIC)
-    sign_in(a, "anna")
-    r = b.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
-    r = b.post("/api/auth/totp", json={"code": code_for("anna")}, headers={"X-CSRF-Token": r.json()["csrf"]})
-    assert r.status_code == 401
+    code = code_for("anna")                    # taken once: a new code is valid as soon as the next 30 seconds begin
+    answers = []
+    for c in (client(app, PUBLIC), client(app, PUBLIC)):
+        r = c.post("/api/auth/login", json={"username": "anna", "password": DEMO["anna"][1]})
+        answers.append(c.post("/api/auth/totp", json={"code": code}, headers={"X-CSRF-Token": r.json()["csrf"]}).status_code)
+    assert answers == [200, 401]
 
 
 def test_csrf_required_after_sign_in(pub):
