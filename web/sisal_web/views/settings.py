@@ -169,10 +169,11 @@ def permits(request: Request, c: Caller = Depends(settings_caller)):
 
 
 class LevelIn(BaseModel):
-    """One level: a short code for the card, and a name."""
+    """One level: a short code for the card, a name, and the symbol of a vehicle (VEHICLES in repo.py) or nothing."""
     code: str = Field(max_length=3)
     name: str = Field(max_length=40)
     description: str = Field(default="", max_length=200)
+    vehicle: str = Field(default="", max_length=20)
 
 
 class LevelsIn(BaseModel):

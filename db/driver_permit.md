@@ -12,7 +12,7 @@ Driver permits: which levels a site or company has, who is cleared for them, and
 
 | Object | Purpose |
 |---|---|
-| `permit_level` | A level such as "B, counterbalance truck". It belongs to **either** a site or a company. |
+| `permit_level` | A level such as "B, counterbalance truck". It belongs to **either** a site or a company. `vehicle` is the symbol shown with it on the card, or null. |
 | `permit_clearance` | A person is cleared for a level. `source` is `admin:<username>` or `api:<system>`. |
 | `issued_card_level` | The 1 to 5 levels printed on a permit card, in order. |
 | `check_card_level()` | Trigger: only a permit card can carry levels. |
@@ -30,6 +30,8 @@ It also adds the end reason `clearance` to `issued_card`.
 - **A permit ends with the clearance**, the whole permit, because the level is printed on it. This also goes for a permit that an admin issued without a clearance, once one has been given and taken away. A later end date never extends a permit: order a new one.
 - Give `order_card()` the earliest end date of the clearances as `p_valid_to`. Otherwise the card shows a later date than the one that counts.
 - Give the permit design its own `credential_type_id`. Otherwise, handing over a permit ends the person's ID card, because `hand_over_card()` replaces cards of the same type.
+
+- The names allowed in `vehicle` are the same as in the web app (`VEHICLES` in `web/sisal_web/repo.py` and `web/frontend/src/shared/vehicles.tsx`). A test compares the three lists.
 
 ## Known gaps
 

@@ -29,6 +29,9 @@ from .sites import ROOT, SECOND, SITE_POLICY, SiteRules
 now = lambda: datetime.now(timezone.utc)
 LOCAL = ZoneInfo("Europe/Stockholm")      # a visit ends when the day ends here, as in the SQL
 KEEP_DAYS = (30, 60, 90, 180, 270, 365)   # how long a guest's details are kept after the visit; the first is the default
+# The symbols a driver permit level can have. Drawn in frontend/src/shared/vehicles.tsx; the same names are in db/driver_permit.sql
+VEHICLES = ("car", "van", "lorry", "bus", "tractor", "forklift", "pallet_truck", "wheel_loader", "excavator", "mobile_crane",
+            "telehandler", "lift")
 PARKING = "Parking"                       # the zone a guest needs for a car; then the number plate goes on the card
 
 
@@ -227,7 +230,7 @@ class Card:
     note: str | None = None           # the issuer's note; staff only, never shown to the holder
     held: bool = False                # held until a full admin approves (issuer's choice)
     kind: str = "id"                  # 'id' = the ID card; 'permit' = driver permit, never opens doors
-    permit: dict | None = None        # permits: {"owner", "owner_name", "levels": [{"code", "name"}]}
+    permit: dict | None = None        # permits: {"owner", "owner_name", "levels": [{"code", "name", "vehicle"}]}
     visit_id: int | None = None       # a guest's card belongs to one visit, and is deleted with it
     # The holder's answers about consent, oldest first; the last one counts and none is ever changed. See answer_consent()
     consents: list[dict] = field(default_factory=list)
@@ -1345,10 +1348,13 @@ class DemoRepo(SiteRules, ScheduleRules):
                 raise ValueError(f"Level code {code or '(empty)'}: 1 to 3 letters or digits")
             if not 2 <= len(name) <= 40:
                 raise ValueError(f"Level {code}: name 2 to 40 characters")
+            vehicle = l.get("vehicle") or ""
+            if vehicle and vehicle not in VEHICLES:
+                raise ValueError(f"Level {code}: no such vehicle symbol")
             if code in seen:
                 raise ValueError(f"Level code {code} is used twice")
             seen.add(code)
-            clean.append({"code": code, "name": name, "description": (l.get("description") or "").strip()[:200]})
+            clean.append({"code": code, "name": name, "description": (l.get("description") or "").strip()[:200], "vehicle": vehicle})
         if len(clean) > 12:
             raise ValueError("At most 12 levels")
         self.permit_schemes[owner] = {"levels": clean, "example": False}
@@ -1474,7 +1480,7 @@ class DemoRepo(SiteRules, ScheduleRules):
         valid = min([valid, *(datetime.fromisoformat(x["valid_to"]) for x in cleared if x and x["valid_to"])])
         c = Card(self.next_id(), self.new_card_no(), person_id, "Driver permit", "ordered", valid, ordered_by=admin.person_id,
                  kind="permit", permit={"owner": owner, "owner_name": self.permit_owner_name(owner),
-                                        "levels": [{"code": l["code"], "name": l["name"]} for l in chosen]})
+                                        "levels": [{"code": l["code"], "name": l["name"], "vehicle": l["vehicle"]} for l in chosen]})
         self.cards.append(c)
         self.log(admin.username, "driver permit ordered", f"{c.card_no}: {', '.join(l['code'] for l in chosen)} ({c.permit['owner_name']})", site=self._home(c.person_id))
         if not self.policy_for(p.home_site)["second_approver_cards"]:

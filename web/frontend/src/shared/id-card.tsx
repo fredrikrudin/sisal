@@ -5,15 +5,16 @@ import "@fontsource/barlow/600.css"
 import "@fontsource/barlow/700.css"
 import "@fontsource/barlow-condensed/600.css"
 import "@fontsource/barlow-condensed/700.css"
+import { VehicleSymbol } from "@/shared/vehicles"
 
 /* The agreed SISAL ID card ("SISAL ID card" design: Main, Contractor, Back).
  * Portrait CR80, drawn at 204 × 324 px, which at 96 dpi is 53.98 × 85.6 mm: the same
  * component is the preview on screen (zoomed) and exact size on the card printer. */
 
 /** What a driver permit gives, and the site or company that gave it. */
-export type Permit = { owner: string; owner_name: string; levels: { code: string; name: string }[] }
-/** One tile: the letter or a dash, its colours, and whether the person holds the zone. */
-export type ZoneTile = { mark: string; fill: string; ink: string; held: boolean }
+export type Permit = { owner: string; owner_name: string; levels: { code: string; name: string; vehicle?: string }[] }
+/** One tile: the letter or a dash, its colours, and whether the person holds the zone. On a driver permit also the vehicle. */
+export type ZoneTile = { mark: string; fill: string; ink: string; held: boolean; vehicle?: string }
 /** Everything printed on a card, from card_layout() in repo.py. After the first print the server returns it frozen. */
 export type CardLayout = {
   card_no: string
@@ -96,16 +97,17 @@ function Qr({ qr }: { qr: CardLayout["qr"] }) {
   )
 }
 
-/** The five tiles A–E. A dash where the zone is not held; a divider only between two dashes. */
+/** The five tiles A–E. A dash where the zone is not held; a divider only between two dashes. With a vehicle the letter is smaller, above the symbol. */
 export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]; height?: number; size?: number }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 0, border: `1px solid ${GREY}` }}>
       {zones.map((z, i) => (
         <div key={i} style={{
-          height, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center",
+          height, boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
           borderLeft: i && ((!z.held && !zones[i - 1].held) || z.fill === zones[i - 1].fill) ? `1px solid ${GREY}` : 0,
-          background: z.fill, color: z.ink, fontFamily: cond, fontSize: size, lineHeight: `${size}px`, fontWeight: 700,
-        }}>{z.mark}</div>
+          background: z.fill, color: z.ink, fontFamily: cond, fontWeight: 700,
+          fontSize: z.vehicle ? size * 0.55 : size, lineHeight: `${z.vehicle ? size * 0.55 : size}px`,
+        }}>{z.mark}<VehicleSymbol vehicle={z.vehicle} width={height * 0.76} /></div>
       ))}
     </div>
   )
@@ -113,7 +115,7 @@ export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]
 
 /** Driver permit (proposal): the levels given, in five tiles where the ID card has its zones. */
 export function permitTiles(p: Permit): ZoneTile[] {
-  const t: ZoneTile[] = p.levels.slice(0, 5).map((x) => ({ mark: x.code, fill: "#F2B705", ink: "#14171A", held: true }))
+  const t: ZoneTile[] = p.levels.slice(0, 5).map((x) => ({ mark: x.code, fill: "#F2B705", ink: "#14171A", held: true, vehicle: x.vehicle }))
   while (t.length < 5) t.push({ mark: "–", fill: "#ffffff", ink: GREY, held: false })
   return t
 }
@@ -226,26 +228,31 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
 const p11: CSSProperties = { fontSize: 11, lineHeight: "15px", fontWeight: 500 }
 const block: CSSProperties = { display: "flex", flexDirection: "column", gap: 3 }
 
-/** The back: how to check and wear the card, or what each driver permit level means. */
+/** The back: how to check and wear the card, or what each driver permit level means. Four or five levels are
+ *  set tighter, and a long name is then cut, so that the return address always has room. */
 export function CardBack({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
+  const tight = (l.permit?.levels.length ?? 0) > 3
+  const text: CSSProperties = tight ? { ...p11, fontSize: 10, lineHeight: "13px" } : p11
   return (
     <div style={face(zoom, rounded)} data-card-face="back">
       <Ghost top={0} height={H} photo={l.photo} />
-      <div style={{ position: "relative", width: W, height: H, boxSizing: "border-box", padding: "18px 14px 14px",
+      <div style={{ position: "relative", width: W, height: H, boxSizing: "border-box", padding: tight ? "13px 14px 11px" : "18px 14px 14px",
         display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
         <div style={block}>
           <h1 style={{ margin: 0, fontSize: 15, lineHeight: "18px", fontWeight: 700 }}>Check this card</h1>
-          <div style={p11}>Scan the code on the front. The page must say Active and show the same card number. It must open at {l.check_host}.</div>
+          <div style={text}>Scan the code on the front. The page must say Active and show the same card number. It must open at {l.check_host}.</div>
         </div>
         {l.permit ? (
-          <div style={block}>
+          <div style={{ ...block, gap: tight ? 1 : 3 }}>
             <div style={{ ...p11, fontWeight: 700 }}>May drive, at {l.permit.owner_name}</div>
             {l.permit.levels.map((x) => (
-              <div key={x.code} style={{ ...p11, display: "flex", gap: 6 }}>
-                <span style={{ fontFamily: cond, fontWeight: 700, minWidth: 14 }}>{x.code}</span><span>{x.name}</span>
+              <div key={x.code} style={{ ...text, display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontFamily: cond, fontWeight: 700, minWidth: 14 }}>{x.code}</span>
+                <VehicleSymbol vehicle={x.vehicle} width={21} />
+                <span style={tight ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : undefined}>{x.name}</span>
               </div>
             ))}
-            <div style={{ ...p11, fontSize: 9, lineHeight: "12px" }}>Valid with your ID card only. It opens no doors.</div>
+            <div style={{ ...p11, fontSize: 9, lineHeight: "12px" }}>Valid with your ID card. Opens no doors.</div>
           </div>
         ) : (
         <div style={block}>
@@ -259,7 +266,7 @@ export function CardBack({ layout: l, zoom = 1, rounded = true }: { layout: Card
         </div>
         <div style={block}>
           <div style={{ ...p11, fontWeight: 700 }}>Found it?</div>
-          <div style={p11}>Send it to {l.return_to}. The card belongs to {l.company}.</div>
+          <div style={text}>Send it to {l.return_to}. The card belongs to {l.company}.</div>
         </div>
       </div>
     </div>

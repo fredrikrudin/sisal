@@ -13,8 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api"
 import { fmtDate, useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader } from "@/shared/bits"
+import { VEHICLES, VehicleSymbol } from "@/shared/vehicles"
 
-type Level = { code: string; name: string; description?: string; clearance?: { source: string; at: string; valid_to: string | null } | null }
+type Level = { code: string; name: string; description?: string; vehicle?: string; clearance?: { source: string; at: string; valid_to: string | null } | null }
 type Owner = { owner: string; name: string; kind: string; levels: Level[]; example: boolean }
 type Options = { options: Owner[]; may_clear: boolean; issuer: boolean }
 
@@ -77,6 +78,7 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
                     <input type="checkbox" className="size-4" aria-label={`Give ${l.code} ${l.name}`} disabled={!canIssue(l)} checked={pick.includes(l.code)}
                       onChange={(e) => setPick(e.target.checked ? [...pick, l.code] : pick.filter((x) => x !== l.code))} />
                     <span className="w-6 font-mono font-semibold">{l.code}</span>
+                    <span className="w-9"><VehicleSymbol vehicle={l.vehicle} width={36} /></span>
                     <span className="flex-1 text-sm">{l.name}
                       {l.clearance ? <span className="text-muted-foreground block text-xs"><ShieldCheck className="mr-1 inline size-3" />Cleared by {sourceText(l.clearance.source)}, {fmtDate(l.clearance.at)}</span>
                         : <span className="text-muted-foreground block text-xs">Not cleared{o.issuer ? ": an admin or the training system must clear it" : ""}</span>}</span>
@@ -116,7 +118,7 @@ export function PermitLevelsPage() {
   const upd = (i: number, k: keyof Level, v: string) => setRows(rows.map((r, j) => j === i ? { ...r, [k]: k === "code" ? v.toUpperCase() : v } : r))
   return (
     <>
-      <PageHeader title="Driver permits" description="The levels each site and company gives, such as truck or loader classes. Shown on the driver permit card instead of the access zones." />
+      <PageHeader title="Driver permits" description="The levels each site and company gives, such as truck or loader classes, each with the symbol of a vehicle if you want one. Shown on the driver permit card instead of the access zones." />
       <div className="grid gap-4">
         <div className="grid max-w-md gap-2"><Label>Site or company</Label>
           <Select value={owner} onValueChange={setOwner}>
@@ -128,6 +130,13 @@ export function PermitLevelsPage() {
           {rows.map((r, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2">
               <Input aria-label="Code" className="w-16 font-mono" maxLength={3} value={r.code} onChange={(e) => upd(i, "code", e.target.value)} />
+              <Select value={r.vehicle || "none"} onValueChange={(v) => upd(i, "vehicle", v === "none" ? "" : v)}>
+                <SelectTrigger aria-label="Vehicle symbol" className="w-48"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No symbol</SelectItem>
+                  {Object.entries(VEHICLES).map(([k, v]) => <SelectItem key={k} value={k}><VehicleSymbol vehicle={k} width={27} /> {v.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
               <Input aria-label="Name" className="min-w-48 flex-1" maxLength={40} value={r.name} placeholder="e.g. Motviktstruck" onChange={(e) => upd(i, "name", e.target.value)} />
               <Input aria-label="Description" className="min-w-48 flex-1" maxLength={200} value={r.description ?? ""} placeholder="Description (optional)" onChange={(e) => upd(i, "description", e.target.value)} />
               <Button variant="ghost" size="icon" aria-label={`Remove level ${r.code}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 /></Button>
