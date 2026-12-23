@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
 
@@ -86,8 +87,11 @@ type Smtp = { host: string | null; port: number; security: "starttls" | "tls"; u
 /** Mail servers: the default, and for each site its own or the default. */
 export function SmtpPage() {
   const { data: sites, error, reload } = useApi<{ site: string; own: boolean }[]>("/api/settings/smtp/sites")
-  const [site, setSite] = useState("")
+  const { me } = useAuth()
+  const every = !!me?.account?.every_site               // the default server belongs to every site
+  const [chosen, setSite] = useState<string | null>(null)
   if (!sites) return error ? <ErrorNote message={error} /> : <Loading />
+  const site = chosen ?? (every ? "" : sites[0]?.site ?? "")
   return (
     <>
       <PageHeader title="E-mail (SMTP)" description="Sends tickets to guests, and a notice to the person they visit. Mail always goes over TLS with a verified certificate." />
@@ -96,7 +100,7 @@ export function SmtpPage() {
         <Select value={site || "default"} onValueChange={(v) => setSite(v === "default" ? "" : v)}>
           <SelectTrigger className="w-full" aria-label="Settings for"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="default">Default server</SelectItem>
+            {every && <SelectItem value="default">Default server</SelectItem>}
             {sites.map((s) => <SelectItem key={s.site} value={s.site}>{s.site}: {s.own ? "own server" : "uses the default"}</SelectItem>)}
           </SelectContent>
         </Select>

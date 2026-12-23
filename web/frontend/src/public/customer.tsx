@@ -15,9 +15,9 @@ import { fmtDate, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
 
 type Overview = {
-  org: { name: string; agreement_ends: string; max_people: number; zones: string[]; cost_center: string }
-  staff: { id: number; name: string; blocked: boolean; cards: { card_no: string; status: string; valid_to: string }[]; zones: string[] }[]
-  orders: { id: number; person: string; what: string; status: string; created_at: string }[]
+  org: { name: string; agreement_ends: string; max_people: number; zones: string[]; cost_center: string; sites: { name: string; zones: string[] }[] }
+  staff: { id: number; name: string; site: string; blocked: boolean; cards: { card_no: string; status: string; valid_to: string }[]; zones: string[] }[]
+  orders: { id: number; person: string; what: string; place: string; status: string; created_at: string }[]
   costs: { item: string; qty: number; unit: number; total: number }[]
 }
 /** All customer pages read one overview. */
@@ -40,8 +40,10 @@ export function CustomerHome() {
         <Stat label="Agreement ends" value={fmtDate(data.org.agreement_ends)} hint={`${days} days left`} icon={<CalendarClock />} tone={days < 60 ? "warn" : undefined} />
         <Stat label="This month" value={sek(data.costs.reduce((s, c) => s + c.total, 0))} hint={data.org.cost_center} icon={<Wallet />} />
       </div>
-      <Section title="What the agreement covers" description="Your staff can only be given access within these zones. SISAL staff approve every right.">
-        <div className="flex flex-wrap gap-2">{data.org.zones.map((z) => <Badge key={z} variant="secondary">{z}</Badge>)}</div>
+      <Section title="What the agreement covers" description="Your staff can only be given access at these sites and within these zones. The site's own staff approve every right.">
+        <div className="grid gap-3">{data.org.sites.map((s) => (
+          <div key={s.name} className="flex flex-wrap items-center gap-2"><span className="w-32 font-medium">{s.name}</span>{s.zones.map((z) => <Badge key={z} variant="secondary">{z}</Badge>)}</div>
+        ))}</div>
       </Section>
     </>
   )
@@ -53,13 +55,15 @@ export function CustomerStaff() {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
   const [zone, setZone] = useState("")
+  const [chosen, setSite] = useState("")
   const [err, setErr] = useState<string | null>(null)
   if (loading && !data) return <Loading />
   if (!data) return <ErrorNote message={error} />
+  const site = data.org.sites.find((s) => s.name === chosen) ?? data.org.sites[0]
   async function register() {
     setErr(null)
     try {
-      await api.post("/api/customer/staff", { name, zone })
+      await api.post("/api/customer/staff", { name, zone, site: site?.name })
       setOpen(false)
       setName("")
       await reload()
@@ -73,11 +77,12 @@ export function CustomerStaff() {
         actions={<Button onClick={() => { setErr(null); setOpen(true) }}><UserPlus /> Register person</Button>} />
       <Card className="py-0">
         <Table>
-          <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Card</TableHead><TableHead>Zones</TableHead><TableHead className="text-right">Status</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Site</TableHead><TableHead>Card</TableHead><TableHead>Zones</TableHead><TableHead className="text-right">Status</TableHead></TableRow></TableHeader>
           <TableBody>
             {data.staff.map((p) => (
               <TableRow key={p.id}>
                 <TableCell className="font-medium">{p.name}</TableCell>
+                <TableCell>{p.site}</TableCell>
                 <TableCell className="font-mono text-sm">{p.cards.map((c) => c.card_no).join(", ") || "None"}</TableCell>
                 <TableCell><div className="flex flex-wrap gap-1">{p.zones.map((z) => <Badge key={z} variant="outline">{z}</Badge>)}</div></TableCell>
                 <TableCell className="text-right">
@@ -101,11 +106,18 @@ export function CustomerStaff() {
               <Label htmlFor="n">Full name</Label>
               <Input id="n" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
             </div>
+            {data.org.sites.length > 1 && <div className="grid gap-2">
+              <Label>Site</Label>
+              <Select value={site.name} onValueChange={(v) => { setSite(v); setZone("") }}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{data.org.sites.map((s) => <SelectItem key={s.name} value={s.name}>{s.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>}
             <div className="grid gap-2">
               <Label>Zone</Label>
               <Select value={zone} onValueChange={setZone}>
                 <SelectTrigger className="w-full"><SelectValue placeholder="Choose a zone" /></SelectTrigger>
-                <SelectContent>{data.org.zones.map((z) => <SelectItem key={z} value={z}>{z}</SelectItem>)}</SelectContent>
+                <SelectContent>{(site?.zones ?? []).map((z) => <SelectItem key={z} value={z}>{z}</SelectItem>)}</SelectContent>
               </Select>
             </div>
           </div>
@@ -135,7 +147,7 @@ export function CustomerOrders() {
                 <TableRow key={o.id}>
                   <TableCell className="text-muted-foreground">{fmtDate(o.created_at)}</TableCell>
                   <TableCell className="font-medium">{o.person}</TableCell>
-                  <TableCell>{o.what}</TableCell>
+                  <TableCell>{o.what}<div className="text-muted-foreground text-xs">{o.place}</div></TableCell>
                   <TableCell className="text-right"><StatusBadge status={o.status} /></TableCell>
                 </TableRow>
               ))}

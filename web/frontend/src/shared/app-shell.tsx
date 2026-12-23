@@ -46,8 +46,8 @@ function SessionTimer({ seconds }: { seconds?: number }) {
   )
 }
 
-/** Menu and header. Asks the server for /me on every page change, which also counts as activity. */
-export function AppShell({ product, groups, badge }: { product: string; groups: NavGroup[]; badge?: ReactNode }) {
+/** Menu and header. tools is shown beside the badge. When view changes, the page is loaded again. Asks the server for /me on every page change, which also counts as activity. */
+export function AppShell({ product, groups, badge, tools, view }: { product: string; groups: NavGroup[]; badge?: ReactNode; tools?: ReactNode; view?: string }) {
   const { me, logout, refresh } = useAuth()
   const { pathname } = useLocation()
   useEffect(() => { void refresh() }, [pathname, refresh])   // keeps the idle timer honest
@@ -103,6 +103,7 @@ export function AppShell({ product, groups, badge }: { product: string; groups: 
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
           {badge}
+          {tools}
           <div className="ml-auto flex items-center gap-3">
             <SessionTimer seconds={me?.expires_in} />
             <Button variant="ghost" size="sm" onClick={() => void logout()}>
@@ -110,7 +111,7 @@ export function AppShell({ product, groups, badge }: { product: string; groups: 
             </Button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+        <main key={view} className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
           <Outlet />
         </main>
       </SidebarInset>

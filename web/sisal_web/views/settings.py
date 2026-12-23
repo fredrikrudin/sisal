@@ -18,7 +18,7 @@ def everything(request: Request, c: Caller = Depends(settings_caller)):
     """The data behind most of the settings pages, in one answer."""
     r, a, every = request.app.state.repo, c.account, request.app.state.repo.everywhere(c.whole)
     inside = lambda place: r.place_in_scope(a, place)
-    return {"locations": [{**l, "site": r.site_of(l["name"])} for l in r.locations if l["name"] == ROOT or inside(l["name"])],
+    return {"locations": [{**l, "site": r.site_of(l["name"])} for l in r.place_tree() if l["name"] == ROOT or inside(l["name"])],
             "zones": [z for z in r.zones() if not z.get("site") or inside(z["site"])],
             "doors": [{**d, "site": r.site_of(d["place"])} for d in r.doors if inside(d["place"])],
             "groups": [g for g in r.groups if inside(g["site"])],

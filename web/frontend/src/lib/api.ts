@@ -7,6 +7,12 @@ export function setCsrf(token: string | null | undefined) {
   csrf = token ?? null
 }
 
+let site: string | null = null
+/** The site that the admin has chosen in the header. Sent with every call, and the server narrows its answers to it. */
+export function setSiteHeader(name: string | null) {
+  site = name
+}
+
 /** A failed call. The message comes from the server and can be shown to the user. */
 export class ApiError extends Error {
   status: number
@@ -29,6 +35,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const headers: Record<string, string> = { Accept: "application/json" }
   if (body !== undefined) headers["Content-Type"] = "application/json"
   if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf
+  if (site) headers["X-Sisal-Site"] = encodeURIComponent(site)      // names may hold å, ä and ö, which a header may not
   const res = await fetch(path, {
     method,
     headers,

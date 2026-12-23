@@ -209,7 +209,7 @@ export function UserCards() {
 /** Own access and requests, and the form to ask for more. */
 export function UserAccess() {
   const { data, error, loading, reload } = useOverview()
-  const catalog = useApi<{ zones: string[]; places: string[] }>("/api/user/catalog")
+  const catalog = useApi<{ places: string[]; zones_at: Record<string, string[]> }>("/api/user/catalog")
   const [zone, setZone] = useState("")
   const [place, setPlace] = useState("")
   const [reason, setReason] = useState("")
@@ -262,21 +262,22 @@ export function UserAccess() {
             ) : <Empty>No requests.</Empty>}
           </Section>
         </div>
+        <div className="lg:col-span-2">
         <Section title="Ask for access" description="Approval is needed before anything changes.">
           <div className="grid gap-4">
             {msg && (msg.ok ? <p className="text-success text-sm">{msg.text}</p> : <ErrorNote message={msg.text} />)}
             <div className="grid gap-2">
-              <Label>Zone</Label>
-              <Select value={zone} onValueChange={setZone}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="Choose a zone" /></SelectTrigger>
-                <SelectContent>{catalog.data?.zones.map((z) => <SelectItem key={z} value={z}>{z}</SelectItem>)}</SelectContent>
+              <Label>Where</Label>
+              <Select value={place} onValueChange={(p) => { setPlace(p); if (!catalog.data?.zones_at[p]?.includes(zone)) setZone("") }}>
+                <SelectTrigger className="w-full"><SelectValue placeholder="Choose a place" /></SelectTrigger>
+                <SelectContent>{catalog.data?.places.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="grid gap-2">
-              <Label>Where</Label>
-              <Select value={place} onValueChange={setPlace}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="Choose a place" /></SelectTrigger>
-                <SelectContent>{catalog.data?.places.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+              <Label>Zone</Label>
+              <Select value={zone} onValueChange={setZone} disabled={!place}>
+                <SelectTrigger className="w-full"><SelectValue placeholder={place ? "Choose a zone" : "Choose the place first"} /></SelectTrigger>
+                <SelectContent>{(catalog.data?.zones_at[place] ?? []).map((z) => <SelectItem key={z} value={z}>{z}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="grid gap-2">
@@ -286,6 +287,7 @@ export function UserAccess() {
             <Button disabled={!zone || !place || reason.trim().length < 5} onClick={() => void submit()}>Send request</Button>
           </div>
         </Section>
+        </div>
       </div>
     </>
   )

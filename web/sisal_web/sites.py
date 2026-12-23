@@ -66,6 +66,11 @@ class SiteRules:
             l = ids.get(l["parent"])
         return l["name"] if l else None
 
+    def place_tree(self) -> list[dict]:
+        """Every place, each one followed by the places inside it."""
+        inside = lambda parent: [x for l in self.locations if l["parent"] == parent for x in (l, *inside(l["id"]))]
+        return inside(None)
+
     def door_site(self, door: str) -> str | None:
         """The site of a door, by the door's name."""
         return next((self.site_of(d["place"]) for d in self.doors if d["name"] == door), None)
@@ -272,8 +277,7 @@ class SiteRules:
             raise ValueError("That zone is not used at this site")
         l = {"id": self.next_id(), "name": self._free_name(_name(name, "The place's name"), self.locations, "place"), "parent": up["id"],
              "level": up["level"] + 1, "kind": kind, "zone": zone or None}
-        last = max(i for i, x in enumerate(self.locations) if x["name"] == parent or self._under(x["name"], parent))
-        self.locations.insert(last + 1, l)                # below its parent, so that the list reads as a tree
+        self.locations.append(l)
         self.log(admin.username, "place added", f"{l['name']}, below {parent}", site=self.site_of(parent))
         return l
 

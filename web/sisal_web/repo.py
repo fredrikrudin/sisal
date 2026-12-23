@@ -1560,7 +1560,7 @@ class DemoRepo(SiteRules):
 
     def grantable_places(self, acc: Account) -> list[str]:
         """The places this admin may give access to."""
-        return [l["name"] for l in self.locations if self.place_in_scope(acc, l["name"])
+        return [l["name"] for l in self.place_tree() if self.place_in_scope(acc, l["name"])
                 and (not self.is_issuer(acc) or l["name"] != ROOT)]
 
     def may_decide(self, acc: Account, r: Request) -> bool:

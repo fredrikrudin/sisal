@@ -289,8 +289,8 @@ def test_new_site_and_places(app, erik, maja):
     assert erik.post("/api/settings/places", {"name": "Quay 2", "parent": "Site North", "kind": "area", "zone": "Harbour"}).status_code == 400
     assert erik.post("/api/settings/places", {"name": "Anywhere", "parent": "Organisation", "kind": "area"}).status_code == 400
     assert r.site_of("Quay 1") == "Site South"
-    names = [l["name"] for l in r.locations]
-    assert names.index("Quay 1") == names.index("Building B1") + 1
+    names = [l["name"] for l in erik.get("/api/settings").json()["locations"]]                   # each place below the one it lies in
+    assert names.index("Garage A") < names.index("Site South") < names.index("Quay 1") < names.index("Site West")
     assert erik.get("/api/settings").status_code == erik.get("/api/settings/install-check").status_code == 200
 
 
