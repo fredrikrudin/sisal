@@ -274,6 +274,20 @@ END $$;
 CREATE TRIGGER trg_block  BEFORE INSERT ON guest_visit FOR EACH ROW EXECUTE FUNCTION check_visit_block();
 CREATE TRIGGER trg_block2 BEFORE UPDATE OF arrived_at ON guest_visit FOR EACH ROW EXECUTE FUNCTION check_visit_block();
 
+-- Somebody who is blocked gets no new card, and no access where the block counts: it would start to work when the block is lifted
+CREATE FUNCTION check_person_block() RETURNS trigger LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  -- A card has no place, so there only a block everywhere counts
+  IF blocked_at(NEW.person_id, (to_jsonb(NEW) ->> 'location_id')::bigint) THEN
+    RAISE EXCEPTION 'The person is blocked'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_block  BEFORE INSERT ON issued_card            FOR EACH ROW EXECUTE FUNCTION check_person_block();
+CREATE TRIGGER trg_block  BEFORE INSERT ON limited_access_request FOR EACH ROW EXECUTE FUNCTION check_person_block();
+CREATE TRIGGER trg_block2 BEFORE UPDATE OF approved ON limited_access_request FOR EACH ROW
+  WHEN (NEW.approved) EXECUTE FUNCTION check_person_block();
+
 -- The rest are as before, but read the site's settings, zones and blocks
 CREATE OR REPLACE FUNCTION add_visit(p_ref uuid, p_person bigint, p_new_id bigint, p_name_enc bytea, p_site bigint, p_host bigint,
   p_host_name_enc bytea, p_host_phone_enc bytea, p_host_email_enc bytea, p_guest_phone_enc bytea, p_guest_email_enc bytea,

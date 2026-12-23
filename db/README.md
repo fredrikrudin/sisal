@@ -2,7 +2,7 @@
 
 PostgreSQL 15 or later. Each `.sql` file has an `.md` file with the same name, which explains what it does, how to use it and what to watch out for.
 
-> **Status: prototype.** The scripts depend on a base schema that is described in the design concept but is not yet a file. On 2026-12-22 all of them ran in the order below on PostgreSQL 16, on top of a minimal stand-in for it.
+> **Status: prototype.** The scripts depend on a base schema that is described in the design concept but is not yet a file. Every change is [tested](tests/README.md): all scripts run in the order below on PostgreSQL 15 and 18, on top of a minimal stand-in for it, and then about 30 tests check the rules.
 
 ## How it fits together
 
@@ -84,7 +84,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sq
 
 ## What the base schema must provide
 
-This list comes from what the scripts use, and from running them.
+This list comes from what the scripts use, and from running them. [tests/base_schema.sql](tests/base_schema.md) is a stand-in with just this, for tests.
 
 | Table | Columns the scripts use |
 |---|---|
@@ -188,4 +188,5 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 3. Add the common columns and both triggers to every new editable table.
 4. Start `SECURITY DEFINER` functions with `SET search_path = public, pg_temp`, and take away the right to call them from `PUBLIC`.
 5. Turn on row-level security for tables with personal data, and give each role only what it needs.
-6. **Write or update the `.md` file with the same name**, and the tables on this page.
+6. **Write or update the `.md` file with the same name**, and the tables on this page. The tests read the run order from it.
+7. Add a test for each new rule in [tests/](tests/README.md), and run them.

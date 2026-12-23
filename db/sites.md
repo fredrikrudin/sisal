@@ -56,6 +56,7 @@ SELECT set_block(6, 20, true, 'Lost temper at the gate');                -- out 
 - They cannot block someone everywhere whose admin account reaches further than their own.
 - A site's own zone works only at places, access and visits of that site. The letter on the card means the same at every site.
 - A block at one site removes the person's doors there, and starts a sync at once.
+- A blocked person gets no new card (a block everywhere) and no access from an issuer (also a block at that site). Without this, access asked for during a block would start to work the day the block is lifted.
 - `log_security_event()` has a new last argument, `p_place`. Entries from before the script have no site, and the chain still checks.
 - The default e-mail server and its log are only for admins of every site.
 

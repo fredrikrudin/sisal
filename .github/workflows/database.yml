@@ -1,0 +1,39 @@
+name: Database scripts
+
+# Runs every script in db/ in the documented order on an empty PostgreSQL, and checks the rules in them. See db/tests/README.md.
+on:
+  pull_request:
+    paths: ["db/**", ".github/workflows/database.yml"]
+  push:
+    branches: [main]
+    paths: ["db/**", ".github/workflows/database.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-${{ github.ref }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "18"]          # the oldest version the scripts are written for, and a new one
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Reached only from this machine, holds only made-up people, and is gone after the run, so it needs no password
+      - run: docker run -d --name db -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:${{ matrix.postgres }}-alpine
+      - run: timeout 60 sh -c 'until docker exec db pg_isready -q -h 127.0.0.1; do sleep 1; done'
+      - run: python3 -m venv .venv && .venv/bin/pip install --quiet -r db/tests/requirements.txt
+      - run: .venv/bin/python -m pytest db/tests
+      - if: failure()
+        run: docker logs --tail 50 db
