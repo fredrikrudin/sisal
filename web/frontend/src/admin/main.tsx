@@ -5,15 +5,18 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, KeyRound, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine } from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
 import { BrandingProvider } from "@/lib/branding"
-import { AppShell, type NavGroup } from "@/shared/app-shell"
+import { AboutPage } from "@/shared/about"
+import { AgreementsPage } from "@/shared/agreements"
+import { AppShell, youGroup, type NavGroup } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
+import { NoticePage } from "@/shared/notice"
 import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
@@ -35,6 +38,7 @@ function App() {
   const { me } = useAuth()
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="admin" />
+  if (me.notice_due) return <NoticePage />
   const setup = !!me.account?.may_setup
   const issuer = me.account?.admin_role === "issuer"
   const groups: NavGroup[] = issuer ? [
@@ -46,7 +50,6 @@ function App() {
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
-      { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
     ] },
   ] : [
     { label: "Administration", items: [
@@ -60,7 +63,6 @@ function App() {
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
       { to: "/admin/reports", label: "Security reports", icon: <ShieldAlert /> },
       { to: "/admin/log", label: "Log", icon: <ScrollText /> },
-      { to: "/admin/security", label: "My passkeys", icon: <KeyRound /> },
     ] },
   ]
   if (setup)
@@ -80,6 +82,7 @@ function App() {
       { to: "/settings/mail-log", label: "Sent e-mail", icon: <MailCheck /> },
       { to: "/settings/install", label: "Installation check", icon: <ClipboardCheck /> },
     ] })
+  groups.push(youGroup("/admin"))
   const badge = me.account?.admin_kind === "emergency"
     ? <Badge variant="destructive">Emergency account. This session is reviewed.</Badge>
     : <Badge variant="secondary">{issuer ? "Issuer" : "Admin"}</Badge>
@@ -97,7 +100,9 @@ function App() {
         <Route path="/admin/scanner-test" element={<ScannerTest />} />
         {!issuer && <Route path="/admin/log" element={<AuditLog />} />}
         {!issuer && <Route path="/admin/reports" element={<SecurityReports />} />}
-        <Route path="/admin/security" element={<SecurityPage />} />
+        <Route path="/admin/account" element={<SecurityPage />} />
+        <Route path="/admin/agreements" element={<AgreementsPage />} />
+        <Route path="/admin/about" element={<AboutPage />} />
         <Route path="/admin/secdash" element={<SecurityDashboard />} />
         {setup && (
           <>

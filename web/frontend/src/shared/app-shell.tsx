@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
-import { LogOut, ShieldCheck, Timer } from "lucide-react"
+import { FileCheck, Info, LogOut, ShieldCheck, Timer, UserRound } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -15,6 +15,13 @@ import { CompanyLogo } from "@/lib/branding"
 
 export type NavItem = { to: string; label: string; icon: ReactNode }
 export type NavGroup = { label: string; items: NavItem[] }
+
+/** The last group in every menu, on both sites. base is /user, /customer or /admin; the pages are in shared/. */
+export const youGroup = (base: string): NavGroup => ({ label: "You and SISAL", items: [
+  { to: `${base}/account`, label: "My account", icon: <UserRound /> },
+  { to: `${base}/agreements`, label: "What I have agreed to", icon: <FileCheck /> },
+  { to: `${base}/about`, label: "About this system", icon: <Info /> },
+] })
 
 /** The first letters of the first two names. */
 function initials(name: string) {

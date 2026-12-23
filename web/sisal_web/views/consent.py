@@ -1,0 +1,51 @@
+"""The consent page behind the link in the e-mail or the QR code at the desk. Public host, no sign-in.
+
+The link holds 192 random bits after the #. The page sends them in the body, so they never end up in an address or a log.
+The answer says which card it is about, but never the holder's name or anything else about them."""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from .. import consent
+
+router = APIRouter(prefix="/api/consent", tags=["consent"])
+
+
+class LinkIn(BaseModel):
+    """The secret from the link."""
+    link: str = Field(min_length=20, max_length=64)
+
+
+class AnswerIn(LinkIn):
+    """The holder's answer to each part. Both false after a yes is a withdrawal."""
+    gdpr: bool
+    ssl: bool
+    lang: str = Field(pattern="^(sv|en)$")
+
+
+def _card(request: Request, link: str):
+    """The card behind a link. At most 30 tries a minute per address."""
+    if not request.app.state.scan_limiter.hit(f"consent:{request.state.ip}"):
+        raise HTTPException(429, "Too many tries. Wait a minute")
+    try:
+        return request.app.state.repo.card_by_consent_link(link)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+
+
+@router.post("/view")
+def view(body: LinkIn, request: Request):
+    """The text in both languages, and the latest answer. Reading it answers nothing."""
+    r = request.app.state.repo
+    card = _card(request, body.link)
+    state = {k: v for k, v in r.consent_state(card).items() if k != "witness"}      # no staff names on a public page
+    return {"card_no": card.card_no, "design": card.design, "state": state,
+            "text": {lang: r.consent_text(card, lang) for lang in consent.LANGS}}
+
+
+@router.post("/answer")
+def answer(body: AnswerIn, request: Request):
+    """Save the answer with the card."""
+    r = request.app.state.repo
+    return r.answer_consent(_card(request, body.link), body.gdpr, body.ssl, body.lang, "link")

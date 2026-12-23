@@ -251,6 +251,8 @@ class PolicyIn(BaseModel):
     guest_max_days: int = 30                # the longest visit
     host_preregister: bool = True           # employees may pre-register their own guests
     guest_scan: bool = False                # guests are checked in by scanning the ticket, and out by the card
+    consent_gdpr: bool = True               # hand-over needs the holder's consent under the GDPR
+    consent_ssl: bool = True                # hand-over needs the holder's consent to security vetting
 
 
 @router.post("/policy")

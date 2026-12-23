@@ -4,7 +4,7 @@ Photos, card designs and the ID cards themselves, from order to destruction.
 
 | | |
 |---|---|
-| Runs in | Central database, script 11 of 22 |
+| Runs in | Central database, script 11 |
 | Needs | [admin_accounts](admin_accounts.md) |
 | Data classes added | `photo`, `card` |
 | Next | [card_zones](card_zones.md) |

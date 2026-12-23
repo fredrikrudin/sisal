@@ -4,7 +4,7 @@ Role hierarchy, forbidden role combinations, approval in steps, and what access 
 
 | | |
 |---|---|
-| Runs in | Central database, script 4 of 22 |
+| Runs in | Central database, script 4 |
 | Needs | [service_layer](service_layer.md) |
 | Next | [holder_identities](holder_identities.md) |
 

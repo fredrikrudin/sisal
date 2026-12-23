@@ -1,7 +1,7 @@
-/** Sign-in and security, the same page on both sites: passkeys, authenticator app and recent changes. */
+/** My account, the same page on both sites: password, passkeys, authenticator app and recent changes. */
 
 import { useState } from "react"
-import { Fingerprint, Plus, Smartphone, Trash2 } from "lucide-react"
+import { Fingerprint, KeyRound, Plus, Smartphone, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -24,6 +24,8 @@ export function SecurityPage() {
   const [code, setCode] = useState("")
   const [confirm, setConfirm] = useState<(() => Promise<unknown>) | null>(null)
   const [stepCode, setStepCode] = useState("")
+  const [pw, setPw] = useState<{ current: string; new: string; again: string } | null>(null)
+  const [done, setDone] = useState(false)
   const isAdmin = me?.account?.kind === "admin"
 
   async function run(fn: () => Promise<unknown>) {
@@ -57,9 +59,15 @@ export function SecurityPage() {
 
   return (
     <>
-      <PageHeader title="Sign-in and security" description="Your second factors. Keep at least two, so a lost key does not lock you out." />
+      <PageHeader title="My account" description={`Signed in as ${me?.account?.username ?? ""}. Keep at least two sign-in methods, so a lost key does not lock you out.`} />
       <ErrorNote message={error} />
       <div className="grid gap-6">
+        {me?.mfa?.password && (
+          <Section title="Password" description="You need your current password, and you are signed out everywhere else."
+            action={<Button size="sm" variant="outline" onClick={() => { setDone(false); void guarded(async () => { setPw({ current: "", new: "", again: "" }) }) }}><KeyRound /> Change password</Button>}>
+            {done && <p role="status" className="text-success text-sm">Your password is changed.</p>}
+          </Section>
+        )}
         <Section title="Passkeys" description="Phishing-resistant. A passkey with PIN or fingerprint counts as two factors."
           action={<Button size="sm" onClick={() => void guarded(async () => { setName(""); setAdding(true) })}><Plus /> Add passkey</Button>}>
           {me?.mfa?.passkeys.length ? (
@@ -134,6 +142,27 @@ export function SecurityPage() {
               </div>
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!pw} onOpenChange={(o) => { if (!o) { setPw(null); setError(null) } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change password</DialogTitle>
+            <DialogDescription>At least 12 characters. A few unrelated words are easy to remember.</DialogDescription>
+          </DialogHeader>
+          {pw && (
+            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api.post("/api/auth/password", { current: pw.current, new: pw.new }); setPw(null); setDone(true) }) }}>
+              <ErrorNote message={error} />
+              <input type="text" autoComplete="username" value={me?.account?.username ?? ""} readOnly hidden />
+              {([["current", "Current password", "current-password"], ["new", "New password", "new-password"], ["again", "New password again", "new-password"]] as const).map(([k, label, auto]) => (
+                <div key={k} className="grid gap-2"><Label htmlFor={`pw-${k}`}>{label}</Label>
+                  <Input id={`pw-${k}`} type="password" autoComplete={auto} maxLength={200} value={pw[k]} onChange={(e) => setPw({ ...pw, [k]: e.target.value })} /></div>
+              ))}
+              {pw.again && pw.again !== pw.new && <p className="text-destructive text-sm">The two new passwords are not the same.</p>}
+              <DialogFooter><Button type="submit" disabled={!pw.current || !pw.new || pw.new !== pw.again}>Change password</Button></DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
 

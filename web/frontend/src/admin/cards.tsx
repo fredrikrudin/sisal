@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bits"
+import { ConsentBox, type CardConsent } from "./consent"
 import { LicenceCheck } from "./licence"
 import { VisitFacts, type Visit } from "./visit"
 import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
@@ -23,7 +24,7 @@ export type AdminCard = {
   layout: CardLayout; frozen: boolean; may_print: boolean; print_blockers: string[]; may_approve: boolean; may_hand_over: boolean
   visit: Visit | null                  // guests only
   note: string | null; held: boolean; report: { id: number; status: string } | null
-}
+} & CardConsent
 
 const statusText: Record<string, string> = {
   ordered: "Ordered", approved: "Ready to print", produced: "Printed", active: "In use", ended: "Ended",
@@ -54,7 +55,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
   return (
     <>
       <Dialog open={cardId !== null} onOpenChange={(o) => { if (!o) { setIdCheck(""); setErr(null); onClose() } }}>
-        <DialogContent className="sm:max-w-3xl">
+        <DialogContent className="max-h-[94vh] overflow-y-auto sm:max-w-3xl">
           {!c ? <Loading /> : (
             <>
               <DialogHeader>
@@ -74,6 +75,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
               )}
               {c.visit && <VisitFacts visit={c.visit} />}
               <CardPreview layout={c.layout} />
+              {c.status !== "ended" && <ConsentBox key={c.id} cardId={c.id} card={c} onChanged={async () => { await reload(); onChanged?.() }} />}
               {!c.may_print && c.status !== "active" && c.status !== "ended" && (
                 <Alert><ShieldAlert /><AlertDescription>Cannot print yet: {c.print_blockers.join(". ")}.</AlertDescription></Alert>
               )}
@@ -95,7 +97,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
                 {c.may_approve && <Button variant="outline" onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/approve`))}><Check /> {c.visit?.zones_waiting.length ? "Approve card and access" : "Approve order"}</Button>}
                 {c.may_print && <Button variant={c.may_hand_over ? "outline" : "default"} onClick={() => void print()}><Printer /> {c.print_count ? "Print again" : "Print card"}</Button>}
                 {c.may_hand_over && (
-                  <Button disabled={!idCheck} onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/hand-over`, { id_check: idCheck }))}>
+                  <Button disabled={!idCheck || !!c.consent_missing} onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/hand-over`, { id_check: idCheck }))}>
                     <UserCheck /> Hand over and activate
                   </Button>
                 )}
@@ -129,7 +131,7 @@ export function CardQueue() {
                 <TableCell><StatusBadge status={c.status} label={statusText[c.status]} />
                   {c.held && <Badge variant="destructive" className="ml-1.5">Held</Badge>}</TableCell>
                 <TableCell className="text-muted-foreground text-sm">
-                  {c.held && !c.may_approve ? "Held: an admin must approve" : c.may_approve ? (c.held ? "Release the held card" : "Approve the order") : c.may_print && !c.print_count ? "Print" : c.may_hand_over ? "Hand over with ID check" : c.print_blockers[0] ?? "Someone else must approve"}
+                  {c.held && !c.may_approve ? "Held: an admin must approve" : c.may_approve ? (c.held ? "Release the held card" : "Approve the order") : c.may_print && !c.print_count ? "Print" : c.may_hand_over ? (c.consent_missing ? "Ask the holder for consent" : "Hand over with ID check") : c.print_blockers[0] ?? "Someone else must approve"}
                 </TableCell>
                 <TableCell className="text-right"><Button variant="ghost" size="sm"><Eye /> Open</Button></TableCell>
               </TableRow>

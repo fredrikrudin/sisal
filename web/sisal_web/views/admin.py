@@ -4,9 +4,9 @@ from datetime import date
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import mailer
+from .. import consent, mailer
 from ..deps import Caller, admin_caller, full_admin_caller
-from ..repo import qr_path, last_day, now, today
+from ..repo import clean_email, last_day, now, qr_path, today
 
 router = APIRouter(prefix="/api/admin")
 SCANNER_TEST = "SISAL-TEST:https://sisal.test/0123456789/azqwyAZQWY_?&"
@@ -21,7 +21,8 @@ def _person(r, p, full=False, issuer=False):
         v = r.last_visit(p.id)
         out["visit"] = _visit(r, v) if v else None
         out["cards"] = [{"id": c.id, "card_no": c.card_no, "status": c.status, "design": c.design, "kind": c.kind,
-                         "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason} for c in r.cards_of(p.id)]
+                         "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason,
+                         "consent": r.consent_state(c)["status"]} for c in r.cards_of(p.id)]
         out["rights"] = [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)]
         out["events"] = [{"at": e.at.isoformat(), "door": e.door, "result": e.result, "reason": e.reason}
                          for e in r.events_of(p.id, 20)]
@@ -399,7 +400,10 @@ def _card_out(r, c, admin):
             "may_approve": c.status == "ordered" and admin.person_id != c.person_id
                            and (not c.held or (not r.is_issuer(admin) and admin.person_id != c.ordered_by))
                            and (admin.person_id != c.ordered_by or (not r.needs_second_for_card(c.person_id) and not c.held)),
-            "may_hand_over": c.status == "produced" and admin.person_id != c.person_id}
+            "may_hand_over": c.status == "produced" and admin.person_id != c.person_id,
+            "consent": r.consent_state(c), "consent_missing": r.consent_missing(c), "consent_history": [
+                {"at": x["at"].isoformat(), "gdpr": x["gdpr"], "ssl": x["ssl"], "withdrawn": x["withdrawn"], "how": x["how"],
+                 "witness": x["witness"], "version": x["version"]} for x in c.consents]}
 
 
 @router.get("/cards")
@@ -498,7 +502,7 @@ class GuestIn(BaseModel):
 
 
 @router.post("/guests")
-def register_guest(body: GuestIn, request: Request, c: Caller = Depends(admin_caller)):
+def register_guest(body: GuestIn, request: Request, tasks: BackgroundTasks, c: Caller = Depends(admin_caller)):
     """Register a guest with a temporary card and access. The rules are in DemoRepo.register_guest()."""
     r = request.app.state.repo
     try:
@@ -510,6 +514,7 @@ def register_guest(body: GuestIn, request: Request, c: Caller = Depends(admin_ca
         raise HTTPException(403, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
+    tasks.add_task(mailer.guest_consent, r, v.person_id)
     return _visit(r, v)
 
 
@@ -519,11 +524,12 @@ class ArrivedIn(BaseModel):
 
 
 @router.post("/guests/{vid}/arrived")
-def guest_arrived(vid: int, body: ArrivedIn, request: Request, c: Caller = Depends(admin_caller)):
+def guest_arrived(vid: int, body: ArrivedIn, request: Request, tasks: BackgroundTasks, c: Caller = Depends(admin_caller)):
     """A pre-registered guest is at the desk: order the card and give the access."""
     r = request.app.state.repo
     try:
-        r.guest_arrived(vid, c.account, body.plate)
+        card = r.guest_arrived(vid, c.account, body.plate)
+        tasks.add_task(mailer.guest_consent, r, card.person_id)
         return _visit(r, r.visit(vid, c.account))
     except LookupError as e:
         raise HTTPException(404, str(e))
@@ -617,6 +623,69 @@ def card_print(card_id: int, request: Request, c: Caller = Depends(admin_caller)
     r = request.app.state.repo
     layout = _card_action(lambda: r.print_card(card_id, c.account))
     return {"layout": layout, "print_count": r.card(card_id).print_count}
+
+
+# ---- consent from the holder
+def _consent_card(r, card_id, admin):
+    """The card, for an admin who may handle it. Raises LookupError or PermissionError."""
+    card = r.card(card_id)
+    if not r.in_scope(admin, card.person_id):
+        raise LookupError("No such card")
+    if admin.person_id == card.person_id:
+        raise PermissionError("Nobody can handle their own card")
+    return card
+
+
+@router.get("/cards/{card_id}/consent")
+def consent_text(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    """The text in both languages, to show on the desk's screen, and the guest's address if there is one."""
+    r = request.app.state.repo
+    card = _card_action(lambda: _consent_card(r, card_id, c.account))
+    v = r.open_visit(card.person_id)
+    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card), "email": r.visit_contacts(v)["guest_email"] if v else None,
+            "text": {lang: r.consent_text(card, lang) for lang in consent.LANGS}}
+
+
+class ConsentIn(BaseModel):
+    """The holder's own answer to each part, given on the desk's screen."""
+    gdpr: bool
+    ssl: bool
+    lang: str = Field(pattern="^(sv|en)$")
+
+
+@router.post("/cards/{card_id}/consent")
+def consent_answer(card_id: int, body: ConsentIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Save the answer. The signed-in admin is recorded as the witness."""
+    r = request.app.state.repo
+    _card_action(lambda: r.answer_consent(_consent_card(r, card_id, c.account), body.gdpr, body.ssl, body.lang, "desk", c.account))
+    return _card_out(r, r.card(card_id), c.account)
+
+
+@router.post("/cards/{card_id}/consent/link")
+def consent_link(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
+    """A new link as a QR code, for the holder's own phone."""
+    r = request.app.state.repo
+    url = _card_action(lambda: r.new_consent_link(_consent_card(r, card_id, c.account)))
+    r.log(c.account.username, "consent link shown", r.card(card_id).card_no)
+    return {"qr": qr_path(url)}
+
+
+class ConsentMailIn(BaseModel):
+    """Where to send it. The address is used once and not saved."""
+    to: str = Field(max_length=254)
+
+
+@router.post("/cards/{card_id}/consent/mail")
+def consent_mail(card_id: int, body: ConsentMailIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Send the text and a link to the holder. Waits for the mail server, so the desk sees whether it went."""
+    r = request.app.state.repo
+    card = _card_action(lambda: _consent_card(r, card_id, c.account))
+    if card.status == "ended":
+        raise HTTPException(400, "The card has ended")
+    to = _card_action(lambda: clean_email(body.to, "the card holder"))
+    out = mailer.send_consent(r, card, to)
+    r.log(c.account.username, "consent e-mail", f"{card.card_no}: {out}")
+    return {"status": out}
 
 
 class HandOverIn(BaseModel):
