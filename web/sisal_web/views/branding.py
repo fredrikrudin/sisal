@@ -1,5 +1,5 @@
 """Company name and logo. Anyone may read them (the sign-in page shows the logo);
-only an admin with the setup right may change them (admin host, passkey)."""
+only an admin of every site with the setup right may change them (admin host, passkey)."""
 from __future__ import annotations
 
 import base64
@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from ..branding import make_logo
-from ..deps import Caller, settings_caller
+from ..deps import Caller, org_settings_caller
 
 public = APIRouter(prefix="/api/branding", tags=["branding"])
 setup = APIRouter(prefix="/api/settings/branding", tags=["branding"])
@@ -49,7 +49,7 @@ class BrandingIn(BaseModel):
 
 
 @setup.post("")
-def update(body: BrandingIn, request: Request, c: Caller = Depends(settings_caller)):
+def update(body: BrandingIn, request: Request, c: Caller = Depends(org_settings_caller)):
     """Change the company name, the scale and the card style."""
     r = request.app.state.repo
     r.card_text["company"] = body.company.strip()
@@ -64,7 +64,7 @@ class LogoIn(BaseModel):
 
 
 @setup.post("/logo")
-def upload(body: LogoIn, request: Request, c: Caller = Depends(settings_caller)):
+def upload(body: LogoIn, request: Request, c: Caller = Depends(org_settings_caller)):
     """Replace the logo. The file is decoded and encoded again, see branding.py."""
     r = request.app.state.repo
     try:
@@ -77,7 +77,7 @@ def upload(body: LogoIn, request: Request, c: Caller = Depends(settings_caller))
 
 
 @setup.post("/logo/delete")
-def delete(request: Request, c: Caller = Depends(settings_caller)):
+def delete(request: Request, c: Caller = Depends(org_settings_caller)):
     """Remove the logo. The company name is shown instead."""
     r = request.app.state.repo
     if not r.logo:

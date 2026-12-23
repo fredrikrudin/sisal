@@ -12,7 +12,7 @@ import smtplib
 import socket
 import ssl
 import stat
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -216,12 +216,16 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dic
 
     # people and policy
     admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin"]
-    setup = [a for a in admins if a.may_setup and a.passkeys]
-    c.append(_check("admins", "Admins", "Admins with the setup right", PASS if len(setup) >= 2 else WARN,
+    setup = [a for a in admins if a.may_setup and a.passkeys and repo.everywhere(a) and a.in_use]
+    c.append(_check("admins", "Admins", "Admins with the setup right for every site", PASS if len(setup) >= 2 else WARN,
                     f"{len(setup)} with a passkey", "" if len(setup) >= 2 else "Have at least two, so nobody is alone with the keys"))
     nokey = [a.username for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and not a.passkeys]
     c.append(_check("admin-passkeys", "Admins", "Admins without a passkey", WARN if nokey else PASS,
                     ", ".join(nokey) or "None", "Give them an enrolment code, or disable the accounts" if nokey else ""))
+    soon = sorted((a.admin_until, a.username) for a in repo.accounts.values() if a.kind == "admin" and a.status == "active"
+                  and a.admin_until and a.admin_until <= (datetime.now(timezone.utc) + timedelta(days=30)).date())
+    c.append(_check("admin-ends", "Admins", "Admin rights that end within 30 days", WARN if soon else PASS,
+                    ", ".join(f"{u} {d}" for d, u in soon) or "None", "Give a new right under Settings > Admin rights" if soon else ""))
     open_em = [x for x in repo.emergency_sessions if not x["reviewed_by"]]
     c.append(_check("emergency", "Admins", "Emergency sign-ins not reviewed", WARN if open_em else PASS, str(len(open_em)),
                     "Review them under Settings > Admin rights" if open_em else ""))
@@ -231,13 +235,15 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dic
     c.append(_check("demo-secrets", "Installation", "Demo codes and keys", (WARN if demo else FAIL) if demo_left else PASS,
                     "Demo enrolment codes or the demo verification key still work" if demo_left else "None left",
                     "Revoke the demo verification key and let demo codes expire" if demo_left else ""))
-    off = [n for n, k in (("card orders", "second_approver_cards"), ("issuer access", "second_approver_access"),
-                          ("guests", "second_approver_guests")) if not repo.policy[k]]
+    kinds = (("card orders", "second_approver_cards"), ("issuer access", "second_approver_access"), ("guests", "second_approver_guests"))
+    off = [n for n, k in kinds if not repo.policy[k]] \
+        + [f"{n} at {site}" for site in sites for n, k in kinds if repo.policy[k] and not repo.policy_for(site)[k]]
     c.append(_check("two-person", "Policy", "Second approver", WARN if off else PASS,
-                    "Off for " + " and ".join(off) if off else "On for card orders, issuer access and guests",
+                    "Off for " + ", ".join(off) if off else "On for card orders, issuer access and guests",
                     "Turn it on under Settings > Security policy" if off else ""))
-    if repo.policy.get("issuer_enrolment"):
-        c.append(_check("issuer-enrol", "Policy", "Issuers may issue enrolment codes", INFO, "On (user accounts at their own site)"))
+    codes = [x for x in sites if repo.policy_for(x)["issuer_enrolment"]]
+    if codes:
+        c.append(_check("issuer-enrol", "Policy", "Issuers may issue enrolment codes", INFO, f"For user accounts at {', '.join(codes)}"))
     placeholders = [n for k, v, n in (("company", "COMPANY", "company name"), ("lost_phone", "+46 10 000 00 00", "lost-card phone")) if repo.card_text.get(k) == v]
     c.append(_check("card-text", "Cards", "Company details on the card", WARN if placeholders else PASS,
                     "Still the sample " + " and ".join(placeholders) if placeholders else "Set",

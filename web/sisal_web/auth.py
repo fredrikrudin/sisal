@@ -133,8 +133,8 @@ def _fail(st, acc: Account | None, why: str) -> None:
 
 
 def _usable(acc: Account | None, portal: str) -> bool:
-    """May this account sign in on this site now? Active, right kind and not locked."""
-    return bool(acc and acc.status == "active" and acc.kind in KINDS[portal]
+    """May this account sign in on this host now? Active, right kind, not locked, and an admin right that has not ended."""
+    return bool(acc and acc.in_use and acc.kind in KINDS[portal]
                 and not (acc.locked_until and acc.locked_until > now()))
 
 
@@ -159,7 +159,8 @@ def me(request: Request):
     if acc and s.stage in ("full", "enroll"):
         out["account"] = {"username": acc.username, "kind": acc.kind, "name": st.repo.name(acc.person_id),
                           "may_setup": acc.may_setup and acc.admin_role == "admin", "admin_kind": acc.admin_kind,
-                          "admin_role": acc.admin_role if acc.kind == "admin" else None, "scope_site": acc.scope_site,
+                          "admin_role": acc.admin_role if acc.kind == "admin" else None, "every_site": acc.kind == "admin" and st.repo.everywhere(acc),
+                          "sites": st.repo.site_names(acc) if acc.kind == "admin" else None,
                           "org": st.repo.orgs[acc.org_id].name if acc.org_id else None}
         out["mfa"] = {"totp": bool(acc.totp_enc), "password": bool(acc.password_hash),
                       "passkeys": [{"id": bytes_to_base64url(p.credential_id), "name": p.name,

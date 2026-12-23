@@ -1,10 +1,14 @@
 """Setup/settings view: places, zones, doors, access groups, card designs, identity
-providers, admin rights, sites and security policy. Admin host, passkey, and may_setup."""
+providers, admin rights, sites and security policy. Admin host, passkey, and may_setup.
+
+An admin of some sites sees and changes what belongs to those sites. What is the same everywhere (directories, database,
+installation check, the default policy, emergency sign-ins) needs org_settings_caller."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import install
-from ..deps import Caller, settings_caller
+from ..deps import Caller, org_settings_caller, settings_caller
+from ..sites import PLACE_KINDS, ROOT
 
 router = APIRouter(prefix="/api/settings")
 
@@ -12,12 +16,122 @@ router = APIRouter(prefix="/api/settings")
 @router.get("")
 def everything(request: Request, c: Caller = Depends(settings_caller)):
     """The data behind most of the settings pages, in one answer."""
+    r, a, every = request.app.state.repo, c.account, request.app.state.repo.everywhere(c.whole)
+    inside = lambda place: r.place_in_scope(a, place)
+    return {"locations": [{**l, "site": r.site_of(l["name"])} for l in r.locations if l["name"] == ROOT or inside(l["name"])],
+            "zones": [z for z in r.zones() if not z.get("site") or inside(z["site"])],
+            "doors": [{**d, "site": r.site_of(d["place"])} for d in r.doors if inside(d["place"])],
+            "groups": [g for g in r.groups if inside(g["site"])],
+            "designs": r.designs, "providers": r.providers,
+            "admin_rights": [_right(r, c.whole, g) for g in r.rights_for(a)], "place_kinds": PLACE_KINDS,
+            "sites": [{**s, "last_sync": s["last_sync"].isoformat() if s["last_sync"] else None} for s in r.sites if inside(s["name"])],
+            "emergency_sessions": [{**s, "at": s["at"].isoformat()} for s in r.emergency_sessions] if every else [],
+            "policy": {**r.policy, "issuer_zones": r.issuer_zones}, "every_site": every, "my_sites": r.site_names(c.whole)}
+
+
+def _right(r, admin, g):
+    """An admin right for JSON, with the holder's name and what this admin may do with it. The repo checks again."""
+    a, giver = r.account_by_username(g["account"]), r.account_by_username(g["given_by"])
+    mine = bool(a and r.covers(admin, g["sites"]) and r.covers(admin, a.scope_sites) and a.person_id != admin.person_id)
+    return {**g, "person": r.name(a.person_id) if a else None, "account_status": a.status if a else "removed",
+            "may_change": mine and g["status"] != "ended",
+            "may_confirm": mine and g["status"] == "waiting" and not (giver and giver.person_id == admin.person_id)}
+
+
+def _run(fn):
+    """Run a change, and turn its errors into HTTP answers."""
+    try:
+        return fn()
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ---- sites, places and zones
+class SiteIn(BaseModel):
+    """code is the three letters of the site."""
+    name: str = Field(max_length=60)
+    code: str = Field(max_length=3)
+
+
+@router.post("/sites")
+def add_site(body: SiteIn, request: Request, c: Caller = Depends(org_settings_caller)):
+    """Add a site."""
+    return _run(lambda: request.app.state.repo.add_site(c.whole, body.name, body.code))
+
+
+class PlaceIn(BaseModel):
+    """parent is the site or place that it lies in. zone is the zone of the place itself, if it has one."""
+    name: str = Field(max_length=60)
+    parent: str = Field(max_length=60)
+    kind: str = Field(max_length=20)
+    zone: str | None = Field(default=None, max_length=60)
+
+
+@router.post("/places")
+def add_place(body: PlaceIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Add a building, a room or another place at a site."""
+    return _run(lambda: request.app.state.repo.add_place(c.whole, body.name, body.parent, body.kind, body.zone))
+
+
+class ZoneIn(BaseModel):
+    """Without site, the zone is shared by every site. card is the letter on the card. issuers: they may give it."""
+    name: str = Field(max_length=60)
+    site: str | None = Field(default=None, max_length=60)
+    card: str | None = Field(default=None, max_length=1)
+    mfa: bool = False
+    issuers: bool = False
+
+
+@router.post("/zones")
+def add_zone(body: ZoneIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Add a zone for one site, or a shared one."""
+    return _run(lambda: request.app.state.repo.add_zone(c.whole, body.name, body.site, body.card, body.mfa, body.issuers))
+
+
+class ZoneNameIn(BaseModel):
+    """A site's own zone."""
+    name: str = Field(max_length=60)
+
+
+@router.post("/zones/remove")
+def remove_zone(body: ZoneNameIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Remove a site's own zone that nothing uses."""
+    _run(lambda: request.app.state.repo.remove_zone(c.whole, body.name))
+    return {"ok": True}
+
+
+# ---- settings of one site
+@router.get("/site-policy")
+def site_policy(request: Request, c: Caller = Depends(settings_caller), site: str = Query(max_length=60)):
+    """What applies at a site, the default, and which settings the site has of its own."""
+    return _run(lambda: request.app.state.repo.site_policy_view(c.whole, site))
+
+
+class SitePolicyIn(BaseModel):
+    """Only what is sent is changed. null goes back to the default."""
+    model_config = {"extra": "forbid"}
+    site: str = Field(max_length=60)
+    second_approver_cards: bool | None = None
+    second_approver_access: bool | None = None
+    second_approver_guests: bool | None = None
+    issuer_enrolment: bool | None = None
+    issuer_guests: bool | None = None
+    host_preregister: bool | None = None
+    guest_scan: bool | None = None
+    guest_max_days: int | None = None
+    issuer_zones: list[str] | None = Field(default=None, max_length=50)
+
+
+@router.post("/site-policy")
+def set_site_policy(body: SitePolicyIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Change settings for one site. An admin of the site can only make them stricter."""
     r = request.app.state.repo
-    return {"locations": r.locations, "zones": r.zones(), "doors": r.doors, "groups": r.groups,
-            "designs": r.designs, "providers": r.providers, "admin_rights": r.admin_rights,
-            "sites": [{**s, "last_sync": s["last_sync"].isoformat()} for s in r.sites],
-            "emergency_sessions": [{**s, "at": s["at"].isoformat()} for s in r.emergency_sessions],
-            "policy": r.policy}
+    _run(lambda: r.set_site_policy(c.whole, body.site, body.model_dump(exclude={"site"}, exclude_unset=True)))
+    return r.site_policy_view(c.whole, body.site)
 
 
 class DirectoryIn(BaseModel):
@@ -28,8 +142,9 @@ class DirectoryIn(BaseModel):
 
 @router.get("/permits")
 def permits(request: Request, c: Caller = Depends(settings_caller)):
-    """Driver permit levels per site and company."""
-    return request.app.state.repo.permit_owners()
+    """Driver permit levels per site and company. An admin of some sites sees those sites."""
+    r = request.app.state.repo
+    return [o for o in r.permit_owners() if r.permit_owner_in_scope(c.account, o["owner"])]
 
 
 class LevelIn(BaseModel):
@@ -48,7 +163,7 @@ class LevelsIn(BaseModel):
 def set_permits(owner: str, body: LevelsIn, request: Request, c: Caller = Depends(settings_caller)):
     """Set the driver permit levels of one owner."""
     try:
-        return request.app.state.repo.set_permit_levels(c.account, owner, [l.model_dump() for l in body.levels])
+        return request.app.state.repo.set_permit_levels(c.whole, owner, [l.model_dump() for l in body.levels])
     except LookupError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:
@@ -56,13 +171,13 @@ def set_permits(owner: str, body: LevelsIn, request: Request, c: Caller = Depend
 
 
 @router.get("/directories")
-def directories(request: Request, c: Caller = Depends(settings_caller)):
+def directories(request: Request, c: Caller = Depends(org_settings_caller)):
     """Entra ID tenant and AD domain per organisation (own company and partners). People inherit them."""
     return request.app.state.repo.directories()
 
 
 @router.post("/directories/{org}")
-def set_directory(org: str, body: DirectoryIn, request: Request, c: Caller = Depends(settings_caller)):
+def set_directory(org: str, body: DirectoryIn, request: Request, c: Caller = Depends(org_settings_caller)):
     """Set tenant ID and AD domain. org is 'own' or a partner's id."""
     try:
         return request.app.state.repo.set_directory(c.account, org, body.tenant_id, body.ad_domain)
@@ -74,13 +189,13 @@ def set_directory(org: str, body: DirectoryIn, request: Request, c: Caller = Dep
 
 # ---- database, e-mail and the installation check
 @router.get("/database")
-def database(request: Request, c: Caller = Depends(settings_caller)):
+def database(request: Request, c: Caller = Depends(org_settings_caller)):
     """Read only: the connection comes from the server's environment, never from a browser."""
     return install.db_config(request.app.state.settings)
 
 
 @router.post("/database/test")
-def database_test(request: Request, c: Caller = Depends(settings_caller)):
+def database_test(request: Request, c: Caller = Depends(org_settings_caller)):
     """Connect as both logins and check TLS and roles. Logged."""
     s = request.app.state.settings
     request.app.state.repo.log(c.account.username, "database connection tested")
@@ -104,6 +219,12 @@ class SmtpIn(BaseModel):
     from_name: str | None = Field(default="SISAL", max_length=100, pattern=r"^[^<>\r\n\"]*$")
 
 
+def _own_site(r, c, site):
+    """Refuse the mail server of another site, and the default for an admin of some sites."""
+    if site is None and not r.everywhere(c.whole) or site is not None and site not in r.site_names(c.whole):
+        raise HTTPException(404, "No such site")
+
+
 def _smtp(r, site):
     """The settings for JSON. For a site without a server of its own, uses_default is true and the values are the default's."""
     return install.smtp_public(r.smtp_for(site)) | {"site": site, "uses_default": site is not None and site not in r.site_smtp}
@@ -112,14 +233,15 @@ def _smtp(r, site):
 @router.get("/smtp")
 def smtp(request: Request, site: str | None = Query(default=None, max_length=100), c: Caller = Depends(settings_caller)):
     """The default e-mail settings, or a site's. The password is never included, only whether there is one."""
+    _own_site(request.app.state.repo, c, site)
     return _smtp(request.app.state.repo, site)
 
 
 @router.get("/smtp/sites")
 def smtp_sites(request: Request, c: Caller = Depends(settings_caller)):
-    """Every site, and whether it has a mail server of its own."""
+    """The admin's sites, and whether each has a mail server of its own."""
     r = request.app.state.repo
-    return [{"site": l["name"], "own": l["name"] in r.site_smtp} for l in r.locations if l.get("code")]
+    return [{"site": s, "own": s in r.site_smtp} for s in r.site_names(c.account)]
 
 
 @router.post("/smtp")
@@ -129,7 +251,7 @@ def set_smtp(body: SmtpIn, request: Request, c: Caller = Depends(settings_caller
         raise HTTPException(400, "Give the sender address")
     r = request.app.state.repo
     try:
-        r.set_smtp(c.account, body.model_dump(exclude={"site"}), body.site)
+        r.set_smtp(c.whole, body.model_dump(exclude={"site"}), body.site)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:
@@ -147,7 +269,7 @@ def smtp_use_default(body: SmtpSiteIn, request: Request, c: Caller = Depends(set
     """Delete a site's own mail server, so that it uses the default."""
     r = request.app.state.repo
     try:
-        r.use_default_smtp(c.account, body.site)
+        r.use_default_smtp(c.whole, body.site)
     except LookupError as e:
         raise HTTPException(404, str(e))
     return _smtp(r, body.site)
@@ -163,7 +285,8 @@ class SmtpTestIn(BaseModel):
 def smtp_test(body: SmtpTestIn, request: Request, c: Caller = Depends(settings_caller)):
     """Connect to the mail server, and send a test mail if there is an address. Logged, without the address."""
     r = request.app.state.repo
-    r.log(c.account.username, "e-mail tested", f"{body.site or 'default'}, " + ("with a test mail" if body.to else "connection only"))
+    _own_site(r, c, body.site)
+    r.log(c.account.username, "e-mail tested", f"{body.site or 'default'}, " + ("with a test mail" if body.to else "connection only"), site=body.site)
     cfg = r.smtp_for(body.site)
     out = install.smtp_test(cfg, r.smtp_password(body.site), body.to)
     if body.to:
@@ -178,13 +301,14 @@ def mail_log(request: Request, c: Caller = Depends(settings_caller)):
     from datetime import timedelta
     from ..repo import now
     r = request.app.state.repo
-    week = [m for m in r.mail_log if m["at"] > now() - timedelta(days=7)]
-    return {"set_up": bool(r.smtp.get("host")) or all(l["name"] in r.site_smtp for l in r.locations if l.get("code")), "week": {k: sum(m["status"] == k for m in week) for k in ("sent", "failed", "no_address", "not_set_up")},
-            "mails": [{**m, "at": m["at"].isoformat()} for m in reversed(r.mail_log)][:200]}
+    mails = [m for m in r.mail_log if r.everywhere(c.account) or m["site"] in r.site_names(c.account)]
+    week = [m for m in mails if m["at"] > now() - timedelta(days=7)]
+    return {"set_up": bool(r.smtp.get("host")) or all(s in r.site_smtp for s in r.site_names(c.account)), "week": {k: sum(m["status"] == k for m in week) for k in ("sent", "failed", "no_address", "not_set_up")},
+            "mails": [{**m, "at": m["at"].isoformat()} for m in reversed(mails)][:200]}
 
 
 @router.get("/install-check")
-def install_check(request: Request, live: bool = False, c: Caller = Depends(settings_caller)):
+def install_check(request: Request, live: bool = False, c: Caller = Depends(org_settings_caller)):
     """pass / warn / fail / info for each part. live=true also connects to the database and the SMTP server."""
     r = request.app.state.repo
     checks = install.run_checks(request.app.state.settings, r, live, request.app.state.log_copy)
@@ -204,31 +328,67 @@ class DoorIn(BaseModel):
 def update_door(door_id: int, body: DoorIn, request: Request, c: Caller = Depends(settings_caller)):
     """Change one door. High security keeps at least two factors and at most one hour offline."""
     r = request.app.state.repo
-    d = next((d for d in r.doors if d["id"] == door_id), None)
+    d = next((d for d in r.doors if d["id"] == door_id and r.place_in_scope(c.whole, d["place"])), None)
     if not d:
         raise HTTPException(404, "No such door")
     if d["zone"] == "High security" and (body.min_factors < 2 or body.max_offline_hours > 1):
         raise HTTPException(400, "High security doors need MFA and at most one hour offline")
     d["min_factors"], d["max_offline_hours"] = body.min_factors, body.max_offline_hours
-    r.log(c.account.username, "door changed", f"{d['name']}: {body.min_factors} factors, {body.max_offline_hours} h offline")
+    r.log(c.account.username, "door changed", f"{d['name']}: {body.min_factors} factors, {body.max_offline_hours} h offline", site=r.site_of(d["place"]))
     return d
+
+
+# ---- admin rights
+@router.get("/admin-candidates")
+def admin_candidates(request: Request, q: str = Query(min_length=2, max_length=100), c: Caller = Depends(settings_caller)):
+    """Employees who can get an admin account from this admin, by name."""
+    r = request.app.state.repo
+    have = {a.person_id for a in r.accounts.values() if a.kind == "admin" and a.status != "closed"}
+    return [{"id": p.id, "name": r.name(p.id), "home_site": p.home_site} for p in r.people.values()
+            if p.kind == "employee" and not p.blocked and p.id not in have and r.in_scope(c.whole, p.id) and q.strip().lower() in r.name(p.id).lower()][:20]
+
+
+class AdminRightIn(BaseModel):
+    """person_id for a new account. sites None means every site, also those that are added later."""
+    username: str = Field(min_length=3, max_length=40)
+    person_id: int | None = None
+    role: str = Field(pattern=r"^(admin|issuer)$")
+    setup: bool = False
+    sites: list[str] | None = Field(max_length=200)
+    days: int = Field(ge=1, le=365)
+
+
+@router.post("/admin-rights")
+def give_right(body: AdminRightIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Give someone admin rights, or change them. Anything new or wider waits for a second person."""
+    r = request.app.state.repo
+    return _right(r, c.whole, _run(lambda: r.give_admin_right(c.whole, body.role, body.setup, body.sites, body.days, body.username, body.person_id)))
 
 
 @router.post("/admin-rights/{right_id}/confirm")
 def confirm(right_id: int, request: Request, c: Caller = Depends(settings_caller)):
     """Confirm an admin right that someone else gave."""
     try:
-        request.app.state.repo.confirm_admin_right(right_id, c.account)
-    except (PermissionError, LookupError) as e:
+        request.app.state.repo.confirm_admin_right(right_id, c.whole)
+    except (PermissionError, LookupError, ValueError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True}
 
 
+@router.post("/admin-rights/{right_id}/end")
+def end_right(right_id: int, request: Request, c: Caller = Depends(settings_caller)):
+    """Take an admin right away. The account is closed and signed out at once."""
+    closed = _run(lambda: request.app.state.repo.end_admin_right(right_id, c.whole))
+    if closed:
+        request.app.state.sessions.drop_account(closed.id)
+    return {"ok": True}
+
+
 @router.post("/emergency/{sid}/review")
-def review(sid: int, request: Request, c: Caller = Depends(settings_caller)):
+def review(sid: int, request: Request, c: Caller = Depends(org_settings_caller)):
     """Mark an emergency sign-in as reviewed."""
     try:
-        request.app.state.repo.review_emergency(sid, c.account)
+        request.app.state.repo.review_emergency(sid, c.whole)
     except (PermissionError, LookupError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True}
@@ -253,45 +413,52 @@ class PolicyIn(BaseModel):
     guest_scan: bool = False                # guests are checked in by scanning the ticket, and out by the card
     consent_gdpr: bool = True               # hand-over needs the holder's consent under the GDPR
     consent_ssl: bool = True                # hand-over needs the holder's consent to security vetting
+    issuer_zones: list[str] | None = Field(default=None, max_length=50)     # what issuers may give; left out = unchanged
     log_retention_months: int | None = None # how long the security log is kept; left out = unchanged
 
 
 @router.post("/policy")
-def policy(body: PolicyIn, request: Request, c: Caller = Depends(settings_caller)):
-    """Save the security policy. Time limits apply to new sign-ins."""
+def policy(body: PolicyIn, request: Request, c: Caller = Depends(org_settings_caller)):
+    """Save the default security policy. A site can have some settings of its own, see /site-policy. Time limits apply to new sign-ins."""
     r = request.app.state.repo
     try:
-        r.update_policy(body.model_dump(exclude_none=True), c.account)
+        r.update_policy(body.model_dump(exclude_none=True), c.whole)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return r.policy
+    return {**r.policy, "issuer_zones": r.issuer_zones}
 
 
 # ------------------------------------------------- systems that may verify cards (/api/verify/v1)
 def _client(v):
     """A verification client for JSON. Never its key."""
-    return {"id": v.id, "name": v.name, "scopes": v.scopes, "created_by": v.created_by, "created_at": v.created_at.isoformat(),
+    return {"id": v.id, "name": v.name, "scopes": v.scopes, "sites": v.sites, "created_by": v.created_by, "created_at": v.created_at.isoformat(),
             "revoked": v.revoked_at is not None, "last_used": v.last_used.isoformat() if v.last_used else None, "checks": v.checks}
 
 
 @router.get("/verify-clients")
 def verify_clients(request: Request, c: Caller = Depends(settings_caller)):
-    """Every system that has, or has had, a key."""
-    return [_client(v) for v in request.app.state.repo.verify_clients]
+    """Every system that has, or has had, a key and works only at the admin's sites."""
+    r = request.app.state.repo
+    return [_client(v) for v in r.verify_clients if r.covers(c.account, v.sites)]
 
 
 class VerifyClientIn(BaseModel):
-    """reason: may also see why a card is not active."""
+    """reason: may also see why a card is not active. sites: only these; None is every site."""
     name: str = Field(min_length=3, max_length=60)
     reason: bool = False
     permit_clearance: bool = False          # may clear people for driver permit levels (a training system)
     guests: bool = False                    # may read guests with names, whom they visit and their vehicles
+    sites: list[str] | None = Field(default=None, max_length=200)
 
 
 @router.post("/verify-clients")
 def add_verify_client(body: VerifyClientIn, request: Request, c: Caller = Depends(settings_caller)):
     """The key is shown once. Only its hash is kept."""
-    v, key = request.app.state.repo.add_verify_client(body.name.strip(), (["reason"] if body.reason else []) + (["permit_clearance"] if body.permit_clearance else []) + (["guests"] if body.guests else []), c.account.username)
+    r = request.app.state.repo
+    if not r.covers(c.whole, body.sites) or (body.sites is not None and (not body.sites or any(s not in r.site_names() for s in body.sites))):
+        raise HTTPException(400, "Choose among your own sites")
+    scopes = [k for k in ("reason", "permit_clearance", "guests") if getattr(body, k)]
+    v, key = r.add_verify_client(body.name.strip(), scopes, c.account.username, sites=body.sites)
     return {**_client(v), "key": key}
 
 
@@ -300,9 +467,9 @@ def revoke_verify_client(cid: int, request: Request, c: Caller = Depends(setting
     """Stop a key at once. It cannot be turned on again."""
     from ..repo import now
     r = request.app.state.repo
-    v = next((v for v in r.verify_clients if v.id == cid and v.revoked_at is None), None)
+    v = next((v for v in r.verify_clients if v.id == cid and v.revoked_at is None and r.covers(c.whole, v.sites)), None)
     if not v:
         raise HTTPException(404, "No such client")
     v.revoked_at = now()
-    r.log(c.account.username, "verification client revoked", v.name)
+    r.log(c.account.username, "verification client revoked", v.name, site=r._one(v.sites))
     return _client(v)
