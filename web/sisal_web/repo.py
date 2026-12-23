@@ -15,13 +15,14 @@ import itertools
 import secrets
 import threading
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import consent
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
+from .seclog import RETENTION, SecurityLog
 
 now = lambda: datetime.now(timezone.utc)
 LOCAL = ZoneInfo("Europe/Stockholm")      # a visit ends when the day ends here, as in the SQL
@@ -306,7 +307,7 @@ class DemoRepo:
         self.events: list[Event] = []
         self.orgs: dict[int, Org] = {}
         self.sensitive_reads: list[dict] = []
-        self.audit: list[dict] = []
+        self.seclog = SecurityLog()         # everything log() writes; see seclog.py
         self.locations: list[dict] = []
         self.doors: list[dict] = []
         self.groups: list[dict] = []
@@ -350,7 +351,8 @@ class DemoRepo:
                        "consent_ssl": True,           # ... and to security vetting (säkerhetsskyddslagen)
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
-                       "offline_default_hours": 24, "offline_high_security_hours": 1}
+                       "offline_default_hours": 24, "offline_high_security_hours": 1,
+                       "log_retention_months": 12}    # how long the security log is kept
 
     def next_id(self) -> int:
         """A new id, unique across all kinds of object."""
@@ -402,6 +404,7 @@ class DemoRepo:
         if not p.pnr_enc:
             raise LookupError("No personnummer stored")
         self.sensitive_reads.append({"at": now(), "by": reader.username, "person": person_id, "reason": reason.strip()})
+        self.log(reader.username, "personnummer shown", f"person {person_id}", category="read")   # the reason may hold names
         v = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
         return f"{v[:8]}-{v[8:]}"
 
@@ -419,9 +422,22 @@ class DemoRepo:
                     return a, pk
         return None
 
-    def log(self, who: str, what: str, detail: str = "") -> None:
-        """Add a line to the log that admins see."""
-        self.audit.append({"at": now(), "who": who, "what": what, "detail": detail})
+    def log(self, who: str, what: str, detail: str = "", category: str = "change", result: str = "ok") -> None:
+        """Add an entry to the security log (seclog.py), which nobody can change. Write people as "person 12", never a
+        name, a personnummer or a secret."""
+        self.seclog.write(category, what, result, who, detail)
+
+    @property
+    def audit(self) -> list[dict]:
+        """The security log as plain dicts, oldest first. A copy: changing it does not change the log."""
+        return [{**asdict(e), "what": e.event} for e in self.seclog.all()]
+
+    def delete_old_log(self) -> int:
+        """Delete log entries, and personnummer readings, older than the retention time. main.py runs it every hour."""
+        months = self.policy["log_retention_months"]
+        limit = self.seclog.cutoff(months)
+        self.sensitive_reads = [x for x in self.sensitive_reads if x["at"] >= limit]
+        return self.seclog.prune(months)
 
     # ---- registering second factors (MFA enrolment)
     ID_CHECKS = ("passport", "national_id", "driving_licence")
@@ -438,7 +454,7 @@ class DemoRepo:
         """A sign-in method changed. Shown to the account holder, and written to the log. by is who did it, if not
         themselves."""
         self.factor_events.append({"account_id": acc.id, "at": now(), "what": what, "by": by or acc.username})
-        self.log(by or acc.username, what, acc.username)
+        self.log(by or acc.username, what, acc.username, category="signin")
 
     def issue_enrolment(self, acc: Account, issuer: Account | None, id_check: str, purpose: str,
                         valid: timedelta = timedelta(minutes=30), code: str | None = None) -> tuple[Enrolment, str]:
@@ -470,7 +486,7 @@ class DemoRepo:
         e = Enrolment(self.next_id(), acc.id, self._code_hash(code), issuer.username if issuer else "setup",
                       id_check, purpose, now() + valid)
         self.enrolments.append(e)
-        self.log(e.issued_by, "enrolment code issued", f"{acc.username}, {purpose}, ID checked: {id_check}")
+        self.log(e.issued_by, "enrolment code issued", f"{acc.username}, {purpose}, ID checked: {id_check}", category="signin")
         return e, code
 
     def redeem_enrolment(self, acc: Account | None, code: str) -> Enrolment | None:
@@ -483,10 +499,10 @@ class DemoRepo:
                 e.tries += 1
                 if e.tries >= 5:
                     e.used_at = now()
-                    self.log(acc.username, "enrolment code ended", "five wrong tries")
+                    self.log(acc.username, "enrolment code ended", "five wrong tries", category="signin", result="denied")
             return None
         hit.used_at = now()
-        self.log(acc.username, "enrolment code used", hit.purpose)
+        self.log(acc.username, "enrolment code used", hit.purpose, category="signin")
         return hit
 
     def finish_enrolment(self, acc: Account, e: Enrolment, keep: bytes | None) -> None:
@@ -581,7 +597,7 @@ class DemoRepo:
         if approve:
             zone = r.what.split(":", 1)[-1].strip()
             self.rights.append(Right(self.next_id(), r.person_id, zone, r.place, ends))
-        self.log(admin.username, f"request {r.status}", f"#{r.id}")
+        self.log(admin.username, f"request {r.status}", f"#{r.id}, person {r.person_id}: {r.what}, {r.place}, {r.days} days")
         return r
 
     def set_block(self, person_id: int, blocked: bool, admin: Account, reason: str = "") -> None:
@@ -756,7 +772,7 @@ class DemoRepo:
         reason = ("ok" if c.status == "active" and c.valid_to > now() and not p.blocked else
                   "blocked" if p.blocked else "expired" if c.valid_to <= now() else c.end_reason or c.status)
         self.scans.append({"card_id": c.id, "active": reason == "ok", "at": now(), "by_staff": admin.person_id})
-        self.log(admin.username, "card checked by staff", c.card_no)
+        self.log(admin.username, "card checked by staff", c.card_no, category="read")
         out = {"card_id": c.id, "active": reason == "ok", "reason": reason, "card_no": c.card_no, "kind": c.kind,
                "person_id": None, "check_out": None}
         if self.in_scope(admin, c.person_id):       # at another site: active or not and why, but not who it is
@@ -780,6 +796,7 @@ class DemoRepo:
         v = next((v for v in self.visits if v.code == code.upper()), None)
         if not v or not self.place_in_scope(admin, v.site):       # the same answer, so other sites' guests stay unknown
             raise LookupError("No visit with this ticket at your site")
+        self.log(admin.username, "guest ticket scanned", f"visit {v.id}", category="read")
         return v
 
     def photo(self, person_id: int) -> str | None:
@@ -908,7 +925,8 @@ class DemoRepo:
         held = self.keys.active.decrypt_str(p.pnr_enc, f"person.pnr_enc:{p.ref}")
         # The last ten digits: the code has no century, and no sign for someone over 100
         same = hmac.compare_digest(scanned[-10:].encode(), held[-10:].encode())
-        self.log(admin.username, "driving licence matched the person" if same else "driving licence did not match the person", f"person {person_id}")
+        self.log(admin.username, "driving licence matched the person" if same else "driving licence did not match the person",
+                 f"person {person_id}", category="read", result="ok" if same else "failed")
         return "match" if same else "other"
 
     def identity_check(self, admin: Account, person_id: int) -> dict:
@@ -922,7 +940,7 @@ class DemoRepo:
             or next((c for c in reversed(cards) if c.status == "ended"), None)
         who = lambda pid: self.name(pid) if pid in self.people else None
         accounts = [a for a in self.accounts.values() if a.person_id == person_id and a.kind != "admin"]
-        self.log(admin.username, "identity details shown", f"person {person_id}")
+        self.log(admin.username, "identity details shown", f"person {person_id}", category="read")
         return {
             "photo": self.photo(person_id) if p.photo_status == "approved" else None,
             "photo_status": p.photo_status,
@@ -1832,7 +1850,7 @@ class DemoRepo:
         self.directory_links = [x for x in self.directory_links if x["person_id"] not in gone]
         for i in gone:
             del self.people[i]
-        self.log("system", "old guest details deleted", f"{len(old)} visits, {len(gone)} guests")
+        self.log("system", "old guest details deleted", f"{len(old)} visits, {len(gone)} guests", category="system")
         return len(old)
 
     # ---- guests and vehicles, for other systems (views/verify.py)
@@ -1881,7 +1899,8 @@ class DemoRepo:
         Settings that are left out keep their value, except totp_allowed_for_users: left out means off.
         """
         limits = {"user_idle": (5, 60), "user_max": (1, 12), "admin_idle": (5, 30), "admin_max": (1, 4),
-                  "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24), "guest_max_days": (1, 365)}
+                  "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24), "guest_max_days": (1, 365),
+                  "log_retention_months": RETENTION}
         new = dict(self.policy)
         for k, (lo, hi) in limits.items():
             if k in values:
@@ -1894,8 +1913,10 @@ class DemoRepo:
                   "host_preregister", "guest_scan", "consent_gdpr", "consent_ssl"):
             if k in values:
                 new[k] = bool(values[k])
-        self.policy = new
-        self.log(admin.username, "security settings changed")
+        old, self.policy = self.policy, new
+        self.seclog.shorten(old["log_retention_months"], new["log_retention_months"])
+        self.log(admin.username, "security settings changed",
+                 ", ".join(f"{k}: {old.get(k)} -> {v}" for k, v in new.items() if old.get(k) != v) or "nothing new")
 
 
 def _zones(self) -> list[dict]:

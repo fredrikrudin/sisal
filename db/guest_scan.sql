@@ -1,6 +1,6 @@
 -- Documentation: guest_scan.md
 -- CENTRAL database: check guests in by scanning their ticket, and out by scanning their card (PostgreSQL 15+)
--- Run after consent.sql, as the owner of the tables.
+-- Run after security_log.sql, as the owner of the tables.
 BEGIN;
 ALTER TABLE guest_policy ADD guest_scan boolean NOT NULL DEFAULT false;      -- off until an admin turns it on
 GRANT UPDATE (guest_scan) ON guest_policy TO app_admin;

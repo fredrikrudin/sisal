@@ -11,6 +11,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from .config import Settings
+from .seclog import Origin, origin
+from .sessions import COOKIE
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; "
@@ -32,6 +34,14 @@ HEADERS = {
 
 PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
+# Look-ups of protected data that go in the security log. The repo itself logs shown personnummer, identity checks and
+# staff scans.
+READS = {
+    "/api/admin/people": "people searched", "/api/admin/people/{pid}": "person opened", "/api/admin/cards/{card_id}": "card opened", "/api/admin/cards/{card_id}/consent": "consent opened",
+    "/api/admin/cards": "card queue opened", "/api/admin/requests": "access requests opened",
+    "/api/admin/guests": "guests opened", "/api/admin/security-reports": "security reports opened", "/api/admin/log": "log opened",
+    "/api/verify/v1/guests": "guests read by a system", "/api/verify/v1/vehicle": "vehicle looked up by a system",
+}
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -71,7 +81,58 @@ class EdgeMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.s = settings
 
+        self.refusals = RateLimiter(30, 60)     # per address; the rest of the minute becomes one entry
+        self.refusals_more = RateLimiter(1, 60)
+        self.reads = RateLimiter(1, 300)        # the same look-up again within 5 minutes is the same use
+
     async def dispatch(self, request: Request, call_next):
+        """Runs the checks and the endpoint, and then writes to the security log what they did not write themselves."""
+        repo, sessions = request.app.state.repo, request.app.state.sessions
+        o = Origin(client_ip(request, self.s), portal_of(request, self.s) or "")
+        ses = sessions.peek(request.cookies.get(COOKIE))
+        if ses and ses.portal == o.portal and ses.stage != "anon" and ses.account_id in repo.accounts:
+            o.who = repo.accounts[ses.account_id].username
+        mark = origin.set(o)
+        try:
+            response = await self._answer(request, call_next)
+            self._note(request, response.status_code, o, repo)
+            return response
+        except Exception as e:
+            repo.log(o.who, "server error", f"{self._what(request)}: {type(e).__name__}", category="system", result="failed")
+            raise
+        finally:
+            origin.reset(mark)
+
+    @staticmethod
+    def _what(request: Request) -> str:
+        """The method and address of a request for the log. Only numbers are filled in, since the QR reference of a card
+        should not be written down."""
+        path = getattr(request.scope.get("route"), "path", None)
+        if path is None:
+            return f"{request.method} {request.url.path[:100]}"
+        for k, v in request.path_params.items():
+            if str(v).isdigit():
+                path = path.replace("{" + k + "}", str(v))
+        return f"{request.method} {path}"
+
+    def _note(self, request: Request, status: int, o: Origin, repo) -> None:
+        """Log refused requests, changes on the admin site and look-ups of protected data, unless an entry was already
+        written during the request."""
+        if o.written or not request.url.path.startswith("/api/"):
+            return
+        route, admin = getattr(request.scope.get("route"), "path", ""), o.portal == "admin"
+        change = request.method in UNSAFE and admin and route.startswith(ADMIN_PREFIXES)
+        if status in (401, 403, 421, 429) or (status == 404 and not route) or (status in (400, 404) and change):
+            if self.refusals.hit(o.ip):
+                repo.log(o.who, "request refused", f"{self._what(request)}: {status}", category="refused", result="denied")
+            elif self.refusals_more.hit(o.ip):
+                repo.log(o.who, "many requests refused", "more than 30 in a minute; the rest of them are not listed", category="refused", result="denied")
+        elif status < 400 and change:
+            repo.log(o.who, "admin action", self._what(request), category="admin")
+        elif status < 400 and route in READS and self.reads.hit(f"{o.who} {self._what(request)}"):
+            repo.log(o.who, READS[route], self._what(request), category="read")
+
+    async def _answer(self, request: Request, call_next):
         """The checks, in order. /api/verify/ is for machines with a key, so it has rules of its own."""
         s, path = self.s, request.url.path
         portal = portal_of(request, s)

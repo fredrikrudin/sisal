@@ -82,6 +82,12 @@ class SessionStore:
                 s.seen = now()
             return s
 
+    def peek(self, token: str | None) -> Session | None:
+        """As get(), but only looks: it does not count as activity. For the security log."""
+        with self._lock:
+            s = self._s.get(_h(token)) if token and len(token) <= 100 else None
+            return s if s and not s.expired() else None
+
     def rotate(self, token: str) -> str:
         """Same session, new token; the old token stops working at once."""
         with self._lock:

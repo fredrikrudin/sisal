@@ -18,6 +18,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 
+from ..seclog import origin
+
 router = APIRouter(prefix="/api/verify/v1", tags=["verify"])
 
 
@@ -30,6 +32,8 @@ def verify_client(request: Request, authorization: str | None = Header(default=N
         if not st.scan_limiter.hit(f"verify-bad:{request.state.ip}"):
             raise HTTPException(429, "Too many requests")
         raise HTTPException(401, "A valid verification key is required", headers={"WWW-Authenticate": "Bearer"})
+    if o := origin.get():
+        o.who = f"api:{client.name}"                   # for the security log
     if not st.verify_limiter.hit(f"verify:{client.id}"):
         raise HTTPException(429, "Too many requests for this client")
     return client

@@ -4,8 +4,8 @@ Check guests in by scanning the ticket they got by e-mail, and out by scanning t
 
 | | |
 |---|---|
-| Runs in | Central database, script 23 |
-| Needs | [guests](guests.md), and [card_scan](card_scan.md). Runs after [consent](consent.md) |
+| Runs in | Central database, script 24 |
+| Needs | [guests](guests.md), and [card_scan](card_scan.md). Runs after [security_log](security_log.md) |
 
 ```bash
 psql -v ON_ERROR_STOP=1 -d sisal -f guest_scan.sql

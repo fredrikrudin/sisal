@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 21")]
+  central[("Central database<br/>scripts 1 to 23")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -68,11 +68,12 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 20 | [driver_permit](driver_permit.md) | Driver permits |
 | 21 | [guests](guests.md) | Guests, temporary cards, vehicles, e-mail per site |
 | 22 | [consent](consent.md) | Consent saved with the card, notice about logging |
-| 23 | [guest_scan](guest_scan.md) | Check guests in and out by scan, a setting |
+| 23 | [security_log](security_log.md) | The security log (NIS2), protection of all logs, retention time |
+| 24 | [guest_scan](guest_scan.md) | Check guests in and out by scan, a setting |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql` and `consent.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql` and `security_log.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql
