@@ -1,4 +1,4 @@
-/** Förarbevis (driving permit): issuing them, clearing people for levels, and setting the levels. */
+/** Driver permit: issuing them, clearing people for levels, and setting the levels. */
 
 import { useEffect, useState } from "react"
 import { Car, Plus, Save, ShieldCheck, Trash2 } from "lucide-react"
@@ -21,7 +21,7 @@ type Options = { options: Owner[]; may_clear: boolean; issuer: boolean }
 /** Who gave a clearance: 'admin:<username>' or 'api:<system>' as readable text. */
 const sourceText = (s: string) => s.startsWith("api:") ? `${s.slice(4)} (system)` : s.startsWith("admin:") ? s.slice(6) : s
 
-/** Förarbevis: its own card, from the person's site or company. Issuers can only issue levels the person is cleared for. */
+/** Driver permit: its own card, from the person's site or company. Issuers can only issue levels the person is cleared for. */
 export function PermitActions({ personId, name, onDone }: { personId: number; name: string; onDone: (cardId?: number) => void }) {
   const [open, setOpen] = useState(false)
   const { data: o, reload } = useApi<Options>(open ? `/api/admin/people/${personId}/permit-options` : null)
@@ -47,15 +47,15 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
   }
   return (
     <>
-      <div><Button variant="outline" size="sm" onClick={() => { setErr(null); setPick([]); setYears(2); setOpen(true) }}><Car /> Förarbevis</Button></div>
+      <div><Button variant="outline" size="sm" onClick={() => { setErr(null); setPick([]); setYears(2); setOpen(true) }}><Car /> Driver permit</Button></div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Förarbevis for {name}</DialogTitle>
+            <DialogTitle>Driver permit for {name}</DialogTitle>
             <DialogDescription>A card of its own, next to the ID card. It shows the levels given and opens no doors.
               {o?.issuer && " You can issue the levels the person is cleared for, by an admin or the training system."}</DialogDescription>
           </DialogHeader>
-          {!o ? <Loading /> : !o.options.length ? <p className="text-muted-foreground text-sm">The person's site and company have no förarbevis levels set up.</p> : (
+          {!o ? <Loading /> : !o.options.length ? <p className="text-muted-foreground text-sm">The person's site and company have no driver permit levels set up.</p> : (
             <div className="grid gap-4">
               <ErrorNote message={err} />
               <div className="grid gap-2"><Label>Given by</Label>
@@ -63,7 +63,7 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>{o.options.map((x) => <SelectItem key={x.owner} value={x.owner}>{x.name} ({x.kind === "site" ? "site" : "company"})</SelectItem>)}</SelectContent>
                 </Select></div>
-              {cur?.example && <Alert><AlertDescription>These are example levels. Set the real ones under Settings &gt; Förarbevis.</AlertDescription></Alert>}
+              {cur?.example && <Alert><AlertDescription>These are example levels. Set the real ones under Settings &gt; Driver permits.</AlertDescription></Alert>}
               <div className="grid gap-1.5">
                 <Label>Levels</Label>
                 {cur?.levels.map((l) => (
@@ -85,7 +85,7 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
               <p className="text-muted-foreground text-xs">Never longer than the ID card. At most 5 levels fit on the card.</p>
             </div>
           )}
-          <DialogFooter><Button disabled={!pick.length || pick.length > 5 || years < 1 || years > 5} onClick={() => void order()}><Car /> Order förarbevis</Button></DialogFooter>
+          <DialogFooter><Button disabled={!pick.length || pick.length > 5 || years < 1 || years > 5} onClick={() => void order()}><Car /> Order driver permit</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </>
@@ -110,7 +110,7 @@ export function PermitLevelsPage() {
   const upd = (i: number, k: keyof Level, v: string) => setRows(rows.map((r, j) => j === i ? { ...r, [k]: k === "code" ? v.toUpperCase() : v } : r))
   return (
     <>
-      <PageHeader title="Förarbevis" description="The levels each site and company gives, such as truck or loader classes. Shown on the förarbevis card instead of the access zones." />
+      <PageHeader title="Driver permits" description="The levels each site and company gives, such as truck or loader classes. Shown on the driver permit card instead of the access zones." />
       <div className="grid gap-4">
         <div className="grid max-w-md gap-2"><Label>Site or company</Label>
           <Select value={owner} onValueChange={setOwner}>
@@ -127,7 +127,7 @@ export function PermitLevelsPage() {
               <Button variant="ghost" size="icon" aria-label={`Remove level ${r.code}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 /></Button>
             </div>
           ))}
-          {!rows.length && <p className="text-muted-foreground text-sm">No levels: this site or company gives no förarbevis.</p>}
+          {!rows.length && <p className="text-muted-foreground text-sm">No levels: this site or company gives no driver permits.</p>}
           <div className="flex gap-2 pt-2">
             <Button variant="outline" size="sm" disabled={rows.length >= 12} onClick={() => setRows([...rows, { code: "", name: "" }])}><Plus /> Add level</Button>
             <Button size="sm" onClick={() => void save()}><Save /> Save</Button>
@@ -135,7 +135,7 @@ export function PermitLevelsPage() {
           </div>
           {msg && <p role="status" className={msg.ok ? "text-muted-foreground text-sm" : "text-destructive text-sm"}>{msg.text}</p>}
         </Card>
-        <p className="text-muted-foreground text-sm">A training system can clear people for levels through the API (POST /api/verify/v1/permit-clearance), with a key that has the förarbevis scope under Cards and sign-in. Issuers can then issue those levels.</p>
+        <p className="text-muted-foreground text-sm">A training system can clear people for levels through the API (POST /api/verify/v1/permit-clearance), with a key that has the driver permit scope under Cards and sign-in. Issuers can then issue those levels.</p>
       </div>
     </>
   )

@@ -46,7 +46,7 @@ export function ScanPage() {
         {ok && scan?.permit ? (
           <>
             <div className="flex flex-col gap-2.5">
-              <div className="text-[17px] leading-6 font-semibold">Förarbevis, {scan.permit.owner_name}</div>
+              <div className="text-[17px] leading-6 font-semibold">Driver permit, {scan.permit.owner_name}</div>
               <ZoneTiles zones={permitTiles({ owner: "", ...scan.permit })} height={76} size={46} />
               <ul className="text-[15px] leading-6">{scan.permit.levels.map((x) => <li key={x.code}><b style={{ fontFamily: cond }}>{x.code}</b> {x.name}</li>)}</ul>
             </div>

@@ -35,4 +35,4 @@ Times are seconds since 1970. An empty `row` means remove. `apply_package()` in 
 | Card becomes active | `update` |
 | Card expires | none, the site already knows the end date |
 
-Only cards of people who can enter a site are sent to it, and never a [förarbevis](forarbevis.md).
+Only cards of people who can enter a site are sent to it, and never a [driver permit](driver_permit.md).

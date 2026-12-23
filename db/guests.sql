@@ -1,6 +1,6 @@
 -- Documentation: guests.md
 -- CENTRAL database: guests, their visits, temporary cards and vehicles, and e-mail per site (PostgreSQL 15+)
--- Run after forarbevis.sql, as the owner of the tables. Set app.actor_id first: the settings rows are stamped.
+-- Run after driver_permit.sql, as the owner of the tables. Set app.actor_id first: the settings rows are stamped.
 --
 -- A guest is a person without employment or assignment. A visit says who they visit, how to reach that person
 -- and for how long. The card and all access belong to the visit and end with it. The person visited (the host)

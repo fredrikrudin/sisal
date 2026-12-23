@@ -6,7 +6,7 @@ What an issuer can do when something is wrong at the desk: write a note, report 
 |---|---|
 | Runs in | Central database, script 19 of 21 |
 | Needs | [directory_links](directory_links.md) |
-| Next | [forarbevis](forarbevis.md) |
+| Next | [driver_permit](driver_permit.md) |
 
 ## What it creates
 

@@ -173,24 +173,24 @@ Before an issuer (or admin) issues a card or an enrolment code, the dialog shows
 
 ![Check who this is, when reissuing](docs/screenshots/75-identity-check-reissue.png)
 
-## Förarbevis (driving permit)
+## Driver permits
 
-A förarbevis is **its own card**, next to the ID card. It follows the agreed card layout, but the access zone area shows the **levels given** (up to five) and the back lists what each level means. It opens no doors, and a door check with it always says no. The design (yellow band, FÖRARBEVIS label) is a **proposal**.
+A driver permit is **its own card**, next to the ID card. It follows the agreed card layout, but the access zone area shows the **levels given** (up to five) and the back lists what each level means. It opens no doors, and a door check with it always says no. The design (yellow band, DRIVER PERMIT label) is a **proposal**.
 
-- **Levels per site or company:** Settings > Förarbevis. The sample levels (truck and loader classes) are **examples**, marked as such, until the real ones are set.
-- **Who issues:** an admin can issue any level. An **issuer** (own site only) can issue a level only when the person is **cleared** for it. An admin clears a person in the förarbevis dialog, or another system, such as a training system, clears them through the API.
-- A förarbevis is never valid longer than the person's ID card, and the person must have one.
+- **Levels per site or company:** Settings > Driver permits. The sample levels (truck and loader classes) are **examples**, marked as such, until the real ones are set.
+- **Who issues:** an admin can issue any level. An **issuer** (own site only) can issue a level only when the person is **cleared** for it. An admin clears a person in the driver permit dialog, or another system, such as a training system, clears them through the API.
+- A driver permit is never valid longer than the person's ID card, and the person must have one.
 
 ```
 POST /api/verify/v1/permit-clearance
-Authorization: Bearer svk_...            (a key with the förarbevis scope, Settings > Cards and sign-in)
+Authorization: Bearer svk_...            (a key with the driver permit scope, Settings > Cards and sign-in)
 {"person": {"entra_object_id": "..."},   (or "ad_sid", or "system" + "external_id": a linked directory account)
  "owner": "site:Site North", "level": "B", "cleared": true, "valid_to": "2028-12-31"}
 ```
 
-The person is found only through a linked directory account, never by name or personnummer. Every clearance is logged with its source (`admin:<name>` or `api:<system>`). Demo training key: `svk_demo-training-system-2026`. Database: `db/forarbevis.sql`.
+The person is found only through a linked directory account, never by name or personnummer. Every clearance is logged with its source (`admin:<name>` or `api:<system>`). Demo training key: `svk_demo-training-system-2026`. Database: `db/driver_permit.sql`.
 
-![Förarbevis next to the ID card](docs/screenshots/92-forarbevis-card.png)
+![Driver permit next to the ID card](docs/screenshots/92-driver-permit-card.png)
 ![Issuer issuing a cleared level](docs/screenshots/90-permit-issuer.png)
 
 ## Guests
@@ -211,7 +211,7 @@ A guest gets a **temporary card** and access that both end with the visit, at mi
 - **Guest status** shows who is here, who is expected, every vehicle and whether it may park now. It is for signed-in admins and issuers and updates every 30 seconds.
 - **Settings**, under Security policy: issuers may register guests (on), employees may pre-register (on), a guest's card and access need a second person (on), and the longest visit (30 days).
 - The acknowledgement is a record. It does not replace the approval.
-- A guest has no personnummer in SISAL, and gets no förarbevis.
+- A guest has no personnummer in SISAL, and gets no driver permit.
 
 Demo: sign in as `adm-sara`. Maria Sandell (DEM 01A) is on site and Peter Hallberg (XYZ 98A) is expected. `anna` is their host.
 

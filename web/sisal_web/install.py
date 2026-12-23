@@ -244,8 +244,8 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dic
                     "Set them under Settings > Company and logo" if placeholders else ""))
     ex = [o["name"] for o in repo.permit_owners() if o.get("example")]
     if ex:
-        c.append(_check("permit-levels", "Cards", "Förarbevis levels", WARN, "Example levels still in use: " + ", ".join(ex),
-                        "Set the real levels under Settings > Förarbevis"))
+        c.append(_check("permit-levels", "Cards", "Driver permit levels", WARN, "Example levels still in use: " + ", ".join(ex),
+                        "Set the real levels under Settings > Driver permits"))
     v, months = repo.seclog.verify(), repo.policy["log_retention_months"]
     c.append(_check("log-chain", "Security log", "The log is whole", PASS if v["ok"] else FAIL,
                     f"{v['checked']} entries checked, kept {months} months" if v["ok"] else f"Entry {v['first_bad']} has been changed or removed",
