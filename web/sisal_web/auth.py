@@ -310,6 +310,9 @@ def totp_verify(body: CodeIn, request: Request, response: Response):
         raise HTTPException(429, "Too many attempts. Wait 15 minutes.")
     if not acc.totp_enc or (s.portal == "public" and not st.repo.policy["totp_allowed_for_users"]):
         raise HTTPException(400, "Use your passkey")
+    if not _usable(acc, s.portal):            # locked by wrong codes, or closed since the password
+        _refused(st, acc, "app code, but the account is locked or closed")
+        raise HTTPException(401, "This account cannot sign in now. Wait 15 minutes, or ask the service desk")
     if not _check_code(st, acc, body.code):
         _fail(st, acc, "wrong app code")
         raise HTTPException(401, "Wrong code")

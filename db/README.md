@@ -178,6 +178,7 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 | Issuers can read and change driver permit clearances | [driver_permit](driver_permit.md#known-gaps) |
 | Nothing checks the clearance when an issuer orders a driver permit | [driver_permit](driver_permit.md#known-gaps) |
 | A scan of a driver permit shows zones instead of levels | [driver_permit](driver_permit.md#known-gaps) |
+| Access an issuer gives without a second approver is not tied to the card | [issuer_role](issuer_role.md#good-to-know) |
 | No application role can manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
 
 ## Adding or changing a script

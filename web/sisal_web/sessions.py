@@ -103,6 +103,14 @@ class SessionStore:
             with self._lock:
                 self._s.pop(_h(token), None)
 
+    def drop_expired(self) -> int:
+        """Forget sessions that have expired and that nobody has asked for since. Returns how many."""
+        with self._lock:
+            gone = [k for k, s in self._s.items() if s.expired()]
+            for k in gone:
+                del self._s[k]
+            return len(gone)
+
     def drop_account(self, account_id: int) -> int:
         """Sign the account out everywhere. Returns how many sessions ended."""
         with self._lock:

@@ -302,7 +302,7 @@ Content-Type: application/json
 - The printed card number is never accepted as input, because it is easy to guess.
 - `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
-- Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). Never expose it on the open public site without a gateway.
+- Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). nginx answers 404 for it on the public host. Never expose it on the open public site without a gateway.
 - A key can be limited to some sites. It then knows only the doors, guests and people of those sites. Whether a card is active is the same everywhere, except that someone who is blocked at all of the key's sites gets `"active": false`.
 - Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope and works for Site North.
 
@@ -312,7 +312,7 @@ Content-Type: application/json
 
 - **Standard card**, valid 2 years. It is the employee or contractor card, chosen from the person. A contractor card never runs past the partner agreement.
 - **Temporary card**, valid 1 to 365 days, chosen when the card is issued. The design follows Pezon's direction: the agreed card with a teal band (#006D77), and a red matrix of "TEMPORARY · ENDS <date>" laid diagonally over the whole front, including the photo and name, so it cannot be cut away. The end date and the label are red too. The QR code sits above the matrix so it always scans.
-- Access given by an issuer never outlasts the person's card. A longer request is shortened to the card's end, and an issuer cannot give access to someone without a card.
+- Access given by an issuer never outlasts the person's card. A longer request is shortened to the card's end, also when it is approved later, and an issuer cannot give access to someone without a card.
 
 ![Issuing a temporary card](docs/screenshots/70-issue-temporary.png)
 ![Temporary card](docs/screenshots/73-temporary-card-matrix.png)
@@ -372,14 +372,14 @@ A guest gets a **temporary card** and access that both end with the visit, at mi
 | Arrival | The desk, under **Guests** | *Arrived* for an expected guest, or *Register guest* for one who just came. The card is ordered and the access is asked for |
 | Approval | Someone else at the site | Approves card and access in one step. **Not needed for a pre-registered guest**: the host and the desk are already two people |
 | Hand-over | The desk | ID check. The host gets an e-mail that the card is issued and for how long |
-| Acknowledge | The host | "Yes, my guest", or "I don't know this guest", which stops the card from being printed or handed over and shows in red at the desk |
+| Acknowledge | The host | "Yes, my guest", or "I don't know this guest", which stops the card from being printed or handed over and shows in red at the desk. A card that the guest already has stops at once, and is taken back at check-out |
 | Check-out | The desk | Card and access stop at once. A card that is not given back counts as lost |
 
 - **The card** says GUEST in big letters across the photo's place, since no photo is taken. A guest who needs parking has a car symbol and the number plate there too. The host's phone number is not printed.
 - **Parking** needs a number plate. On arrival the desk can correct it, if the guest came in another car.
 - **Guest status** shows who is here, who is expected, every vehicle and whether it may park now. It is for signed-in admins and issuers and updates every 30 seconds.
 - **Settings**, under Security policy: issuers may register guests (on), employees may pre-register (on), a guest's card and access need a second person (on), and the longest visit (30 days).
-- The acknowledgement is a record. It does not replace the approval.
+- The acknowledgement is a record. It does not replace the approval. "I don't know this guest" cannot be taken back: register the guest again if it was a mistake.
 - A guest has no personnummer in SISAL, and gets no driver permit.
 
 Demo: sign in as `adm-sara`. Maria Sandell (DEM 01A) is on site and Peter Hallberg (XYZ 98A) is expected. `anna` is their host.
@@ -622,7 +622,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 - Admin site: passkey with user verification only. Admins have no password; the first passkey is registered with a one-time enrolment code given after an ID check (see above). In production, `open_admin_session()` in `admin_accounts.sql` opens the admin session in the database, and the database itself refuses fewer than two factors.
 - Each site is its own WebAuthn relying party, so an admin passkey only works on the admin host. Phishing-resistant origin checks, single-use challenges, and detection of cloned keys through the signature counter.
 - Each TOTP code works only once. The TOTP secrets are stored encrypted.
-- An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. A wrong username and a wrong password get the same answer, and take the same time.
+- An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. The lock also counts for the app code after a right password. A wrong username and a wrong password get the same answer, and take the same time.
 
 **Sessions**
 - The session cookie is a random token named `__Host-sisal`, with `HttpOnly`, `Secure`, `SameSite=Strict` and no `Domain`. The server stores only its hash. The token is replaced at every step up, and on logout it is dropped on the server.
@@ -637,7 +637,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 **Data and database**
 - Every database call uses TLS 1.3 with `sslmode=verify-full` and client-certificate login (`deploy/postgresql.md`). The app checks `pg_stat_ssl` when it starts.
 - There are two database logins, `app_user` and `app_admin`, and neither owns a table, so row-level security always applies. `app.actor_id` and `app.admin_session` are set per transaction with `SET LOCAL`.
-- Names, personnummer and TOTP secrets are encrypted with AES-256-GCM, and the ciphertext is bound to its table, column and row. The format is byte-compatible with `DataKey` in `sisal_keys.py`. Personnummer is searched through a blind index (HMAC). Showing one needs a stated reason, and every reading is logged.
+- Names, personnummer and TOTP secrets are encrypted with AES-256-GCM, and the ciphertext is bound to its table, column and row. The format is byte-compatible with `DataKey` in `sisal_keys.py`. Personnummer is searched through a blind index (HMAC). Showing one needs a stated reason, and every reading is logged. A search sends the words in the body, so they never land in an address or a log. After four searches in an hour for a number that only differs from a masked one in its hidden digits, that admin cannot search by personnummer for an hour.
 - The security log cannot be changed, and is copied to another server over TLS ([Security log](#security-log-nis2)).
 - Strict CSP (`script-src 'self'`), HSTS preload, `frame-ancestors 'none'`, `no-referrer`, `no-store` on API responses, and no public API docs.
 

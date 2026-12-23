@@ -36,7 +36,7 @@ repo.py                       the business rule, the change, and a line in the l
 JSON back                     repo errors become HTTP codes in the view
 ```
 
-`/api/verify/` is for machines. It takes a bearer key instead of a cookie, so origin and CSRF checks do not apply there.
+`/api/verify/` is for machines. It takes a bearer key instead of a cookie, so origin and CSRF checks do not apply there. In production nginx serves it on the admin host only.
 
 ### Who may call what
 
@@ -150,5 +150,7 @@ python -m pytest -q tests                 # rules and security, on demo data
 (cd frontend && npm run test:camera)      # framing the picture, and what is said when a camera fails
 (cd frontend && npm run lint && npm run build)
 ```
+
+`test_expiry_and_limits.py` has the rules where two parts meet: cards that expire, blocks at one site, and limits on guessing.
 
 The five tests in `test_db_tls.py` are skipped unless `SISAL_TEST_PG_DIR` points to certificates for a real PostgreSQL server. The header of that file says how to set it up. `tests/softkey.py` is a passkey in software, so passkey sign-in is tested without hardware.

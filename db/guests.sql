@@ -365,12 +365,20 @@ BEGIN
 END $$;
 
 -- Shared by the desk and the host. Card, access and requests stop at once.
+-- Does the guest still have this card? Also when it has stopped, because it expired or because the host does not know the
+-- guest (answer_visit): it must be given back.
+CREATE FUNCTION with_guest(c issued_card) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT c.status = 'active' OR c.handed_over_at IS NOT NULL AND COALESCE(c.end_reason IN ('expired','cancelled'), false);
+$$;
+
 CREATE FUNCTION close_visit(p_visit bigint, p_returned boolean) RETURNS void LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v guest_visit; had boolean;
 BEGIN
   SELECT * INTO v FROM guest_visit WHERE id = p_visit;
-  SELECT EXISTS (SELECT 1 FROM issued_card WHERE visit_id = v.id AND status = 'active') INTO had;
+  SELECT EXISTS (SELECT 1 FROM issued_card c WHERE visit_id = v.id AND with_guest(c)) INTO had;
+  UPDATE issued_card c SET end_reason = CASE WHEN p_returned THEN 'returned' ELSE 'lost' END
+   WHERE visit_id = v.id AND status = 'ended' AND with_guest(c);          -- already stopped
   UPDATE issued_card SET ended_at = now(), status = 'ended',
          end_reason = CASE WHEN status <> 'active' THEN 'cancelled' WHEN p_returned THEN 'returned' ELSE 'lost' END
    WHERE visit_id = v.id AND status <> 'ended';
@@ -401,6 +409,9 @@ BEGIN
   UPDATE guest_visit SET host_answer = CASE WHEN p_known THEN 'confirmed' ELSE 'denied' END
    WHERE id = p_visit AND host_person_id = me() AND arrived_at IS NOT NULL AND ended_at IS NULL AND host_answer IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'There is nothing to answer for this visit'; END IF;
+  IF NOT p_known THEN              -- a card that was handed over stops at once, also at the doors (queue_card)
+    UPDATE issued_card SET status = 'ended', ended_at = now(), end_reason = 'cancelled' WHERE visit_id = p_visit AND status = 'active';
+  END IF;
 END $$;
 
 CREATE FUNCTION cancel_visit(p_visit bigint) RETURNS void LANGUAGE plpgsql
@@ -465,7 +476,7 @@ SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT CASE WHEN v.ended_at IS NOT NULL THEN 'ended'
               WHEN v.arrived_at IS NULL THEN CASE WHEN now() < v.ends THEN 'expected' ELSE 'missed' END
               WHEN now() >= v.ends THEN 'overdue'
-              WHEN EXISTS (SELECT 1 FROM issued_card c WHERE c.visit_id = v.id AND c.status = 'active')  THEN 'on_site'
+              WHEN EXISTS (SELECT 1 FROM issued_card c WHERE c.visit_id = v.id AND with_guest(c))         THEN 'on_site'
               WHEN EXISTS (SELECT 1 FROM issued_card c WHERE c.visit_id = v.id AND c.status = 'ordered') THEN 'waiting'
               ELSE 'ready' END
     FROM guest_visit v WHERE v.id = p_visit;
@@ -623,7 +634,7 @@ REVOKE ALL ON FUNCTION visit_ends(bigint,timestamptz), is_guest(bigint), new_tic
   add_visit(uuid,bigint,bigint,bytea,bigint,bigint,bytea,bytea,bytea,bytea,bytea,bytea,bytea,bytea,smallint,date,date,int[],boolean),
   register_guest(uuid,bigint,bigint,bytea,bigint,bigint,bytea,bytea,bytea,bytea,bytea,bytea,bytea,bytea,smallint,date,int[]),
   preregister_guest(uuid,bigint,bigint,bytea,bigint,bytea,bytea,bytea,bytea,bytea,bytea,bytea,bytea,smallint,date,date),
-  guest_arrived(bigint,bytea,bytea), order_guest_card(bigint,bigint,text,bigint,int,bytea,smallint), close_visit(bigint,boolean),
+  guest_arrived(bigint,bytea,bytea), order_guest_card(bigint,bigint,text,bigint,int,bytea,smallint), with_guest(issued_card), close_visit(bigint,boolean),
   check_out_guest(bigint,boolean), answer_visit(bigint,boolean), cancel_visit(bigint), keep_guest(bigint,int), delete_old_guests(), visit_status(bigint), parking_allowed(bigint),
   guests_now(bigint), find_vehicle(bytea,bigint), smtp_for(bigint), log_mail(text,text,text,bigint,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION may_guest(text,bigint), visit_status(bigint), parking_allowed(bigint), smtp_for(bigint),

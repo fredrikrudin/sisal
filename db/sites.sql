@@ -342,7 +342,8 @@ END $$;
 CREATE OR REPLACE FUNCTION visit_to_check_out(p_qr text) RETURNS bigint LANGUAGE sql STABLE
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT v.id FROM issued_card c JOIN guest_visit v ON v.id = c.visit_id
-   WHERE c.qr_ref = upper(p_qr) AND c.status = 'active' AND v.ended_at IS NULL
+   WHERE c.qr_ref = upper(p_qr) AND v.ended_at IS NULL
+     AND with_guest(c)      -- also a card that has stopped, but must be given back
      AND (site_rules(v.location_id)).guest_scan AND may_guest('read', v.location_id);
 $$;
 

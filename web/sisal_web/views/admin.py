@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from .. import consent, mailer
 from ..deps import Caller, admin_caller, full_admin_caller, org_settings_caller
-from ..repo import Account, clean_email, last_day, now, qr_path, today
+from ..repo import LOCAL, Account, clean_email, is_pnr, last_day, now, qr_path, today
 
 router = APIRouter(prefix="/api/admin")
 SCANNER_TEST = "SISAL-TEST:https://sisal.test/0123456789/azqwyAZQWY_?&"
@@ -57,7 +57,7 @@ def _person(r, p, admin, full=False):
 
 def _visit(r, v):
     """A guest's visit for JSON, with the host's phone number and the car."""
-    card = next((c for c in reversed(r.cards_of(v.person_id)) if c.status != "ended"), None) if v is r.last_visit(v.person_id) else None
+    card = next((c for c in reversed(r.cards_of(v.person_id)) if c.status != "ended" or (v.ended_at is None and r.with_guest(c) and c.visit_id == v.id)), None) if v is r.last_visit(v.person_id) else None
     plate = r.visit_plate(v)
     return {"id": v.id, "person_id": v.person_id, "guest": r.name(v.person_id), "company": v.company, "site": v.site,
             "host": r.visit_host(v), **r.visit_contacts(v), "code": v.code, "mails": v.mails, "host_in_sisal": v.host_person_id is not None, "host_answer": v.host_answer,
@@ -66,7 +66,7 @@ def _visit(r, v):
             "status": r.visit_status(v), "card_returned": v.card_returned, "registered_by": r.name(v.registered_by),
             "delete_at": at.isoformat() if (at := r.delete_at(v)) else None,
             "vehicle": {"plate": plate, "parking_allowed": r.parking_allowed(v)} if plate else None,
-            "card": {"id": card.id, "card_no": card.card_no, "status": card.status} if card else None,
+            "card": {"id": card.id, "card_no": card.card_no, "status": card.status, "with_guest": r.with_guest(card)} if card else None,
             "zones": [] if v.ended_at else sorted({x.zone for x in r.rights_of(v.person_id)}) if v.arrived_at else [],
             "zones_waiting": v.zones if not v.arrived_at else [] if v.ended_at
                              else sorted({q.what.split(":", 1)[-1].strip() for q in r.guest_requests(v.person_id)})}
@@ -81,21 +81,44 @@ def dashboard(request: Request, c: Caller = Depends(full_admin_caller)):
             "security_reports": sum(x["status"] == "open" and r.in_scope(a, x["person_id"]) for x in r.security_reports),
             "blocked": sum(p.blocked and r.in_scope(a, p.id) for p in r.people.values()),
             "active_cards": sum(x.status == "active" and r.in_scope(a, x.person_id) for x in r.cards),
-            "denied_today": sum(e.result == "deny" for e in events),
+            "denied_today": sum(e.result == "deny" and e.at.astimezone(LOCAL).date() == today() for e in events),
             "unreviewed_emergency": sum(not s["reviewed_by"] for s in r.emergency_sessions) if r.everywhere(c.whole) else 0,
             "recent": [{"at": e.at.isoformat(), "person": r.name(e.person_id) if e.person_id else "Unknown card",
                         "door": e.door, "result": e.result, "reason": e.reason} for e in list(reversed(events))[:10]]}
 
 
 @router.get("/people")
-def people(request: Request, q: str = Query("", max_length=100), c: Caller = Depends(admin_caller)):
-    """Search. Personnummer and directory accounts only find people that belong to the admin's sites. A name also finds, for
-    full admins, people from other sites who have access here or ask for it."""
-    r = request.app.state.repo
+def people(request: Request, c: Caller = Depends(admin_caller)):
+    """The first 100 people that the admin may see."""
+    return _found(request, c, "")
+
+
+class SearchIn(BaseModel):
+    """A name, a personnummer or a directory account. In the body, so it never lands in an address or a log."""
+    q: str = Field(default="", max_length=100)
+
+
+@router.post("/people/search")
+def search_people(body: SearchIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Search among the people that the admin may see."""
+    return _found(request, c, body.q)
+
+
+def _found(request: Request, c: Caller, q: str) -> list[dict]:
+    """Personnummer and directory accounts only find people that belong to the admin's sites. A name also finds, for full
+    admins, people from other sites who have access here or ask for it.
+
+    Four guesses in an hour is the limit for a personnummer that only differs in the hidden digits from that of somebody here:
+    those digits are shown masked, and must not be found by trying."""
+    st, key = request.app.state, f"search:{c.account.username}"
+    r = st.repo
     try:
         found = r.search_people(q)
+        guess = not any(r.in_scope(c.account, p.id) for p in found) and r.guesses_hidden_digits(c.account, q)
     except ValueError as e:                             # not a valid personnummer or samordningsnummer
         raise HTTPException(400, str(e))
+    if is_pnr(q) and st.id_limiter.full(key) or guess and not st.id_limiter.hit(key):
+        raise HTTPException(429, "Too many personnummer that almost match. Search by name, or try again in an hour")
     named = q.strip().lower()
     return [_person(r, p, c.account) for p in found
             if r.in_scope(c.account, p.id) or (named in r.name(p.id).lower() and r.may_see(c.account, p.id))][:100]

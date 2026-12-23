@@ -51,9 +51,9 @@ desk:  register_guest() ──────────────────�
 
 - **Card and access end with the visit**, at midnight Swedish time after the last day. `limit_guest_access()` shortens anything longer, whoever gives it, and refuses access without a visit going on.
 - **Two people.** A guest registered at the desk needs a second person to approve. When the host pre-registered the guest, the host counts as the one who ordered the card, so the desk can approve it alone. If the desk admin *is* the host, someone else must approve.
-- The host's acknowledgement is a record. It does not replace the approval. A host who answers that they do not know the guest stops the card from being printed and handed over.
+- The host's acknowledgement is a record. It does not replace the approval. A host who answers that they do not know the guest stops the card from being printed and handed over. A card that was already handed over ends at once as `cancelled`, and the doors get it as an urgent change.
 - Parking needs a number plate, and a number plate needs parking.
-- At check-out, a card that is not given back is ended as `lost`, which sends it first in the queue to the doors.
+- At check-out, a card that is not given back is ended as `lost`, which sends it first in the queue to the doors. The same goes for a card that has stopped but is still with the guest (`with_guest()`): one that the nightly job ended as `expired`, or that the host stopped. At check-out it becomes `returned` or `lost`.
 - A guest has one open visit at a time. A visit cannot be rewritten or extended: end it and register a new one.
 - The ticket code only helps the desk find the visit. It opens nothing.
 
