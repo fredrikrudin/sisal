@@ -1728,3 +1728,70 @@ def test_licence_check_stays_at_the_issuers_site(app):
     away = next(p for p in repo.people if not repo.in_scope(sara, p))
     assert c.post(f"/api/admin/people/{away}/licence", json={"code": "8504122386"}, headers=h).status_code == 404
     assert c.post(f"/api/admin/people/{sara.person_id}/licence", json={"code": "8504122386"}, headers=h).status_code == 403
+
+
+def _mrz(state="SWE", name="LINDQVIST<<ANNA", birth="850412", expires="350101", optional="198504122386"):
+    """The two lines of a made-up passport, with right check digits."""
+    from sisal_web.passport import check_digit as cd
+    no, opt = "AB1234567", optional.ljust(14, "<")
+    two = f"{no}{cd(no)}{state.ljust(3, '<')}{birth}{cd(birth)}F{expires}{cd(expires)}{opt}{cd(opt)}"
+    return f"P<{state.ljust(3, '<')}{name}".ljust(44, "<")[:44] + two + str(cd(two[:10] + two[13:20] + two[21:43]))
+
+
+def test_passport_lines_are_read_as_icao_9303_says():
+    from sisal_web.passport import PassportError, parse, same_name
+    # The Swedish specimen in PRADO (SWE-AP-03002): the optional data is the personnummer
+    lines = "P<SWESPECIMEN<<SVEN".ljust(44, "<") + "59000005<7SWE8703145M1208021198703142391<<48"
+    p = parse(lines)
+    assert (p.state, p.surnames, p.given, p.birth, p.expires.isoformat(), p.optional) == \
+        ("SWE", ("SPECIMEN",), ("SVEN",), "870314", "2012-08-02", "198703142391")
+    assert parse("P<UTOERIKSSON<<ANNA<MARIA".ljust(44, "<") + "L898902C36UTO7408122F1204159ZE184226B<<<<<10").given == ("ANNA", "MARIA")   # Doc 9303
+    for i in (44, 53, 57, 65, 72, 87):                               # one wrong character is found
+        with pytest.raises(PassportError):
+            parse(lines[:i] + ("1" if lines[i] != "1" else "2") + lines[i + 1:])
+    assert parse(_mrz("D", "MUSTER<<ERIKA", optional="")).state == "D"
+
+    def same(name, mrz, **kw):
+        return same_name(name, parse(_mrz(name=mrz, **kw)))
+    for name, mrz in (("Åsa Öberg", "OEBERG<<AASA"), ("Åsa Öberg", "OBERG<<ASA<MARIA"), ("Jürgen Groß", "GROSS<<JUERGEN"),
+                      ("Anna-Lena O'Brien", "OBRIEN<<ANNA<LENA"), ("José Muñoz", "MUNOZ<GARCIA<<JOSE"), ("Søren Ærø", "AEROE<<SOEREN"),
+                      ("Maximiliana Konstantinopolitanska", "KONSTANTINOPOLITANSKA<<ANNA<MAXIMILIANA")):
+        assert same(name, mrz), (name, mrz)
+    for name, mrz in (("Anna Lindqvist", "LINDBERG<<ANNA"), ("Anna Lindqvist", "LINDQVIST<<ERIK"), ("Anna", "LINDQVIST<<ANNA"), ("李 小龍", "LI<<XIAOLONG")):
+        assert not same(name, mrz), (name, mrz)
+
+
+def test_passport_is_compared_but_never_shown_or_logged(app):
+    repo = app.state.repo
+    c, h = _issuer(app)
+    pid = _pid(app, "Anna Lindqvist")
+    guest = next(v.person_id for v in repo.visits if repo.visit_status(v) == "on_site")
+    say = lambda p=pid, **kw: c.post(f"/api/admin/people/{p}/passport", json={"code": _mrz(**kw)}, headers=h).json()["result"]
+    assert say() == "match"
+    assert say(name="NYTT<<ANNA") == "match"                                   # the number decides, a surname can be new
+    assert say(state="NOR", optional="") == "details"                          # birth date and name
+    assert say(state="NOR") == "details"                                       # only Sweden's optional data is a personnummer
+    assert say(state="NOR", optional="", name="HANSEN<<KARI") == "name"
+    assert say(expires="200101") == "expired"
+    first, last = repo.name(guest).upper().split(" ", 1)
+    assert say(guest, name=f"{last}<<{first}") == "name_only"
+    assert say(guest, name="HANSEN<<KARI") == "name"
+    assert c.post(f"/api/admin/people/{pid}/passport", json={"code": _mrz()[:-1] + "<"}, headers=h).json() == {"result": "invalid"}
+    log = str(repo.audit)
+    for secret in ("AB1234567", "8504122386", "850412", "LINDQVIST"):
+        assert secret not in log
+    assert "AB1234567" not in c.post(f"/api/admin/people/{pid}/passport", json={"code": _mrz() + "<"}, headers=h).text
+    sara, away = repo.account_by_username("adm-sara"), next(p for p in repo.people if not repo.in_scope(repo.account_by_username("adm-sara"), p))
+    assert c.post(f"/api/admin/people/{away}/passport", json={"code": _mrz()}, headers=h).status_code == 404
+    assert c.post(f"/api/admin/people/{sara.person_id}/passport", json={"code": _mrz()}, headers=h).status_code == 403
+
+
+def test_passports_and_licences_share_the_limit_on_wrong_numbers(app):
+    c, h = _issuer(app)
+    pid = _pid(app, "Anna Lindqvist")
+    post = lambda kind, code: c.post(f"/api/admin/people/{pid}/{kind}", json={"code": code}, headers=h)
+    for expires in ("350101", "200101"):                                       # an expired one is not a way around it
+        assert post("passport", _mrz(optional="198112189876", expires=expires)).json() == {"result": "other"}
+    assert post("passport", _mrz(state="NOR", birth="811218", optional="")).json() == {"result": "other"}
+    assert post("licence", "8112189876").json() == {"result": "other"}
+    assert post("passport", _mrz()).status_code == post("licence", "8504122386").status_code == 429

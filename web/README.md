@@ -389,7 +389,7 @@ A USB scanner works on **every admin page**, for admins and issuers. It needs no
 |---|---|---|
 | **A card, to check it** | Any page, or **Scan a card** | Green *Active* or red *Not active* with the reason, the card and the name. For a card from another site, only the status |
 | **A card, to reissue it** | **Scan a card → Reissue the card** | Opens the reissue form for the holder. The identity check and the approvals are the same as always |
-| **A driving licence (körkort), as ID** | While the identity check or the hand-over is open | Compares the number with the person. See below |
+| **A passport or driving licence (körkort), as ID** | While the identity check or the hand-over is open | Compares it with the person. [See below](#passport-or-driving-licence-as-id) |
 | **A guest's ticket, to check them in** | Any page | Finds the visit. *Check in* does the same as *Arrived* under Guests. **Off by default** |
 | **A guest's card, to check them out** | Any page | Adds *Check out guest*. **Off by default** |
 
@@ -403,17 +403,32 @@ The two guest scans are turned on together under **Security policy → Guests**.
 | --- | --- | --- |
 | ![A scanned ticket with the visit and a Check in button](docs/screenshots/115-guest-check-in.png) | ![A guest's card with a Check out button](docs/screenshots/116-guest-check-out.png) | ![The guest scan setting](docs/screenshots/114-guest-scan-setting.png) |
 
-### Driving licence as ID
+### Passport or driving licence as ID
 
-The square code on the back of a Swedish driving licence is a Data Matrix that holds the holder's personnummer or samordningsnummer, and nothing else ([TSFS 2012:60, 7 §](https://www.transportstyrelsen.se/TSFS/TSFS%202012_60k.pdf)).
+When a card or an enrolment code is given out, the guard checks an ID document and chooses which kind it was: **passport, national ID card or driving licence**. SISAL saves only the kind, with the card and in the log. It never saves the number of the document. The guard can do the whole check by eye, and the page says what to compare.
 
-- **A match only means that the number is the same.** The code is not signed, so it does not show that the licence is genuine or still valid. The guard still compares the photo and checks the expiry date, and the page says so.
-- At the hand-over, a match fills in *Driving licence* as the ID that was checked. The guard still presses the button.
-- **The number is never shown, stored or logged.** The browser sends it to the server, which answers match or no match. The security log says only that a licence matched, or did not, for a person.
-- After four licences that did not match the same person, the check stops for that admin for an hour. Otherwise an issuer, who sees a masked personnummer, could find the hidden digits by trying.
-- If the code cannot be read, compare the number by eye. A guest has no personnummer in SISAL, so there is nothing to compare.
+A scan is a help on top of that. It works while the identity check or the hand-over is open:
 
-| Match | No match |
+| Scan | What is in it | What SISAL compares |
+|---|---|---|
+| **Swedish passport:** the two lines with `<<<` under the photo | Name, birth date, expiry date and personnummer | The personnummer and the expiry date |
+| **Passport from another country:** the same two lines | Name, birth date and expiry date. No Swedish personnummer | The birth date, the name and the expiry date |
+| **Swedish driving licence:** the square code on the back | Only the personnummer or samordningsnummer ([TSFS 2012:60, 7 §](https://www.transportstyrelsen.se/TSFS/TSFS%202012_60k.pdf)) | The number. The expiry date is checked by eye |
+
+- **A match does not show that the document is genuine.** Neither code is signed. The guard still compares the photo and looks at the document, and the page says so. SISAL does not read the chip in the passport.
+- At the hand-over, a match fills in the kind of document, and a mismatch empties it. The guard still presses the button.
+- **What was scanned is never shown, stored or logged.** The browser sends it to the server, which answers with a result. The security log says only that a passport or licence matched a person, or did not.
+- After four documents that belong to somebody else, the check stops for that person and admin for an hour, passports and licences together. Otherwise an issuer, who sees a masked personnummer, could find the hidden digits by trying.
+- **Names** are compared as passports write them: *Åsa Öberg* is `OEBERG<<AASA`. The passport may have more names than SISAL. If the names differ, the guard is asked to compare them by eye. When the personnummer is the same, the name does not matter.
+- **A guest** has no personnummer or birth date in SISAL. Then a passport is compared by name and expiry date only, and a driving licence by eye.
+
+The lines follow [ICAO Doc 9303 part 4](https://www.icao.int/publications/documents/9303_p4_cons_en.pdf), and their check digits show whether they were read correctly. The place of the personnummer comes from the specimen of a Swedish passport in the EU register PRADO (SWE-AP-03002). If a newer passport does not have it there, SISAL compares the name and birth date instead.
+
+| Passport, match | Passport, no match | At the hand-over |
+| --- | --- | --- |
+| ![The personnummer in the passport is the person's](docs/screenshots/123-passport-match.png) | ![The passport belongs to somebody else](docs/screenshots/124-passport-other.png) | ![A match has filled in Passport](docs/screenshots/125-passport-hand-over.png) |
+
+| Driving licence, match | Driving licence, no match |
 | --- | --- |
 | ![The licence belongs to the person](docs/screenshots/112-licence-match.png) | ![The licence belongs to somebody else](docs/screenshots/113-licence-other.png) |
 
@@ -428,15 +443,28 @@ Choose a **2D** scanner (imager). A 1D scanner cannot read QR or Data Matrix cod
 | Same layout as the computer | *USB country keyboard type* | *Program Keyboard Country*, Sweden |
 | Numeric keypad | *Keypad Emulation* off | *Numeric Keypad Mode* off |
 | Codes on phones, for guests' tickets | *Mobile Phone/Display Mode* | *Mobile phone read mode* |
+| Passports (reads text, off from the factory) | *OCR-B*, with the variant *Passport* | *Passport Template* |
 | Program for the settings | 123Scan | EZConfig for Scanning |
 
 The settings are made by scanning codes in the manual for the model: for example [Zebra DS2208](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/product/ds2208-prg-en.pdf) and [Honeywell Voyager XP 1470g](https://katalog.atcomp.cz/katalog/EPHV1470USB/User-Guide.pdf) (a reseller's copy).
+
+**Passports need a scanner that reads text (OCR), not only codes.** What the makers write:
+
+| Scanner | Passports |
+|---|---|
+| Zebra DS4608 | Yes: the [data sheet](https://zebra.com/gb/en/products/spec-sheets/scanners/general-purpose-scanners/ds4608-sr.html) names passport reading |
+| Zebra DS8108, DS8208 | The manuals have a chapter on OCR. Ask the seller about passports |
+| Zebra DS2208 | No: the manual has no chapter on OCR. Cards and driving licences work |
+| Honeywell Xenon XP 1950g | Yes, with the *Passport Template* in Honeywell's [OCR guide](https://www.htz.com.tw/files/honeywell/manual/xenon_ocr_programming_user_guide.pdf) (a reseller's copy). A [reseller](https://www.alcaidc.com/public/newsinfo.aspx?emailID=807) writes that no OCR licence is needed |
+| Honeywell Voyager XP 1470g | The data sheet lists OCR but not passports. Ask the seller |
+
+The two lines can come in one go or with Enter after each. SISAL accepts both.
 
 Then open **Scan a card → Test the scanner** and scan the code there. It tells you which setting is wrong. The usual fault is a scanner set to a US keyboard on a Swedish computer. Cards still scan then, because SISAL allows for the changed signs.
 
 ![Scanner test that found a wrong keyboard layout](docs/screenshots/117-scanner-test.png)
 
-This has been tested with simulated key presses, **not yet with a real scanner or a real driving licence**.
+This has been tested with simulated key presses, **not yet with a real scanner, a real passport or a real driving licence**.
 
 ## Directory accounts (AD, Entra ID, other)
 

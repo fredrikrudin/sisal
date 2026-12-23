@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
-import { diagnose, type Burst } from "@/lib/scanner"
+import { diagnose, isTestCode, type Burst } from "@/lib/scanner"
 import { useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
 import { useScanner } from "./scanner-context"
@@ -33,7 +33,7 @@ export function ScannerTest() {
                 <div><StatusBadge status={LEVEL[d.level][0]} label={LEVEL[d.level][1]} /></div>
                 <p className="text-base font-semibold">{d.title}</p>
                 {d.todo && <p>{d.todo} Then scan the code again.</p>}
-                {d.level !== "pass" && /test/i.test(got.text) && (     // never show another code: it can be a personnummer
+                {d.level !== "pass" && isTestCode(got.text) && (     // never show another code: it can be a personnummer or a passport
                   <dl className="grid gap-1">
                     <dt className="text-muted-foreground">Expected</dt><dd className="font-mono break-all">{data.text}</dd>
                     <dt className="text-muted-foreground">Arrived</dt><dd className="font-mono break-all">{got.text}</dd>

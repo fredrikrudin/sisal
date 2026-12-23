@@ -7,14 +7,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bits"
 import { ConsentBox, type CardConsent } from "./consent"
-import { LicenceCheck } from "./licence"
+import { IdDocumentChoice, IdScanCheck, useIdDocument } from "./id-document"
 import { CardPicture, PicturesToReview, type Photo } from "./photo"
 import { VisitFacts, type Visit } from "./visit"
 import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
@@ -38,9 +36,8 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
   const { data, reload } = useApi<AdminCard>(cardId ? `/api/admin/cards/${cardId}` : null)
   const [err, setErr] = useState<string | null>(null)
   const [printing, setPrinting] = useState<CardLayout | null>(null)
-  const [idCheck, setIdCheck] = useState("")
+  const { idCheck, setIdCheck, onRead } = useIdDocument()
   const c = data && data.id === cardId ? data : null
-  const licenceOk = useCallback(() => setIdCheck("driving_licence"), [])     // the guard still presses Hand over
   const finished = useCallback(() => { setPrinting(null); void reload(); onChanged?.() }, [reload, onChanged])
 
   async function act(fn: () => Promise<unknown>) {
@@ -85,16 +82,8 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
               )}
               {c.may_hand_over && (
                 <div className="grid gap-2">
-                  <LicenceCheck personId={c.person_id} onMatch={licenceOk} />
-                  <Label>ID checked at hand-over</Label>
-                  <Select value={idCheck} onValueChange={setIdCheck}>
-                    <SelectTrigger className="w-full sm:max-w-xs"><SelectValue placeholder="Choose the ID document" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="passport">Passport</SelectItem>
-                      <SelectItem value="national_id">National ID card</SelectItem>
-                      <SelectItem value="driving_licence">Driving licence</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <IdScanCheck personId={c.person_id} onRead={onRead} />
+                  <IdDocumentChoice label="ID checked at hand-over" value={idCheck} onChange={setIdCheck} />
                 </div>
               )}
               <DialogFooter className="gap-2">

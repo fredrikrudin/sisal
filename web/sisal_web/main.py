@@ -49,7 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.limiter = RateLimiter(s.login_attempts_per_15min, 15 * 60)
     app.state.scan_limiter = RateLimiter(30, 60)        # card checks per IP and minute
     app.state.verify_limiter = RateLimiter(600, 60)     # per verification client and minute
-    app.state.licence_limiter = RateLimiter(4, 3600)    # wrong driving licences per admin and person
+    app.state.id_limiter = RateLimiter(4, 3600)    # ID documents of somebody else, per admin and person
     app.state.totp_used = {}
     if s.mode == "production":
         from .db import Database

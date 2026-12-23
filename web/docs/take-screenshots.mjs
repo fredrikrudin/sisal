@@ -7,7 +7,7 @@
  *
  *  Run it again after a change that is visible in the menus or on these pages. It overwrites pictures in
  *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100), the security log (107 to 109)
- *  the scanner pages (110 to 117) and the camera pages (118 to 122, with a drawn face as the camera) are not
+ *  the scanner pages (110 to 117, 123 to 125) and the camera pages (118 to 122, with a drawn face as the camera) are not
  *  included; they were taken by hand.
  *  The passwords and codes are the public demo logins from README.md. Never point this at a real installation. */
 
