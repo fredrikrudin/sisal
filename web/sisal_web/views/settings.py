@@ -26,7 +26,8 @@ def everything(request: Request, c: Caller = Depends(settings_caller)):
             "admin_rights": [_right(r, c.whole, g) for g in r.rights_for(a)], "place_kinds": PLACE_KINDS,
             "sites": [{**s, "last_sync": s["last_sync"].isoformat() if s["last_sync"] else None} for s in r.sites if inside(s["name"])],
             "emergency_sessions": [{**s, "at": s["at"].isoformat()} for s in r.emergency_sessions] if every else [],
-            "policy": {**r.policy, "issuer_zones": r.issuer_zones}, "every_site": every, "my_sites": r.site_names(c.whole)}
+            "policy": {**r.policy, "issuer_zones": r.issuer_zones}, "every_site": every, "off_requests": [_off(r, c.whole, q) for q in r.off_requests_for(c.whole)],
+            "my_sites": r.site_names(c.whole)}
 
 
 def _right(r, admin, g):
@@ -36,6 +37,13 @@ def _right(r, admin, g):
     return {**g, "person": r.name(a.person_id) if a else None, "account_status": a.status if a else "removed",
             "may_change": mine and g["status"] != "ended",
             "may_confirm": mine and g["status"] == "waiting" and not (giver and giver.person_id == admin.person_id)}
+
+
+def _off(r, admin, q):
+    """A question to turn off a second approver, for JSON."""
+    may = r._may_answer_off(admin, q)
+    return {"id": q["id"], "key": q["key"], "site": q["site"], "asked_by": r.name(q["person_id"]), "until": q["until"].isoformat(),
+            "may_drop": may, "may_confirm": may and q["person_id"] != admin.person_id}
 
 
 def _run(fn):
@@ -132,6 +140,18 @@ def set_site_policy(body: SitePolicyIn, request: Request, c: Caller = Depends(se
     r = request.app.state.repo
     _run(lambda: r.set_site_policy(c.whole, body.site, body.model_dump(exclude={"site"}, exclude_unset=True)))
     return r.site_policy_view(c.whole, body.site)
+
+
+class OffIn(BaseModel):
+    """ok: turn the second approver off. Otherwise the question is dropped and it stays on."""
+    ok: bool
+
+
+@router.post("/off-requests/{rid}")
+def answer_off(rid: int, body: OffIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Answer another admin's question to turn off a second approver, or take back one's own."""
+    _run(lambda: request.app.state.repo.answer_off(c.whole, rid, body.ok))
+    return {"ok": True}
 
 
 class DirectoryIn(BaseModel):
@@ -471,7 +491,8 @@ class PolicyIn(BaseModel):
 
 @router.post("/policy")
 def policy(body: PolicyIn, request: Request, c: Caller = Depends(org_settings_caller)):
-    """Save the default security policy. A site can have some settings of its own, see /site-policy. Time limits apply to new sign-ins."""
+    """Save the default security policy. A site can have some settings of its own, see /site-policy. Time limits apply to new sign-ins.
+    Turning off a second approver only asks another admin, so the answer still says that it is on."""
     r = request.app.state.repo
     try:
         r.update_policy(body.model_dump(exclude_none=True), c.whole)

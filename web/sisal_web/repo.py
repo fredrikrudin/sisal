@@ -23,7 +23,7 @@ from . import consent, passport, photos
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
 from .seclog import RETENTION, SecurityLog
-from .sites import ROOT, SITE_POLICY, SiteRules
+from .sites import ROOT, SECOND, SITE_POLICY, SiteRules
 
 now = lambda: datetime.now(timezone.utc)
 LOCAL = ZoneInfo("Europe/Stockholm")      # a visit ends when the day ends here, as in the SQL
@@ -2273,7 +2273,8 @@ class DemoRepo(SiteRules):
         """Change the default security policy, which every site follows unless it has a value of its own (sites.py).
         Values outside the limits raise ValueError and nothing is saved.
 
-        Settings that are left out keep their value, except totp_allowed_for_users: left out means off.
+        Settings that are left out keep their value, except totp_allowed_for_users: left out means off. A second approver
+        that is on stays on until another admin confirms that it is turned off, see ask_off().
         """
         limits = {"user_idle": (5, 60), "user_max": (1, 12), "admin_idle": (5, 30), "admin_max": (1, 4),
                   "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24), "guest_max_days": (1, 365),
@@ -2298,6 +2299,10 @@ class DemoRepo(SiteRules):
                 new[k] = bool(values[k])
         if not self.everywhere(admin):
             raise PermissionError("Only an admin of every site can change the default")
+        for k in SECOND:
+            if self.policy[k] and not new[k]:
+                new[k] = True
+                self.ask_off(admin, k, None, False, True)
         old, self.policy = self.policy, new
         if zones is not None and zones != self.issuer_zones:
             self.log(admin.username, "security settings changed", f"issuer_zones: {self.issuer_zones} -> {zones}")

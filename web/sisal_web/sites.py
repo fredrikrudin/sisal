@@ -8,6 +8,7 @@ DemoRepo that answers questions about sites; db/sites.sql has the same rules for
     People      belong to the admins of their home site: cards, pictures, personnummer, blocks. A site they visit sees their
                 name and the access they have there, decides on that access, and can shut them out of that site only.
     Settings    SITE_POLICY can differ per site. An admin of one site can only make a rule stricter than the default.
+                Nobody turns off the second approver alone: a change that does is an off_request until another admin confirms it.
     Zones       are shared, or belong to one site. The letters on the card mean the same at every site.
     Admins of   may give rights within their own sites only, and a second person confirms every new or wider right.
     a site
@@ -35,6 +36,8 @@ SITE_POLICY = {
     "guest_max_days": min,
     "issuer_zones": lambda a, b: [z for z in a if z in b],
 }
+SECOND = tuple(k for k in SITE_POLICY if k.startswith("second_approver_"))     # turning one of these off takes two people
+OFF_DAYS = 7                              # how long a question to turn one off can be confirmed
 
 
 def _name(text: str, what: str) -> str:
@@ -52,6 +55,7 @@ class SiteRules:
         """What is kept per site. Called by DemoRepo.__init__()."""
         self.site_policy: dict[str, dict] = {}        # stricter values, set by the site's own admins
         self.site_policy_org: dict[str, dict] = {}    # values set for a site by an admin of every site; may also be looser
+        self.off_requests: list[dict] = []            # questions to turn off a second approver, see ask_off()
 
     # ---- places
     def site_names(self, acc=None) -> list[str]:
@@ -152,17 +156,17 @@ class SiteRules:
 
     def set_site_policy(self, admin, site: str, values: dict) -> dict:
         """Change settings for one site. A value of None goes back to the default. An admin of every site may choose any value;
-        an admin of the site only one that is as strict as the default, or stricter. Returns policy_for(site)."""
+        an admin of the site only one that is as strict as the default, or stricter. A change that would turn off a second
+        approver waits for another admin, see ask_off(). Returns policy_for(site)."""
         if site not in self.site_names() or not self.place_in_scope(admin, site):
             raise LookupError("No such site")
         org = self.everywhere(admin)
-        layer = dict((self.site_policy_org if org else self.site_policy).get(site, {}))
-        floor, shared = self._floor(site), self.shared_issuable()
+        floor, shared, before, new = self._floor(site), self.shared_issuable(), self.policy_for(site), {}
         for k, v in values.items():
             if k not in SITE_POLICY:
                 raise ValueError(f"{k} is the same for every site")
             if v is None:
-                layer.pop(k, None)
+                new[k] = None
                 continue
             if k == "guest_max_days":
                 if not 1 <= int(v) <= 365:
@@ -176,15 +180,64 @@ class SiteRules:
                 v = bool(v)
             if not org and SITE_POLICY[k](floor[k], v) != v:
                 raise PermissionError("A site can only be stricter than the default. An admin of every site can allow more")
-            layer[k] = v
-        before = self.policy_for(site)
-        (self.site_policy_org if org else self.site_policy)[site] = layer
+            new[k] = v
+        for k in [k for k in new if k in SECOND]:
+            self.off_requests = [q for q in self.off_requests if (q["site"], q["key"]) != (site, k)]      # the latest choice counts
+            on = floor[k] or bool(new[k]) if not org else self.policy[k] if new[k] is None else new[k]
+            if before[k] and not on:
+                self.ask_off(admin, k, site, new.pop(k), org)
+        self._save_site_policy(site, new, org)
+        after = self.policy_for(site)
+        if new or not values:
+            self.log(admin.username, "security settings changed for a site",
+                     f"{site}: " + (", ".join(f"{k}: {before[k]} -> {after[k]}" for k in SITE_POLICY if before[k] != after[k]) or "nothing new"), site=site)
+        return after
+
+    def _save_site_policy(self, site: str, values: dict, org: bool) -> None:
+        """Save checked values as chosen by an admin of every site (org) or by the site's own admin. None removes a value."""
+        layers = self.site_policy_org if org else self.site_policy
+        layers[site] = {k: v for k, v in {**layers.get(site, {}), **values}.items() if v is not None}
         if org:                                       # what an admin of every site decides replaces the site's own choice
             self.site_policy[site] = {k: v for k, v in self.site_policy.get(site, {}).items() if k not in values}
-        after = self.policy_for(site)
-        self.log(admin.username, "security settings changed for a site",
-                 f"{site}: " + (", ".join(f"{k}: {before[k]} -> {after[k]}" for k in SITE_POLICY if before[k] != after[k]) or "nothing new"), site=site)
-        return after
+
+    # ---- turning off a second approver takes two people
+    def ask_off(self, admin, key: str, site: str | None, value: bool | None, org: bool) -> None:
+        """Keep the question until another admin answers it. site None is the default. value is what is saved then: False, or
+        None to go back to a default that is off. org: asked by an admin of every site, as in site_policy_org."""
+        self.off_requests = [q for q in self.off_requests if (q["site"], q["key"]) != (site, key)]
+        self.off_requests.append({"id": self.next_id(), "key": key, "site": site, "value": value, "org": org, "asked_by": admin.username,
+                                  "person_id": admin.person_id, "until": now() + timedelta(days=OFF_DAYS)})
+        self.log(admin.username, "asked to turn off a second approver", f"{key}, {site or 'every site'}", site=site)
+
+    def _may_answer_off(self, admin, q: dict) -> bool:
+        """An admin who could have asked the same."""
+        return admin.may_setup and not self.is_issuer(admin) and (self.place_in_scope(admin, q["site"]) if not q["org"] else self.everywhere(admin))
+
+    def off_requests_for(self, admin) -> list[dict]:
+        """The questions that concern this admin, without those that are too old or whose asker is no longer an admin."""
+        def alive(q):
+            a = self.account_by_username(q["asked_by"])
+            return q["until"] > now() and a and a.status == "active" and not self.people[a.person_id].blocked
+        self.off_requests = [q for q in self.off_requests if alive(q)]
+        return [q for q in self.off_requests if self._may_answer_off(admin, q) or (q["site"] and self.place_in_scope(admin, q["site"]))]
+
+    def answer_off(self, admin, request_id: int, ok: bool) -> None:
+        """Another admin confirms, and the setting is turned off. Or anyone who may answer, the asker too, drops the question."""
+        q = next((q for q in self.off_requests_for(admin) if q["id"] == request_id), None)
+        if not q or not self._may_answer_off(admin, q):
+            raise LookupError("No such question")
+        if ok and admin.person_id == q["person_id"]:
+            raise PermissionError("Another admin must confirm that the second approver is turned off")
+        self.off_requests.remove(q)
+        what = f"{q['key']}, {q['site'] or 'every site'}, asked by {q['asked_by']}"
+        if not ok:
+            self.log(admin.username, "second approver stays on", what, site=q["site"])
+            return
+        if q["site"]:
+            self._save_site_policy(q["site"], {q["key"]: q["value"]}, q["org"])
+        else:
+            self.policy = {**self.policy, q["key"]: False}
+        self.log(admin.username, "second approver turned off", what, site=q["site"])
 
     def site_policy_view(self, acc, site: str) -> dict:
         """For the settings page: what applies, what the default is, and which settings the site has of its own."""

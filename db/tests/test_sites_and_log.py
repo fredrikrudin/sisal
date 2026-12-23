@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import ADMIN_A, ISSUER_1, NORA, NORTH, SAM, SITE_ADMIN, SOUTH
+from conftest import ADMIN_A, ADMIN_B, ISSUER_1, NORA, NORTH, SAM, SITE_ADMIN, SOUTH
 
 RIGHT = """INSERT INTO admin_right (id, account_id, role_id, location_id, valid_from, valid_to)
            VALUES (900,103,(SELECT id FROM data_role WHERE code = %s),%s,now(),now()+interval '1 day')"""
@@ -17,6 +17,46 @@ def test_site_admin_makes_rules_stricter_only_and_only_at_home(world, refused):
         world.admin(SITE_ADMIN, policy, SOUTH, '{"card_order": false}')
     world.admin(SITE_ADMIN, policy, SOUTH, '{"max_days": 3}')
     assert world.owner("SELECT max_days FROM site_rules(%s)", SOUTH) == [(3,)]
+
+
+def test_two_admins_turn_off_the_second_approver(world, refused):
+    ask, answer = "SELECT set_approval_policy('guest', %s)", "SELECT answer_second_off(%s,%s)"
+    question = lambda: world.owner("SELECT id FROM second_off_request WHERE answered_at IS NULL")[0][0]
+    on = lambda: world.owner("SELECT needs_second('guest', %s)", NORTH)[0][0]
+    world.admin(ADMIN_A, ask, False)
+    assert on()
+    with refused("Another admin must confirm"):
+        world.admin(ADMIN_A, answer, question(), True)
+    with refused("No such question"):                         # not for the admin of one site
+        world.admin(SITE_ADMIN, answer, question(), True)
+    assert world.admin(SITE_ADMIN, "SELECT id FROM second_off_request") == []
+    world.admin(ADMIN_B, answer, question(), True)
+    assert not on()
+    world.admin(ADMIN_B, ask, True)                           # on again takes one
+    assert on()
+    world.admin(ADMIN_A, ask, False)
+    world.owner("UPDATE admin_account SET status = 'paused' WHERE id = 101")
+    with refused("no longer an admin"):
+        world.admin(ADMIN_B, answer, question(), True)
+    world.admin(ADMIN_B, answer, question(), False)
+    assert on()
+
+
+def test_turning_it_off_at_one_site_also_takes_two(world, refused):
+    policy, answer = "SELECT set_site_policy(%s,%s)", "SELECT answer_second_off(%s,%s)"
+    question = lambda: world.owner("SELECT id FROM second_off_request WHERE answered_at IS NULL")[0][0]
+    now = lambda: world.owner("SELECT card_order, max_days FROM site_rules(%s)", SOUTH)[0]
+    world.admin(ADMIN_A, policy, SOUTH, '{"card_order": false, "max_days": 60}')
+    assert now() == (True, 60)                                # the rest is saved at once
+    with refused("No such question"):
+        world.admin(SITE_ADMIN, answer, question(), True)
+    world.admin(ADMIN_B, answer, question(), True)
+    assert now() == (False, 60)
+    world.admin(SITE_ADMIN, policy, SOUTH, '{"card_order": true}')
+    world.admin(SITE_ADMIN, policy, SOUTH, '{"card_order": null}')            # the site's own choice, but still not alone
+    assert now() == (True, 60)
+    world.admin(ADMIN_A, answer, question(), True)
+    assert now() == (False, 60)
 
 
 def test_people_of_another_site_are_out_of_reach(world, refused):

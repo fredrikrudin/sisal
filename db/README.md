@@ -162,7 +162,7 @@ Read the **last** version. The first one is no longer in use.
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
 | `door_right` | 8 | 27 sites |
 | `add_admin_account()`, `set_admin_account()` | 10 | 27 sites |
-| `may_give_zone()` | 17 | 27 sites |
+| `may_give_zone()`, `set_approval_policy()` | 17 | 27 sites |
 | `may_guest()`, `add_visit()`, `preregister_guest()`, `parking_allowed()`, `find_vehicle()`, `log_mail()` | 21 | 27 sites |
 | `security_event_hash()`, `log_security_event()` | 23 | 27 sites |
 | `scan_guest_ticket()`, `visit_to_check_out()` | 24 | 27 sites |

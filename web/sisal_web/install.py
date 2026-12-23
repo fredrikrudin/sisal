@@ -268,6 +268,9 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dic
     c.append(_check("two-person", "Policy", "Second approver", WARN if off else PASS,
                     "Off for " + ", ".join(off) if off else "On for card orders, issuer access and guests",
                     "Turn it on under Settings > Security policy" if off else ""))
+    asked = [q for q in repo.off_requests if q["until"] > datetime.now(timezone.utc)]
+    if asked:
+        c.append(_check("two-person-off", "Policy", "Questions to turn off a second approver", WARN, str(len(asked)), "Answer them under Settings > Security policy"))
     codes = [x for x in sites if repo.policy_for(x)["issuer_enrolment"]]
     if codes:
         c.append(_check("issuer-enrol", "Policy", "Issuers may issue enrolment codes", INFO, f"For user accounts at {', '.join(codes)}"))

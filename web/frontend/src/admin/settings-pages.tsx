@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
-import { useApi } from "@/lib/use-api"
+import { fmtTime, useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
 import { SitePolicy } from "./sites"
 import { VerifyClients } from "./verify-clients"
@@ -27,6 +27,8 @@ type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_m
 /** An admin right. sites is null for every site. may_change and may_confirm only decide which buttons are shown. */
 export type Right = { id: number; account: string; person: string | null; role: "admin" | "issuer"; setup: boolean; sites: string[] | null; valid_to: string
   given_by: string; confirmed_by: string | null; status: "waiting" | "active" | "ended"; account_status: string; may_change: boolean; may_confirm: boolean }
+/** A question to turn off a second approver. site is null for the default. The may_ flags only decide which buttons are shown. */
+type OffRequest = { id: number; key: string; site: string | null; asked_by: string; until: string; may_confirm: boolean; may_drop: boolean }
 export type All = {
   locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null; site: string | null }[]
   zones: Zone[]
@@ -39,6 +41,7 @@ export type All = {
   sites: { id: number; name: string; node: string | null; last_sync: string | null; pending: number; status: string }[]
   emergency_sessions: { id: number; account: string; at: string; reason: string; reviewed_by: string | null }[]
   policy: Policy
+  off_requests: OffRequest[]
   every_site: boolean        // may this admin change what is the same everywhere?
   my_sites: string[]
 }
@@ -182,8 +185,37 @@ export function SecurityPolicy() {
           </SelectContent>
         </Select>
       </div>
-      {site ? <SitePolicy key={site} site={site} /> : <DefaultPolicy data={data} reload={reload} />}
+      <OffRequests items={data.off_requests} reload={reload} />
+      {site ? <SitePolicy key={site} site={site} onSaved={reload} /> : <DefaultPolicy data={data} reload={reload} />}
     </>
+  )
+}
+
+/** What a second approver is for, in the questions to turn it off. */
+const SECOND: Record<string, string> = { second_approver_cards: "card orders", second_approver_access: "access given by an issuer", second_approver_guests: "guests" }
+
+/** Questions to turn off a second approver. Another admin confirms; until then nothing changes. */
+function OffRequests({ items, reload }: { items: OffRequest[]; reload: () => Promise<unknown> }) {
+  const [err, setErr] = useState<string | null>(null)
+  if (!items.length) return null
+  async function answer(id: number, ok: boolean) {
+    setErr(null)
+    try { await api.post(`/api/settings/off-requests/${id}`, { ok }) } catch (e) { setErr((e as Error).message) }
+    await reload()
+  }
+  return (
+    <div className="mb-6"><Section title="Waiting for a second admin" description="The second approver stays on until another admin confirms. The one who asked cannot confirm.">
+      <ErrorNote message={err} />
+      <ul className="grid gap-3">{items.map((q) => (
+        <li key={q.id} className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm">{q.asked_by} wants to turn off the second approver for {SECOND[q.key]}, {q.site ? `at ${q.site}` : "in the default for every site"}.
+            <span className="text-muted-foreground"> Can be confirmed until {fmtTime(q.until)}.</span></p>
+          <div className="flex gap-2">
+            {q.may_drop && <Button size="sm" variant="outline" onClick={() => void answer(q.id, false)}>{q.may_confirm ? "Keep it on" : "Take back"}</Button>}
+            {q.may_confirm && <Button size="sm" onClick={() => void answer(q.id, true)}>Turn it off</Button>}
+          </div>
+        </li>))}</ul>
+    </Section></div>
   )
 }
 
@@ -195,8 +227,9 @@ function DefaultPolicy({ data, reload }: { data: All; reload: () => Promise<unkn
   if (!p) return <Loading />
   async function save() {
     try {
-      await api.post("/api/settings/policy", p)
-      setMsg({ ok: true, text: "Saved. New limits apply from the next sign-in." })
+      const saved = await api.post<Policy>("/api/settings/policy", p)
+      const waits = Object.keys(SECOND).some((k) => saved[k as keyof Policy] && !p![k as keyof Policy])
+      setMsg({ ok: true, text: "Saved. New limits apply from the next sign-in." + (waits ? " The second approver stays on until another admin confirms, see the top of the page." : "") })
       await reload()
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }) }
   }
@@ -223,7 +256,7 @@ function DefaultPolicy({ data, reload }: { data: All; reload: () => Promise<unkn
           <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>
       </Section>
-      <Section title="Second approver" description="When on, another person must approve. Nobody can ever approve their own card or access, whatever is set here.">
+      <Section title="Second approver" description="When on, another person must approve. Nobody can ever approve their own card or access, whatever is set here. Turning one off takes two admins; turning it on counts at once.">
         <div className="grid max-w-2xl gap-4">
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor="sac" className="font-normal">Card orders and reissues need a second person</Label>

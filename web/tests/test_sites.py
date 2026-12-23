@@ -238,9 +238,61 @@ def test_site_setting_can_only_be_stricter(app, erik, maja):
     out = maja.post(url, {"site": "Site South", "guest_max_days": None}).json()               # back to the default
     assert out["values"]["guest_max_days"] == 30 and "guest_max_days" not in out["own"]
     # An admin of every site can also allow more, and that replaces the site's own choice
-    assert erik.post(url, {"site": "Site South", "second_approver_cards": False, "issuer_guests": True}).status_code == 200
-    assert not south()["second_approver_cards"] and south()["issuer_guests"] and r.policy["second_approver_cards"]
-    assert maja.post(url, {"site": "Site South", "second_approver_cards": True}).status_code == 200 and south()["second_approver_cards"]
+    assert erik.post(url, {"site": "Site South", "issuer_guests": True}).status_code == 200 and south()["issuer_guests"]
+
+
+# ------------------------------------------------------------------ turning off a second approver takes two people
+@pytest.fixture
+def lisa(app):
+    """A second admin of every site with the setup right."""
+    account(app, "adm-lisa").may_setup = True
+    return Admin(app, "adm-lisa")
+
+
+def test_one_admin_cannot_turn_off_the_second_approver(app, erik, lisa, maja):
+    r = app.state.repo
+    waiting = lambda who: who.get("/api/settings").json()["off_requests"]
+    page = erik.get("/api/settings").json()["policy"]
+    out = erik.post("/api/settings/policy", page | {"second_approver_cards": False, "guest_max_days": 20}).json()
+    assert out["second_approver_cards"] and out["guest_max_days"] == 20           # the rest is saved at once
+    q = waiting(erik)[0]
+    assert (q["key"], q["site"], q["may_confirm"], q["may_drop"]) == ("second_approver_cards", None, False, True)
+    url = f"/api/settings/off-requests/{q['id']}"
+    assert erik.post(url, {"ok": True}).status_code == 403 and maja.post(url, {"ok": True}).status_code == 404 and waiting(maja) == []
+    assert r.policy["second_approver_cards"]
+    assert waiting(lisa)[0]["may_confirm"] and lisa.post(url, {"ok": True}).status_code == 200
+    assert not r.policy["second_approver_cards"] and waiting(lisa) == []
+    assert erik.post("/api/settings/policy", page).json()["second_approver_cards"]        # on again needs nobody
+    logged = [e["event"] for e in r.audit]
+    assert "asked to turn off a second approver" in logged and "second approver turned off" in logged
+
+
+def test_turning_it_off_at_one_site_also_waits(app, erik, lisa, maja):
+    r, url = app.state.repo, "/api/settings/site-policy"
+    south = lambda: r.policy_for("Site South")["second_approver_cards"]
+    assert erik.post(url, {"site": "Site South", "second_approver_cards": False}).json()["values"]["second_approver_cards"]
+    q = maja.get("/api/settings").json()["off_requests"][0]                       # the site's admin sees it, but cannot answer
+    assert not q["may_confirm"] and not q["may_drop"] and maja.post(f"/api/settings/off-requests/{q['id']}", {"ok": False}).status_code == 404
+    assert lisa.post(f"/api/settings/off-requests/{q['id']}", {"ok": True}).status_code == 200
+    assert not south() and r.policy["second_approver_cards"]
+    # The site's admin turns it on alone, and then cannot turn it off alone either
+    assert maja.post(url, {"site": "Site South", "second_approver_cards": True}).status_code == 200 and south()
+    assert maja.post(url, {"site": "Site South", "second_approver_cards": None}).status_code == 200 and south()
+    q = erik.get("/api/settings").json()["off_requests"][0]
+    assert q["may_confirm"] and erik.post(f"/api/settings/off-requests/{q['id']}", {"ok": False}).status_code == 200 and south()
+
+
+def test_question_to_turn_it_off_does_not_live_forever(app, erik, lisa):
+    r = app.state.repo
+    def ask():
+        r.ask_off(account(app, "adm-erik"), "second_approver_guests", None, False, True)
+        return f"/api/settings/off-requests/{r.off_requests[-1]['id']}"
+    url = ask()
+    r.off_requests[-1]["until"] = now() - timedelta(seconds=1)
+    assert lisa.post(url, {"ok": True}).status_code == 404
+    url = ask()
+    account(app, "adm-erik").status = "closed"                                    # an admin who has gone turns nothing off
+    assert lisa.post(url, {"ok": True}).status_code == 404 and r.policy["second_approver_guests"]
 
 
 def test_default_that_becomes_stricter_wins(app):
@@ -252,7 +304,7 @@ def test_default_that_becomes_stricter_wins(app):
 def test_second_approver_follows_the_home_site(app, erik):
     r = app.state.repo
     omar, anna, a = person(app, "Omar Haddad").id, person(app, "Anna Lindqvist").id, account(app, "adm-erik")
-    r.set_site_policy(a, "Site South", {"second_approver_cards": False})
+    r.site_policy_org["Site South"] = {"second_approver_cards": False}
     for c in r.cards:
         if c.person_id in (omar, anna):
             c.status = "ended"
