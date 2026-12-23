@@ -36,7 +36,7 @@ function Frame({ title, description, children, footer }: {
             </div>
             <span className="text-xl font-semibold tracking-tight">SISAL</span>
           </div>
-          <span className="text-muted-foreground text-xs">Secure Identity System Authenticated Logon</span>
+          <span className="text-muted-foreground text-xs">Secure Identity System Authentication and Logon</span>
         </div>
         <Card>
           <CardHeader className="text-center">

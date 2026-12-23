@@ -1,6 +1,6 @@
 # SISAL web
 
-This is the web front end for SISAL (Secure Identity System Authenticated Logon). It has four views on two separate sites:
+This is the web front end for SISAL (Secure Identity System Authentication and Logon). It has four views on two separate sites:
 
 | Site | View | For |
 |---|---|---|
