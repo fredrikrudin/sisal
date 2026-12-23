@@ -4,6 +4,42 @@ PostgreSQL 15 or later. Each `.sql` file has an `.md` file with the same name, w
 
 > **Status: prototype.** The scripts depend on a base schema that is described in the design concept but is not yet a file. On 2026-12-22 all of them ran in the order below on PostgreSQL 16, on top of a minimal stand-in for it.
 
+## How it fits together
+
+```mermaid
+flowchart LR
+  user["Customer and user views"] -- app_user --> central
+  admin["Admin and settings views"] -- app_admin --> central
+  scan["Public scan page"] -- app_scan --> central
+  api["Guest and vehicle API"] -- app_api --> central
+  central[("Central database<br/>scripts 1 to 21")]
+  central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
+  site -- "receive_seal():<br/>count and hash of the log" --> central
+  site -- "check_card()" --> doors["Door controllers"]
+```
+
+The life of a card, from [issued_cards](issued_cards.md):
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> ordered: order_card()
+  ordered --> approved: approve_card(), a second person
+  approved --> produced: card_produced()
+  produced --> active: hand_over_card(), ID check
+  ordered --> ended
+  approved --> ended
+  produced --> ended
+  active --> ended: end_card()
+  ended --> [*]: card_destroyed()
+```
+
+[card_zones](card_zones.md) decides the letters on the card, and [card_scan](card_scan.md) what the QR code shows:
+
+| Zone letters | Scan of an active card | Scan of any other card |
+|:---:|:---:|:---:|
+| <img src="../docs/card-design/zone-key-a4.png" alt="What the zone letters A to E mean" width="210"> | <img src="../docs/card-design/scan-active.png" alt="Green page: active" width="170"> | <img src="../docs/card-design/scan-not-active.png" alt="Red page: not active" width="170"> |
+
 ## Order
 
 Run them in this order, as the owner of the tables. Each script runs in one transaction, so a failure leaves nothing half done. They are written to run **once**; running one again fails on "already exists".
