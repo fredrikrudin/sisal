@@ -8,7 +8,7 @@ import { LangButtons } from "./notice"
 
 const ICONS = [BadgeCheck, Fingerprint, Users, ScanLine, CarFront, LockKeyhole, FileCheck, KeyRound]
 const TEXT = {
-  sv: { title: "Om systemet", lead: "SISAL, Secure Identity System Authenticated Logon, håller ihop vem du är, vilket kort du har och vart du får gå.", items: [
+  sv: { title: "Om systemet", lead: "SISAL, Secure Identity System Authentication and Logon, håller ihop vem du är, vilket kort du har och vart du får gå.", items: [
     ["Ett kort, från beställning till utlämning", "Kortet beställs, godkänns, skrivs ut och lämnas ut mot legitimation, och varje steg loggas. Det börjar gälla först när du har det i handen."],
     ["Ett lösenord räcker aldrig", "Alla loggar in med två faktorer. Administratörer har inget lösenord alls, bara passkey."],
     ["Ingen godkänner sig själv", "Ingen kan hantera sitt eget kort eller sin egen behörighet, oavsett roll. En andra person kan krävas för kort och behörighet."],
@@ -17,7 +17,7 @@ const TEXT = {
     ["Känsliga uppgifter är krypterade", "Namn och personnummer krypteras var för sig med AES-256. Den som läser ett helt personnummer måste ange varför, och det loggas."],
     ["Du ser vad du har sagt ja till", "Varje samtycke sparas med datum och exakt text, och du kan återkalla det på samma sätt som du lämnade det."],
     ["Du har koll på ditt konto", "Du ser dina egna dörrhändelser och varje ändring av dina inloggningsmetoder, och du kan spärra ett borttappat kort direkt."]] },
-  en: { title: "About this system", lead: "SISAL, Secure Identity System Authenticated Logon, keeps together who you are, which card you have and where you may go.", items: [
+  en: { title: "About this system", lead: "SISAL, Secure Identity System Authentication and Logon, keeps together who you are, which card you have and where you may go.", items: [
     ["One card, from order to hand-over", "A card is ordered, approved, printed and handed over against an ID document, and every step is logged. It starts to work only when it is in your hand."],
     ["A password is never enough", "Everyone signs in with two factors. Administrators have no password at all, only passkeys."],
     ["Nobody approves themselves", "Nobody can handle their own card or their own access, whatever their role. A second person can be required for cards and access."],

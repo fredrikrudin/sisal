@@ -1,4 +1,4 @@
-# SISAL: Secure Identity System Authenticated Logon
+# SISAL: Secure Identity System Authentication and Logon
 
 SISAL issues ID cards, verifies people, and decides who may enter a place or use a digital service. It covers employees, external staff and trusted partners across several sites. Every decision is logged, and nobody can grant themselves access.
 
