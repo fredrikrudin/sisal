@@ -29,7 +29,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 17 | [issuer_role](issuer_role.md) | Guard or helpdesk role, second approver |
 | 18 | [directory_links](directory_links.md) | AD, Entra ID and other accounts |
 | 19 | [security_reports](security_reports.md) | Notes, reports and held cards |
-| 20 | [forarbevis](forarbevis.md) | Driving permits |
+| 20 | [driver_permit](driver_permit.md) | Driver permits |
 | 21 | [guests](guests.md) | Guests, temporary cards, vehicles, e-mail per site |
 | 22 | [consent](consent.md) | Consent saved with the card, notice about logging |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
@@ -124,9 +124,9 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 
 | Gap | Details |
 |---|---|
-| Issuers can read and change förarbevis clearances | [forarbevis](forarbevis.md#known-gaps) |
-| Nothing checks the clearance when an issuer orders a förarbevis | [forarbevis](forarbevis.md#known-gaps) |
-| A scan of a förarbevis shows zones instead of levels | [forarbevis](forarbevis.md#known-gaps) |
+| Issuers can read and change driver permit clearances | [driver_permit](driver_permit.md#known-gaps) |
+| Nothing checks the clearance when an issuer orders a driver permit | [driver_permit](driver_permit.md#known-gaps) |
+| A scan of a driver permit shows zones instead of levels | [driver_permit](driver_permit.md#known-gaps) |
 | No application role can block a person or manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
 
 ## Adding or changing a script

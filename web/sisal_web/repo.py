@@ -168,7 +168,7 @@ class VerifyClient:
 
 @dataclass
 class Card:
-    """An ID card or a förarbevis, as issued_card in the database. Status goes ordered, approved, produced, active,
+    """An ID card or a driver permit, as issued_card in the database. Status goes ordered, approved, produced, active,
     ended."""
     id: int
     card_no: str
@@ -186,7 +186,7 @@ class Card:
     printed: dict | None = None       # exactly what was printed; never changes afterwards
     note: str | None = None           # the issuer's note; staff only, never shown to the holder
     held: bool = False                # held until a full admin approves (issuer's choice)
-    kind: str = "id"                  # 'id' = the ID card; 'permit' = förarbevis (driving permit), never opens doors
+    kind: str = "id"                  # 'id' = the ID card; 'permit' = driver permit, never opens doors
     permit: dict | None = None        # permits: {"owner", "owner_name", "levels": [{"code", "name"}]}
     visit_id: int | None = None       # a guest's card belongs to one visit, and is deleted with it
     # The holder's answers about consent, oldest first; the last one counts and none is ever changed. See answer_consent()
@@ -331,7 +331,7 @@ class DemoRepo:
         self.site_smtp: dict[str, dict] = {}      # sites with a mail server of their own; the others use self.smtp
         self.dashboard_prefs: dict[int, list[str]] = {}   # account id -> security dashboard panels, in order
         self.dashboard_defaults: dict[str, list[str]] = {}  # role -> panels; empty = built-in default
-        # Förarbevis: levels per site or company. owner = "site:<name>", "org:<id>" or "own"
+        # Driver permit: levels per site or company. owner = "site:<name>", "org:<id>" or "own"
         self.permit_schemes: dict[str, dict] = {}
         # Who is cleared for which level: by an admin, or by another system through the API. Issuers need this.
         self.permit_clearances: list[dict] = []
@@ -499,7 +499,7 @@ class DemoRepo:
 
     # ---- user view
     def cards_of(self, person_id: int) -> list[Card]:
-        """All the person's cards, also ended ones and förarbevis."""
+        """All the person's cards, also ended ones and driver permits."""
         return [c for c in self.cards if c.person_id == person_id]
 
     def rights_of(self, person_id: int) -> list[Right]:
@@ -669,7 +669,7 @@ class DemoRepo:
         self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now()})
         out = {"active": ok, "card_no": c.card_no if c else None, "checked_at": now().isoformat(),
                "security_phone": self.card_text.get("lost_phone", "")}
-        if ok and c.kind == "permit":          # a förarbevis shows the levels, never door access
+        if ok and c.kind == "permit":          # a driver permit shows the levels, never door access
             out |= {"kind": "permit", "permit": {"owner_name": c.permit["owner_name"], "levels": c.permit["levels"]},
                     "staff_url": f"{self.staff_base}/admin/scan/{c.qr_ref}"}
         elif ok:
@@ -740,7 +740,7 @@ class DemoRepo:
             door = next((d for d in self.doors if d["id"] == door_id), None)
             if not door:
                 raise LookupError("No such door")
-            allowed = bool(c and ok and c.kind == "id" and self.may_open(c.person_id, door))   # a förarbevis opens nothing
+            allowed = bool(c and ok and c.kind == "id" and self.may_open(c.person_id, door))   # a driver permit opens nothing
             out["door"] = {"id": door["id"], "name": door["name"], "allowed": allowed,
                            "factors_needed": door["min_factors"] if allowed else None}
         return out
@@ -941,9 +941,9 @@ class DemoRepo:
                 self.decide(q.id, True, admin)
         return c
 
-    # ---- förarbevis (driving permit)
+    # ---- driver permit
     def permit_owner_name(self, owner: str) -> str:
-        """The name of a förarbevis owner: 'own', 'site:<name>' or 'org:<id>'."""
+        """The name of a driver permit owner: 'own', 'site:<name>' or 'org:<id>'."""
         if owner == "own":
             return self.card_text.get("company") or "Own company"
         kind, _, ref = owner.partition(":")
@@ -954,7 +954,7 @@ class DemoRepo:
         raise LookupError("No such site or company")
 
     def permit_owners(self) -> list[dict]:
-        """Every site and company that can have förarbevis levels, with the levels they have."""
+        """Every site and company that can have driver permit levels, with the levels they have."""
         owners = ["own"] + [f"site:{s['name']}" for s in self.locations if s.get("code")] + [f"org:{o}" for o in self.orgs]
         return [{"owner": o, "name": self.permit_owner_name(o), "kind": o.split(":")[0],
                  **{k: v for k, v in self.permit_schemes.get(o, {"levels": [], "example": False}).items()}} for o in owners]
@@ -977,11 +977,11 @@ class DemoRepo:
         if len(clean) > 12:
             raise ValueError("At most 12 levels")
         self.permit_schemes[owner] = {"levels": clean, "example": False}
-        self.log(admin.username, "förarbevis levels changed", f"{self.permit_owner_name(owner)}: {', '.join(x['code'] for x in clean) or 'none'}")
+        self.log(admin.username, "driver permit levels changed", f"{self.permit_owner_name(owner)}: {', '.join(x['code'] for x in clean) or 'none'}")
         return self.permit_schemes[owner]
 
     def permit_options(self, person_id: int) -> list[dict]:
-        """Who can give this person a förarbevis: their home site, their partner company, the own company.
+        """Who can give this person a driver permit: their home site, their partner company, the own company.
         Each level says whether the person is cleared for it."""
         p = self.people[person_id]
         if p.kind == "guest":
@@ -1016,7 +1016,7 @@ class DemoRepo:
         if cleared:
             self.permit_clearances.append({"id": self.next_id(), "person_id": person_id, "owner": owner, "code": code, "source": source,
                                            "at": now(), "valid_to": valid_to, "note": note[:200], "revoked_at": None, "revoked_by": None})
-        self.log(source, "förarbevis clearance " + ("given" if cleared else "removed"),
+        self.log(source, "driver permit clearance " + ("given" if cleared else "removed"),
                  f"person {person_id}: {self.permit_owner_name(owner)} {code}" + (f", to {valid_to.date()}" if valid_to else ""))
         return {"cleared": cleared, "clearance": self.clearance(person_id, owner, code)}
 
@@ -1051,7 +1051,7 @@ class DemoRepo:
         if p.blocked:
             raise PermissionError("The person is blocked")
         if owner not in [o["owner"] for o in self.permit_options(person_id)]:
-            raise PermissionError("That site or company has no förarbevis for this person")
+            raise PermissionError("That site or company has no driver permit for this person")
         scheme = self.permit_schemes[owner]["levels"]
         chosen = [l for l in scheme if l["code"] in set(codes)]
         if not chosen or len(chosen) != len(set(codes)):
@@ -1059,20 +1059,20 @@ class DemoRepo:
         if len(chosen) > 5:
             raise ValueError("At most 5 levels fit on the card")
         if not 1 <= years <= 5:
-            raise ValueError("A förarbevis is valid 1 to 5 years")
+            raise ValueError("A driver permit is valid 1 to 5 years")
         if any(c.person_id == person_id and c.kind == "permit" and c.permit["owner"] == owner
                and c.status in ("ordered", "approved", "produced") for c in self.cards):
-            raise ValueError("A förarbevis from there is already on its way")
+            raise ValueError("A driver permit from there is already on its way")
         valid = now() + timedelta(days=365 * years)
         if self.card_until(person_id):                       # never longer than the ID card
             valid = min(valid, self.card_until(person_id))
         else:
             raise ValueError("The person needs an ID card first")
-        c = Card(self.next_id(), self.new_card_no(), person_id, "Förarbevis", "ordered", valid, ordered_by=admin.person_id,
+        c = Card(self.next_id(), self.new_card_no(), person_id, "Driver permit", "ordered", valid, ordered_by=admin.person_id,
                  kind="permit", permit={"owner": owner, "owner_name": self.permit_owner_name(owner),
                                         "levels": [{"code": l["code"], "name": l["name"]} for l in chosen]})
         self.cards.append(c)
-        self.log(admin.username, "förarbevis ordered", f"{c.card_no}: {', '.join(l['code'] for l in chosen)} ({c.permit['owner_name']})")
+        self.log(admin.username, "driver permit ordered", f"{c.card_no}: {', '.join(l['code'] for l in chosen)} ({c.permit['owner_name']})")
         if not self.policy["second_approver_cards"]:
             c.status, c.approved_by = "approved", admin.person_id
         return c
@@ -1159,7 +1159,7 @@ class DemoRepo:
 
     def hand_over(self, card_id: int, admin: Account, id_check: str) -> Card:
         """Give the card to its holder after an ID check. It becomes active, and the active ID card it replaces
-        ends (for a förarbevis: the older one from the same owner)."""
+        ends (for a driver permit: the older one from the same owner)."""
         c = self.card(card_id)
         if id_check not in ("passport", "national_id", "driving_licence"):
             raise ValueError("Choose the ID document you checked")

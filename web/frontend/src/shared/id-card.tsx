@@ -10,7 +10,7 @@ import "@fontsource/barlow-condensed/700.css"
  * Portrait CR80, drawn at 204 × 324 px, which at 96 dpi is 53.98 × 85.6 mm: the same
  * component is the preview on screen (zoomed) and exact size on the card printer. */
 
-/** What a förarbevis gives, and the site or company that gave it. */
+/** What a driver permit gives, and the site or company that gave it. */
 export type Permit = { owner: string; owner_name: string; levels: { code: string; name: string }[] }
 /** One tile: the letter or a dash, its colours, and whether the person holds the zone. */
 export type ZoneTile = { mark: string; fill: string; ink: string; held: boolean }
@@ -21,7 +21,7 @@ export type CardLayout = {
   type: "employee" | "contractor" | "visitor" | "temporary" | "permit"
   guest?: boolean                     // no photo is taken of a guest: the photo area says GUEST
   parking?: string | null             // a guest's number plate, when they may park
-  permit?: Permit | null              // förarbevis: the levels given, shown where the zones are on an ID card
+  permit?: Permit | null              // driver permit: the levels given, shown where the zones are on an ID card
   band_text?: string
   label_color?: string                // when the band colour is too light for text on white
   design: string
@@ -111,7 +111,7 @@ export function ZoneTiles({ zones, height = 40, size = 30 }: { zones: ZoneTile[]
   )
 }
 
-/** Förarbevis (proposal): the levels given, in five tiles where the ID card has its zones. */
+/** Driver permit (proposal): the levels given, in five tiles where the ID card has its zones. */
 export function permitTiles(p: Permit): ZoneTile[] {
   const t: ZoneTile[] = p.levels.slice(0, 5).map((x) => ({ mark: x.code, fill: "#F2B705", ink: "#14171A", held: true }))
   while (t.length < 5) t.push({ mark: "–", fill: "#ffffff", ink: GREY, held: false })
@@ -213,7 +213,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
       <div style={{ position: "absolute", left: 12, right: 12, bottom: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingBottom: 3 }}>
           <span style={{ fontSize: 9, lineHeight: "14px", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 110 }}>
-            {l.permit ? `Förarbevis · ${l.permit.owner_name}` : "Access zones"}</span>
+            {l.permit ? `Driver permit · ${l.permit.owner_name}` : "Access zones"}</span>
           <span style={{ fontFamily: cond, fontSize: 14, lineHeight: "14px", fontWeight: 700, letterSpacing: 0.5 }}>{l.card_no}</span>
         </div>
         <ZoneTiles zones={l.permit ? permitTiles(l.permit) : l.zones} />
@@ -226,7 +226,7 @@ export function CardFront({ layout: l, zoom = 1, rounded = true }: { layout: Car
 const p11: CSSProperties = { fontSize: 11, lineHeight: "15px", fontWeight: 500 }
 const block: CSSProperties = { display: "flex", flexDirection: "column", gap: 3 }
 
-/** The back: how to check and wear the card, or what each förarbevis level means. */
+/** The back: how to check and wear the card, or what each driver permit level means. */
 export function CardBack({ layout: l, zoom = 1, rounded = true }: { layout: CardLayout; zoom?: number; rounded?: boolean }) {
   return (
     <div style={face(zoom, rounded)} data-card-face="back">
