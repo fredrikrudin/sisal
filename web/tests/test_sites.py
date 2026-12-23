@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 from conftest import ADMIN, PUBLIC, client, sign_in
-from test_security import _enroll_admin, _passkey_sign_in
+from test_security import _mrz, _enroll_admin, _passkey_sign_in
 
 from sisal_web.repo import now, today
 from sisal_web.seed import DEMO_ENROL, DEMO_GUEST_KEY, DEMO_VERIFY_KEY
@@ -423,3 +423,13 @@ def test_consent_mailbox_is_for_admins_of_every_site(app, erik, maja):
         r.unclear_reply(c, {"unclear": 0})
     seen = [e for e in r.log_for(account(app, "adm-maja")) if e["event"] == "consent reply not counted"]
     assert [e["site"] for e in seen] == ["Site South"]
+
+
+def test_passport_is_compared_only_at_the_home_site(app, erik, maja):
+    """Anna visits Site South, but belongs to Site North. Only admins there may compare a passport with her."""
+    url = f"/api/admin/people/{person(app, 'Anna Lindqvist').id}/passport"
+    assert maja.post(url, {"code": _mrz()}).status_code == 404
+    assert erik.post(url, {"code": _mrz()}).json() == {"result": "match"}
+    r = app.state.repo
+    assert [e["site"] for e in r.log_for(account(app, "adm-erik")) if e["event"] == "passport matched the person"] == ["Site North"]
+    assert not [e for e in r.log_for(account(app, "adm-maja")) if "passport" in e["event"]]

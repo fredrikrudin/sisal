@@ -4,7 +4,8 @@ import { Badge } from "@/components/ui/badge"
 import { fmtDate, useApi } from "@/lib/use-api"
 import { PERSON_KIND } from "@/shared/bits"
 import { CardFront, type CardLayout } from "@/shared/id-card"
-import { LicenceCheck } from "./licence"
+import type { IdScan } from "@/lib/scanner"
+import { ID_DOCUMENTS, IdScanCheck } from "./id-document"
 
 type Identity = {
   photo: string | null
@@ -18,16 +19,14 @@ type Identity = {
   }
 }
 
-const ID_DOC: Record<string, string> = { passport: "passport", national_id: "national ID card", driving_licence: "driving licence" }
-
 /** One label and value in the list of facts. */
 function Fact({ k, v }: { k: string; v: React.ReactNode }) {
   return <><dt className="text-muted-foreground">{k}</dt><dd className="font-medium">{v}</dd></>
 }
 
 /** Before a card or an enrolment code: compare the person at the desk with the photo, their latest card
- *  and what SISAL knows. The personnummer is shown masked only. Opening it is logged. */
-export function IdentityCheck({ personId }: { personId: number }) {
+ *  and what SISAL knows. The personnummer is shown masked only. Opening it is logged. onIdRead: see IdScanCheck. */
+export function IdentityCheck({ personId, onIdRead }: { personId: number; onIdRead?: (kind: IdScan["kind"] | null) => void }) {
   const { data: d, error } = useApi<Identity>(`/api/admin/people/${personId}/identity`)
   if (error) return <p className="text-destructive text-sm">{error}</p>
   if (!d) return <p className="text-muted-foreground text-sm">Loading identity details…</p>
@@ -61,7 +60,7 @@ export function IdentityCheck({ personId }: { personId: number }) {
           <Fact k="Type" v={PERSON_KIND[f.kind] ?? f.kind} />
           <Fact k="Home site" v={f.home_site} />
           {d.old_card && <Fact k="Card number" v={<span className="font-mono">{d.old_card.card_no}</span>} />}
-          {d.old_card?.handed_over_by && <Fact k="Handed over by" v={`${d.old_card.handed_over_by}${d.old_card.id_check ? `, after ${ID_DOC[d.old_card.id_check] ?? d.old_card.id_check}` : ""}`} />}
+          {d.old_card?.handed_over_by && <Fact k="Handed over by" v={`${d.old_card.handed_over_by}${d.old_card.id_check ? `, after ${(ID_DOCUMENTS[d.old_card.id_check]?.label ?? d.old_card.id_check).replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}` : ""}`} />}
           <Fact k="Earlier cards" v={f.cards.filter((c) => c.card_no !== d.old_card?.card_no).map((c) => `${c.card_no} (${c.end_reason ?? c.status})`).join(", ") || "None"} />
           <Fact k="Sign-in" v={f.accounts.map((a) => a.username).join(", ") || "No account"} />
           <Fact k="Zones now" v={f.zones.join(", ") || "None"} />
@@ -72,7 +71,7 @@ export function IdentityCheck({ personId }: { personId: number }) {
         Compare the face with the photo, and the name and birth date with their ID document. Ask for something only they know, such as their company or old card number.
         {d.photo_status === "new" && " A new picture of them is waiting for approval."}
       </p>
-      <LicenceCheck personId={personId} />
+      <IdScanCheck personId={personId} onRead={onIdRead} />
     </section>
   )
 }

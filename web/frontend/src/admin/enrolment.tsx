@@ -5,11 +5,10 @@ import { KeyRound } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { api } from "@/lib/api"
 import { fmtTime } from "@/lib/use-api"
 import { ErrorNote } from "@/shared/bits"
+import { IdDocumentChoice, useIdDocument } from "./id-document"
 import { IdentityCheck } from "./identity"
 
 /** A sign-in account as listed on a person. code_pending: a code has been issued and still works. */
@@ -20,7 +19,7 @@ export type PersonAccount = { username: string; kind: string; status: string; pa
 export function EnrolmentDialog({ personId, name, account, onClose, onIssued }: {
   personId: number; name: string; account: PersonAccount | null; onClose: () => void; onIssued: () => void
 }) {
-  const [idCheck, setIdCheck] = useState("")
+  const { idCheck, setIdCheck, onRead } = useIdDocument()
   const [err, setErr] = useState<string | null>(null)
   const [issued, setIssued] = useState<{ code: string; expires_at: string; where: string } | null>(null)
   const hasFactor = !!account && (account.passkeys > 0 || account.totp)
@@ -56,24 +55,14 @@ export function EnrolmentDialog({ personId, name, account, onClose, onIssued }: 
           </div>
         ) : (
           <div className="grid gap-4">
-            <IdentityCheck personId={personId} />
+            <IdentityCheck personId={personId} onIdRead={onRead} />
             <ErrorNote message={err} />
             {hasFactor && (
               <Alert variant="destructive"><AlertDescription>
                 When the code is used, every passkey and authenticator app on this account stops working, and every session ends.
               </AlertDescription></Alert>
             )}
-            <div className="grid gap-2">
-              <Label>ID document you checked</Label>
-              <Select value={idCheck} onValueChange={setIdCheck}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="Choose" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="passport">Passport</SelectItem>
-                  <SelectItem value="national_id">National ID card</SelectItem>
-                  <SelectItem value="driving_licence">Driving licence</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <IdDocumentChoice label="ID document you checked" value={idCheck} onChange={setIdCheck} />
             <DialogFooter><Button disabled={!idCheck} onClick={() => void issue()}><KeyRound /> Issue code</Button></DialogFooter>
           </div>
         )}

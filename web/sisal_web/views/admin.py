@@ -1,6 +1,7 @@
 """Admin view: people, cards, approvals, blocks and logs. Admin host only, passkey only."""
 import base64
 import binascii
+from collections.abc import Callable
 from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
@@ -9,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from .. import consent, mailer
 from ..deps import Caller, admin_caller, full_admin_caller, org_settings_caller
-from ..repo import clean_email, last_day, now, qr_path, today
+from ..repo import Account, clean_email, last_day, now, qr_path, today
 
 router = APIRouter(prefix="/api/admin")
 SCANNER_TEST = "SISAL-TEST:https://sisal.test/0123456789/azqwyAZQWY_?&"
@@ -294,22 +295,39 @@ class LicenceIn(BaseModel):
     code: str = Field(min_length=10, max_length=20)
 
 
-@router.post("/people/{pid}/licence")
-def compare_licence(pid: int, body: LicenceIn, request: Request, c: Caller = Depends(admin_caller)):
-    """Is this the number of the person at the desk? Four wrong numbers for one person in an hour is the limit:
-    an issuer sees a masked personnummer, and must not find the hidden digits by trying."""
+class PassportIn(BaseModel):
+    """The two machine-readable lines of a passport, without a break between them. In the body, as for a licence."""
+    code: str = Field(min_length=88, max_length=88)
+
+
+def _compare_id(request: Request, c: Caller, pid: int, compare: Callable[[Account, int, str], str], code: str) -> dict:
+    """Is this document the ID of the person at the desk? Four documents of somebody else for one person in an hour is
+    the limit, licences and passports together: an issuer sees a masked personnummer, and must not find the hidden
+    digits by trying."""
     st, key = request.app.state, f"{c.account.username}:{pid}"
-    if st.licence_limiter.full(key):
-        raise HTTPException(429, "Too many licences that did not match. Compare the number by eye, or try again in an hour")
+    if st.id_limiter.full(key):
+        raise HTTPException(429, "Too many ID documents that did not match. Compare by eye, or try again in an hour")
     try:
-        result = st.repo.compare_licence(c.account, pid, body.code)
+        result = compare(c.account, pid, code)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except PermissionError as e:
         raise HTTPException(403, str(e))
     if result == "other":
-        st.licence_limiter.hit(key)
+        st.id_limiter.hit(key)
     return {"result": result}
+
+
+@router.post("/people/{pid}/licence")
+def compare_licence(pid: int, body: LicenceIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Compare a scanned driving licence with the person."""
+    return _compare_id(request, c, pid, request.app.state.repo.compare_licence, body.code)
+
+
+@router.post("/people/{pid}/passport")
+def compare_passport(pid: int, body: PassportIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Compare a scanned passport with the person."""
+    return _compare_id(request, c, pid, request.app.state.repo.compare_passport, body.code)
 
 
 @router.post("/people/{pid}/enrolment")
