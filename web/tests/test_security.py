@@ -1586,7 +1586,11 @@ def test_everyone_with_a_sign_in_confirms_the_logging_notice(app):
     assert pub.get("/api/auth/me").json()["notice_due"] is True
     n = pub.get("/api/auth/notice").json()
     assert all(law in str(n["text"]["sv"]) for law in ("2025:1506", "GDPR", "2018:585"))
-    assert "2025:1506" in str(n["text"]["sv"]) and "IP" not in str(n["text"]["en"])      # no promise without the log
+    assert "IP address" in str(n["text"]["en"]) and "12 months" in str(n["text"]["en"])   # the security log's default
+    months = app.state.repo.policy.pop("log_retention_months")
+    bare = str(pub.get("/api/auth/notice").json()["text"]["en"])
+    assert "IP" not in bare and "12 months" not in bare                                  # no promise without the log
+    app.state.repo.policy["log_retention_months"] = months
     body = {"version": n["version"], "lang": "sv"}
     assert pub.post("/api/auth/notice", json=body, headers=ph).status_code == 200
     acc = app.state.repo.account_by_username("anna")
