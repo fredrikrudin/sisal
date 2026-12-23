@@ -1049,7 +1049,7 @@ def test_security_dashboard_is_role_based_and_flexible(app):
     assert ic.get("/api/admin/secdash").json()["shown"] == ["held"]
 
 
-def test_forarbevis_card_clearance_and_api(app):
+def test_driver_permit_card_clearance_and_api(app):
     from sisal_web.seed import DEMO_TRAINING_KEY, DEMO_VERIFY_KEY
     repo = app.state.repo
     a, csrf = _admin(app)
@@ -1084,11 +1084,11 @@ def test_forarbevis_card_clearance_and_api(app):
     assert api.post("/api/verify/v1/permit-clearance", json=body, headers={"Authorization": f"Bearer {DEMO_TRAINING_KEY}"}).status_code == 400
     body["person"] = {"entra_object_id": "99999999-9999-4999-8999-999999999999"}; body["level"] = "D"
     assert api.post("/api/verify/v1/permit-clearance", json=body, headers={"Authorization": f"Bearer {DEMO_TRAINING_KEY}"}).status_code == 404
-    # a förarbevis never opens a door, and its scan shows levels, not zones
+    # a driver permit never opens a door, and its scan shows levels, not zones
     jp = next(c for c in repo.cards if c.card_no == "F4RB-7KQ2")
     v = api.post("/api/verify/v1/card", json={"qr": jp.qr_ref, "door": repo.doors[0]["id"]}, headers={"Authorization": f"Bearer {DEMO_VERIFY_KEY}"}).json()
     assert v["active"] and v["kind"] == "permit" and v["door"]["allowed"] is False and "zones" not in v
     s = api.get(f"/api/scan/{jp.qr_ref}").json()
     assert s["kind"] == "permit" and [l["code"] for l in s["permit"]["levels"]] == ["A", "B"]
-    # issuing a förarbevis does not touch the ID card
+    # issuing a driver permit does not touch the ID card
     assert any(c.person_id == jon and c.kind == "id" and c.status == "active" for c in repo.cards)

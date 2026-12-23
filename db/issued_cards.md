@@ -14,7 +14,7 @@ Photos, card designs and the ID cards themselves, from order to destruction.
 | Object | Purpose |
 |---|---|
 | `person_photo` | An encrypted photo that someone else has approved, with a GDPR deletion date. |
-| `card_design` | A versioned layout. A changed design is a new version. `kind` is `id` for an ID card and `permit` for a [förarbevis](forarbevis.md). |
+| `card_design` | A versioned layout. A changed design is a new version. `kind` is `id` for an ID card and `permit` for a [driver permit](driver_permit.md). |
 | `issued_card` | One physical card. |
 | `cards_ending` (view) | Active cards that end within 60 days. |
 

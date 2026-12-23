@@ -57,7 +57,7 @@ def verify(body: VerifyIn, request: Request, client=Depends(verify_client)):
         raise HTTPException(404, str(e))
 
 
-# ---------------------------------------------------------------- förarbevis clearance from other systems
+# ---------------------------------------------------------------- driver permit clearance from other systems
 class PersonRef(BaseModel):
     """The person, by a directory account linked in SISAL. Never by name or personnummer."""
     entra_object_id: str | None = Field(default=None, max_length=40)
@@ -85,11 +85,11 @@ class ClearanceApiIn(BaseModel):
 
 @router.post("/permit-clearance")
 def permit_clearance(body: ClearanceApiIn, request: Request, client=Depends(verify_client)):
-    """POST /api/verify/v1/permit-clearance, for a training system: the person passed (or lost) a förarbevis level.
+    """POST /api/verify/v1/permit-clearance, for a training system: the person passed (or lost) a driver permit level.
     Needs a key with the 'permit_clearance' scope. Logged as api:<system name>."""
     from datetime import datetime, timezone
     if "permit_clearance" not in client.scopes:
-        raise HTTPException(403, "This key may not set förarbevis clearances")
+        raise HTTPException(403, "This key may not set driver permit clearances")
     r = request.app.state.repo
     p = body.person
     try:

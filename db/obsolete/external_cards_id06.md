@@ -16,4 +16,4 @@ It let cards issued by others, with ID06 as the first, work as credentials at SI
 
 ## If you ever need it again
 
-The idea still holds: check that the card has the private key, that the issuer's status is fresh, and that the employer on the card matches the assignment. Write it as a new script that runs after `forarbevis.sql`, because this one predates row-level security and has no grants or row rules. It must also reach the sites through `prepare_site()`.
+The idea still holds: check that the card has the private key, that the issuer's status is fresh, and that the employer on the card matches the assignment. Write it as a new script that runs after `driver_permit.sql`, because this one predates row-level security and has no grants or row rules. It must also reach the sites through `prepare_site()`.

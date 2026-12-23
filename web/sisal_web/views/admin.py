@@ -110,10 +110,10 @@ def remove_link(pid: int, link_id: int, request: Request, c: Caller = Depends(fu
     return {"ok": True}
 
 
-# ---- förarbevis (driving permit)
+# ---- driver permit
 @router.get("/people/{pid}/permit-options")
 def permit_options(pid: int, request: Request, c: Caller = Depends(admin_caller)):
-    """Which förarbevis this person can get, from whom, and which levels they are cleared for."""
+    """Which driver permits this person can get, from whom, and which levels they are cleared for."""
     r = request.app.state.repo
     if pid not in r.people or not r.in_scope(c.account, pid):
         raise HTTPException(404, "No such person")
@@ -129,7 +129,7 @@ class PermitIn(BaseModel):
 
 @router.post("/people/{pid}/permits")
 def order_permit(pid: int, body: PermitIn, request: Request, c: Caller = Depends(admin_caller)):
-    """Order a förarbevis. The rules are in DemoRepo.order_permit()."""
+    """Order a driver permit. The rules are in DemoRepo.order_permit()."""
     r = request.app.state.repo
     try:
         card = r.order_permit(pid, c.account, body.owner, body.levels, body.years)

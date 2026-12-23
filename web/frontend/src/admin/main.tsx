@@ -61,7 +61,7 @@ function App() {
       { to: "/settings/cards", label: "Cards and sign-in", icon: <CreditCard /> },
       { to: "/settings/branding", label: "Company and logo", icon: <ImageIcon /> },
       { to: "/settings/directories", label: "Directories", icon: <Network /> },
-      { to: "/settings/permits", label: "Förarbevis", icon: <Car /> },
+      { to: "/settings/permits", label: "Driver permits", icon: <Car /> },
       { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },

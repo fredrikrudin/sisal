@@ -252,8 +252,8 @@ def run_checks(s: Settings, repo, live: bool = False, smtp_password: str | None 
                     "Set them under Settings > Company and logo" if placeholders else ""))
     ex = [o["name"] for o in repo.permit_owners() if o.get("example")]
     if ex:
-        c.append(_check("permit-levels", "Cards", "Förarbevis levels", WARN, "Example levels still in use: " + ", ".join(ex),
-                        "Set the real levels under Settings > Förarbevis"))
+        c.append(_check("permit-levels", "Cards", "Driver permit levels", WARN, "Example levels still in use: " + ", ".join(ex),
+                        "Set the real levels under Settings > Driver permits"))
     reps = sum(x["status"] == "open" for x in repo.security_reports)
     c.append(_check("reports", "Security", "Open security reports", WARN if reps else PASS, str(reps),
                     "Follow them up on the security dashboard" if reps else ""))
