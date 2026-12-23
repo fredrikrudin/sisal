@@ -1,6 +1,9 @@
 """Driver permits: the levels on them, and that they end with the clearance."""
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 
 from conftest import ADMIN_A, NORA, NORTH
@@ -32,6 +35,22 @@ def clear(world, code: str, days: int) -> None:
 
 def days_left(world, card: int) -> int:
     return world.owner("SELECT round(extract(epoch FROM valid_to - now()) / 86400)::int FROM issued_card WHERE id = %s", card)[0][0]
+
+
+def test_vehicle_symbol_is_a_known_one_or_none(world, permit, refused):
+    world.admin(ADMIN_A, "UPDATE permit_level SET vehicle = 'forklift' WHERE code = 'B'")
+    with refused("permit_level_vehicle_check"):
+        world.admin(ADMIN_A, "UPDATE permit_level SET vehicle = 'spaceship' WHERE code = 'C'")
+    assert world.owner("SELECT vehicle FROM permit_level ORDER BY code") == [("forklift",), (None,)]
+
+
+def test_vehicle_symbols_are_the_same_in_the_web_app():
+    root = Path(__file__).resolve().parents[2]
+    def names(path: str, part: str, name: str) -> list[str]:
+        return re.findall(name, re.search(part, (root / path).read_text("utf-8"), re.S | re.M).group(1), re.M)
+    sql = names("db/driver_permit.sql", r"CHECK \(vehicle IN \((.*?)\)\)", r"'(\w+)'")
+    assert sql == names("web/sisal_web/repo.py", r"^VEHICLES = \((.*?)\)", r'"(\w+)"')
+    assert sql == names("web/frontend/src/shared/vehicles.tsx", r"VEHICLES: (.*?)^}", r"^  (\w+): \{ label:")
 
 
 def test_only_a_permit_has_levels(world, permit, refused):

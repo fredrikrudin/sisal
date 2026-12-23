@@ -14,6 +14,9 @@ CREATE TABLE permit_level (
   code           varchar(3)   NOT NULL CHECK (code ~ '^[A-Z0-9ÅÄÖ]{1,3}$'),
   name           varchar(40)  NOT NULL CHECK (length(btrim(name)) >= 2),
   description    varchar(200),
+  vehicle        varchar(20)                              -- the symbol on the card, or none. The same names as in the web app
+                 CHECK (vehicle IN ('car','van','lorry','bus','tractor','forklift','pallet_truck','wheel_loader','excavator',
+                                    'mobile_crane','telehandler','lift')),
   retired_at     timestamptz,
   CHECK ((owner_site IS NULL) <> (owner_org IS NULL))
 );

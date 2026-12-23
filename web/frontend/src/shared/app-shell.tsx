@@ -62,7 +62,7 @@ export function AppShell({ product, groups, badge, tools, view }: { product: str
               <ShieldCheck className="size-4" />
             </div>
             <div className="grid leading-tight group-data-[collapsible=icon]:hidden">
-              <span className="font-semibold" title="Secure Identity System Authenticated Logon">SISAL</span>
+              <span className="font-semibold" title="Secure Identity System Authentication and Logon">SISAL</span>
               <span className="text-muted-foreground text-xs">{product}</span>
             </div>
           </div>

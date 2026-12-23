@@ -175,16 +175,18 @@ def seed(repo: DemoRepo) -> None:
     repo.cards.append(Card(repo.next_id(), "8MRW-5JH7", omar.id, "Employee", "approved", t + timedelta(days=700),
                            ordered_by=lisa.id, approved_by=anna.id))
     # Driver permit levels: EXAMPLE values until Pezon names the real levels and vehicle types
-    ex = lambda *lv: {"levels": [{"code": c, "name": n, "description": ""} for c, n in lv], "example": True}
+    ex = lambda *lv: {"levels": [{"code": c, "name": n, "description": "", "vehicle": v} for c, n, v in lv], "example": True}
     repo.permit_schemes = {
-        "site:Site North": ex(("A", "Pallyftare, låglyftande"), ("B", "Motviktstruck"), ("C", "Skjutstativtruck"),
-                             ("D", "Hjullastare"), ("E", "Personbil inom området")),
-        "site:Site South": ex(("A", "Pallyftare, låglyftande"), ("B", "Motviktstruck"), ("S", "Saxlift")),
-        f"org:{org.id}": ex(("M", "Mobilkran"), ("T", "Teleskoplastare")),
+        "site:Site North": ex(("A", "Pallyftare, låglyftande", "pallet_truck"), ("B", "Motviktstruck", "forklift"),
+                             ("C", "Skjutstativtruck", "forklift"), ("D", "Hjullastare", "wheel_loader"),
+                             ("E", "Personbil inom området", "car")),
+        "site:Site South": ex(("A", "Pallyftare, låglyftande", "pallet_truck"), ("B", "Motviktstruck", "forklift"), ("S", "Saxlift", "lift")),
+        f"org:{org.id}": ex(("M", "Mobilkran", "mobile_crane"), ("T", "Teleskoplastare", "telehandler")),
     }
     jon_permit = Card(repo.next_id(), "F4RB-7KQ2", jon.id, "Driver permit", "active", t + timedelta(days=500), kind="permit",
                       permit={"owner": "site:Site North", "owner_name": "Site North",
-                              "levels": [{"code": "A", "name": "Pallyftare, låglyftande"}, {"code": "B", "name": "Motviktstruck"}]})
+                              "levels": [{"code": "A", "name": "Pallyftare, låglyftande", "vehicle": "pallet_truck"},
+                                         {"code": "B", "name": "Motviktstruck", "vehicle": "forklift"}]})
     repo.cards.append(jon_permit)
     repo.set_clearance(pia.id, "site:Site North", "B", True, "api:Training system (demo)")      # Pia passed counterbalance training
     # Everyone has a stored picture. Sara has taken a new one of Jonas, which waits for someone else's approval

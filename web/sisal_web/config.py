@@ -26,7 +26,7 @@ class Settings:
     mode: str = "demo"                      # demo = in-memory sample data, production = PostgreSQL
     public_host: str = "localhost"          # customer and user views
     admin_host: str = "admin.localhost"     # admin and setup/settings views, internal network only
-    rp_name: str = "SISAL Secure Identity System Authenticated Logon"
+    rp_name: str = "SISAL Secure Identity System Authentication and Logon"
     scheme: str = "https"                   # http only for local development on localhost
     port: int = 443                         # the port the browser sees
 

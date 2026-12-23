@@ -1117,6 +1117,20 @@ def test_security_dashboard_is_role_based_and_flexible(app):
     assert ic.get("/api/admin/secdash").json()["shown"] == ["held"]
 
 
+def test_vehicle_symbols_on_driver_permit(app):
+    """A level can have a symbol, and an issued card keeps the one that is printed on it."""
+    a, csrf = _admin(app)
+    h, url = {"X-CSRF-Token": csrf}, "/api/settings/permits/site:Site North"
+    level = {"code": "L", "name": "Lastbil", "vehicle": "lorry"}
+    old = next(c for c in app.state.repo.cards if c.card_no == "F4RB-7KQ2")
+    r = a.post(url, headers=h, json={"levels": [level, {"code": "X", "name": "Other"}]})
+    assert r.status_code == 200 and [l["vehicle"] for l in r.json()["levels"]] == ["lorry", ""]
+    assert a.post(url, headers=h, json={"levels": [{**level, "vehicle": "spaceship"}]}).status_code == 400
+    assert old.permit["levels"][0]["vehicle"] == "pallet_truck"       # an issued card keeps what is printed on it
+    card = a.post(f"/api/admin/people/{_pid(app, 'Pia Nordin')}/permits", headers=h, json={"owner": "site:Site North", "levels": ["L", "X"], "years": 1}).json()
+    assert [l["vehicle"] for l in card["layout"]["permit"]["levels"]] == ["lorry", ""]
+
+
 def test_driver_permit_card_clearance_and_api(app):
     from sisal_web.seed import DEMO_TRAINING_KEY, DEMO_VERIFY_KEY
     repo = app.state.repo
@@ -1158,6 +1172,7 @@ def test_driver_permit_card_clearance_and_api(app):
     assert v["active"] and v["kind"] == "permit" and v["door"]["allowed"] is False and "zones" not in v
     s = api.get(f"/api/scan/{jp.qr_ref}").json()
     assert s["kind"] == "permit" and [l["code"] for l in s["permit"]["levels"]] == ["A", "B"]
+    assert [l["vehicle"] for l in s["permit"]["levels"]] == ["pallet_truck", "forklift"]
     # issuing a driver permit does not touch the ID card
     assert any(c.person_id == jon and c.kind == "id" and c.status == "active" for c in repo.cards)
 
