@@ -21,11 +21,13 @@ export type Me = {
   }
   mfa?: {
     totp: boolean
+    password: boolean                                // false for admins, who only use passkeys
     passkeys: { id: string; name: string; created_at: string; last_used: string | null }[]
     fresh: boolean                                   // a factor was proven in the last 5 minutes
     history: { at: string; what: string; by: string }[]
   }
   enrol?: { purpose: "first" | "recovery"; totp_allowed: boolean }
+  notice_due?: boolean                               // has not confirmed the notice shown at the first sign-in
   expires_in?: number
 }
 

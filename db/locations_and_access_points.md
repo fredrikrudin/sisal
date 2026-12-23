@@ -4,7 +4,7 @@ The tree of places, the doors between them, and access rights that are limited t
 
 | | |
 |---|---|
-| Runs in | Central database, script 2 of 21 |
+| Runs in | Central database, script 2 of 23 |
 | Needs | [history_and_access_log](history_and_access_log.md). `access_right` and `access_log` must be **empty**, because both get a new mandatory column. |
 | Next | [service_layer](service_layer.md) |
 

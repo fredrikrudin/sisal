@@ -363,6 +363,13 @@ def test_public_passkey_does_not_work_on_admin_site(app):
 
 
 # ------------------------------------------------------------------ ID cards
+def _consent(c, h, card_id, gdpr=True, ssl=True):
+    """The holder answers on the desk's screen. Needed before every hand-over."""
+    r = c.post(f"/api/admin/cards/{card_id}/consent", json={"gdpr": gdpr, "ssl": ssl, "lang": "sv"}, headers=h)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 def _card_id(c, card_no):
     """The id of a card in the print queue, from its card number."""
     return next(x["id"] for x in c.get("/api/admin/cards").json() if x["card_no"] == card_no)
@@ -377,6 +384,7 @@ def test_card_print_flow(app):
     r = c.post(f"/api/admin/cards/{sami}/print", headers=h)
     assert r.status_code == 200 and r.json()["layout"]["name"] == "Sami Laine" and r.json()["print_count"] == 1
     assert c.post(f"/api/admin/cards/{sami}/print", headers=h).json()["print_count"] == 2   # reprint, logged
+    _consent(c, h, sami)
     assert c.post(f"/api/admin/cards/{sami}/hand-over", json={"id_check": "passport"}, headers=h).json()["status"] == "active"
     assert c.post(f"/api/admin/cards/{sami}/print", headers=h).status_code == 400      # in use: issue a new card
     log = [x["what"] for x in c.get("/api/admin/log").json()["changes"]]
@@ -1033,7 +1041,7 @@ def test_security_dashboard_is_role_based_and_flexible(app):
     assert d["role"] == "setup" and "pnr" in d["shown"] and "install" in d["panels"]
     ic, ih = _issuer(app)
     i = c2 = ic.get("/api/admin/secdash").json()
-    assert i["role"] == "issuer" and set(i["shown"]) <= {"my_reports", "held", "lost"}
+    assert i["role"] == "issuer" and set(i["shown"]) <= {"my_reports", "held", "consent", "lost"}
     assert not {"pnr", "denied", "install", "reports"} & {p["id"] for p in i["available"]}
     assert i["role_defaults"] is None
     # an issuer cannot add panels beyond the role, nor change role defaults
@@ -1131,6 +1139,7 @@ def test_issuer_registers_a_guest_with_card_access_and_host(app):
     assert visit.ends.astimezone(LOCAL).hour == 0
     assert all(x.valid_to == visit.ends for x in repo.rights_of(v["person_id"]))
     assert c.post(f"/api/admin/cards/{cid}/print", headers=h).status_code == 200
+    _consent(c, h, cid)
     assert c.post(f"/api/admin/cards/{cid}/hand-over", json={"id_check": "passport"}, headers=h).status_code == 200
     door = next(d for d in repo.doors if d["name"] == "Garage A barrier")
     qr = repo.card(cid).qr_ref
@@ -1335,8 +1344,10 @@ def test_guest_ticket_and_host_notice_by_mail(app, monkeypatch):
     assert [p.get_content_type() for p in m.walk()].count("image/png") == 1
     c, h = _issuer(app)
     a = c.post(f"/api/admin/guests/{w['id']}/arrived", json={}, headers=h).json()
-    assert a["code"] == visit.code and not sent
+    assert a["code"] == visit.code and len(sent) == 1 and "/consent#" in sent[0].get_body(("plain",)).get_content()   # the consent, now that there is a card
+    assert sent.pop()["To"] == "peder@example.com"
     c.post(f"/api/admin/cards/{a['card']['id']}/print", headers=h)
+    _consent(c, h, a['card']['id'])
     assert c.post(f"/api/admin/cards/{a['card']['id']}/hand-over", json={"id_check": "passport"}, headers=h).status_code == 200
     assert [x["To"] for x in sent] == ["anna@example.com"] and w["last_day"] in sent[0].get_body(("plain",)).get_content()
     sent.clear()
@@ -1353,7 +1364,7 @@ def test_guest_ticket_and_host_notice_by_mail(app, monkeypatch):
     r = adm.get("/api/settings/mail-log")
     page = r.json()
     assert page["set_up"] and page["mails"][0]["status"] == "failed" and page["mails"][0]["error"] == "The server refused the recipient"
-    assert page["week"]["sent"] == 4 and page["week"]["not_set_up"] == 1
+    assert page["week"]["sent"] == 5 and page["week"]["not_set_up"] == 1
     assert set(page["mails"][0]) == {"id", "at", "kind", "status", "error", "site", "server"}                               # no personal data
     assert not any(t in r.text for t in ("@", "Peder", "DEM", "174", visit.code))
     assert c.get("/api/settings/mail-log").status_code == 403
@@ -1454,3 +1465,177 @@ def test_old_guests_are_deleted_while_the_app_runs(app):
         import time
         time.sleep(0.2)
     assert v not in app.state.repo.visits
+
+
+# ---------------------------------------------------------------------- consent
+def _omars_card(app):
+    """Omar's card, printed and waiting for hand-over. Returns the admin client, its headers, and the card."""
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    card = next(x for x in app.state.repo.cards if x.card_no == "8MRW-5JH7")
+    assert c.post(f"/api/admin/cards/{card.id}/print", headers=h).status_code == 200
+    return c, h, card
+
+
+def _hand_over(c, h, card):
+    return c.post(f"/api/admin/cards/{card.id}/hand-over", json={"id_check": "passport"}, headers=h)
+
+
+def test_no_hand_over_without_consent_which_is_saved_with_the_card(app):
+    """Both parts are needed, each has its own answer, and the date and the exact text stay with the card."""
+    c, h, card = _omars_card(app)
+    r = _hand_over(c, h, card)
+    assert r.status_code == 400 and "GDPR" in r.json()["detail"] and "säkerhetsskyddslagen" in r.json()["detail"]
+    assert _consent(c, h, card.id, ssl=False)["consent"]["status"] == "partly"
+    r = _hand_over(c, h, card)
+    assert r.status_code == 400 and "GDPR" not in r.json()["detail"]
+    out = _consent(c, h, card.id)
+    assert out["consent"]["status"] == "given" and out["consent"]["at"] and out["consent"]["witness"] == "adm-erik"
+    assert len(out["consent_history"]) == 2 and out["consent_missing"] is None
+    assert _hand_over(c, h, card).status_code == 200
+    a = card.consents[-1]
+    assert a["version"] and "säkerhetsskyddslagen (2018:585)" in " ".join(a["text"]["ssl"]["body"]) and a["text"]["gdpr"]["agree"]
+
+
+def test_what_consent_is_needed_is_a_setting(app):
+    c, h, card = _omars_card(app)
+    p = app.state.repo.policy
+    p["consent_ssl"] = False
+    assert _hand_over(c, h, card).status_code == 400
+    p["consent_gdpr"] = False
+    assert _hand_over(c, h, card).status_code == 200
+    r = c.post("/api/settings/policy", json={**p, "consent_gdpr": True}, headers=h)
+    assert r.json()["consent_gdpr"] is True and r.json()["consent_ssl"] is False
+
+
+def test_consent_by_link_without_sign_in_and_withdrawal(app, monkeypatch):
+    """The mail holds both texts and a link. The link answers for that card only, and can also withdraw."""
+    import re
+    from sisal_web import mailer
+    c, h, card = _omars_card(app)
+    repo, sent = app.state.repo, []
+
+    class Server:
+        """A mail server that only collects."""
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def send_message(self, m): sent.append(m)
+    monkeypatch.setattr(mailer, "connect", lambda cfg, pw: Server())
+    to = {"to": "omar@example.com"}
+    assert c.post(f"/api/admin/cards/{card.id}/consent/mail", json=to, headers=h).json() == {"status": "not_set_up"}
+    repo.smtp |= {"host": "mail.example.com", "from_addr": "sisal@example.com"}
+    assert c.post(f"/api/admin/cards/{card.id}/consent/mail", json={"to": "x"}, headers=h).status_code == 400
+    assert c.post(f"/api/admin/cards/{card.id}/consent/mail", json=to, headers=h).json() == {"status": "sent"}
+    body = sent[0].get_body(("plain",)).get_content()
+    assert "GDPR" in body and "säkerhetsskyddslagen" in body and "Protective Security Act" in body and "Omar" not in body
+    link = re.search(r"/consent#(\S+)", body).group(1)
+    assert "omar@example.com" not in repr(repo.audit) + repr(repo.mail_log) and link not in repr(card)
+    pub = client(app, PUBLIC)
+    seen = pub.post("/api/consent/view", json={"link": link})
+    assert seen.json()["card_no"] == card.card_no and seen.json()["state"]["status"] == "none" and "Omar" not in seen.text
+    assert card.consents == []                                              # opening the page answers nothing
+    ans = lambda ok, l=link: pub.post("/api/consent/answer", json={"link": l, "gdpr": ok, "ssl": ok, "lang": "en"})
+    assert ans(True, "A" * 32).status_code == 404
+    assert ans(True).json()["status"] == "given" and _hand_over(c, h, card).status_code == 200
+    assert ans(False).json()["status"] == "withdrawn" and card.status == "active"     # an admin decides about the card
+    d = c.get("/api/admin/secdash").json()["panels"]["consent"]
+    assert d["count"] == 1 and d["items"][0]["card_no"] == card.card_no
+    card.status = "ended"
+    assert ans(True).status_code == 404
+    assert client(app, ADMIN).post("/api/consent/view", json={"link": link}).status_code == 404
+
+
+def test_consent_in_my_sisal_is_for_own_cards_only(app):
+    pub, ph = _anna(app)
+    cards = pub.get("/api/user/overview").json()["cards"]
+    mine = next(x for x in cards if x["status"] == "active")
+    assert mine["consent"]["status"] == "none"
+    yes = {"gdpr": True, "ssl": True, "lang": "sv"}
+    assert pub.post(f"/api/user/cards/{mine['id']}/consent", json=yes, headers=ph).json()["status"] == "given"
+    other = next(x for x in app.state.repo.cards if x.card_no == "8MRW-5JH7")
+    assert pub.post(f"/api/user/cards/{other.id}/consent", json=yes, headers=ph).status_code == 404 and not other.consents
+    assert pub.post(f"/api/user/cards/{mine['id']}/consent", json=yes).status_code == 403          # no CSRF token
+
+
+def test_nobody_records_consent_for_their_own_card_or_another_site(app):
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    erik = next(x for x in app.state.repo.cards if x.card_no == "3HV8-PT6W")
+    yes = {"gdpr": True, "ssl": True, "lang": "sv"}
+    assert c.post(f"/api/admin/cards/{erik.id}/consent", json=yes, headers=h).status_code == 400
+    c, h = _issuer(app)
+    lisa = next(x for x in app.state.repo.cards if x.card_no == "9RZD-4KM2")       # Site South
+    assert c.post(f"/api/admin/cards/{lisa.id}/consent", json=yes, headers=h).status_code == 404
+    assert c.post(f"/api/admin/cards/{lisa.id}/consent/link", headers=h).status_code == 404
+
+
+def test_guest_with_an_address_gets_the_consent_when_the_card_is_ordered(app, monkeypatch):
+    from sisal_web import mailer
+    sent = []
+    monkeypatch.setattr(mailer, "send_consent", lambda r, card, to: sent.append((card.person_id, to)))
+    c, h = _issuer(app)
+    g = _guest(app, guest_email="guest@example.com")
+    v = c.post("/api/admin/guests", json=g, headers=h).json()
+    assert sent == [(v["person_id"], "guest@example.com")]
+
+
+# ------------------------------------------------------- the notice that use is logged
+def test_everyone_with_a_sign_in_confirms_the_logging_notice(app):
+    """Asked once, saved with date and text, and asked again when the retention time changes."""
+    pub, ph = _anna(app)
+    assert pub.get("/api/auth/me").json()["notice_due"] is True
+    n = pub.get("/api/auth/notice").json()
+    assert all(law in str(n["text"]["sv"]) for law in ("2025:1506", "GDPR", "2018:585"))
+    assert "2025:1506" in str(n["text"]["sv"]) and "IP" not in str(n["text"]["en"])      # no promise without the log
+    body = {"version": n["version"], "lang": "sv"}
+    assert pub.post("/api/auth/notice", json=body, headers=ph).status_code == 200
+    acc = app.state.repo.account_by_username("anna")
+    assert pub.get("/api/auth/me").json()["notice_due"] is False and acc.notices[0]["at"] and acc.notices[0]["text"]["title"]
+    app.state.repo.policy["log_retention_months"] = 18
+    assert pub.get("/api/auth/me").json()["notice_due"] is True
+    assert "18 months" in str(pub.get("/api/auth/notice").json()["text"]["en"])
+    assert pub.post("/api/auth/notice", json=body, headers=ph).status_code == 409                                  # the old text
+    assert client(app, PUBLIC).get("/api/auth/notice").status_code == 401
+
+
+def test_what_i_have_agreed_to_shows_my_own_answers_with_dates(app):
+    pub, ph = _anna(app)
+    mine = next(x for x in pub.get("/api/user/overview").json()["cards"] if x["status"] == "active")
+    pub.post(f"/api/user/cards/{mine['id']}/consent", json={"gdpr": True, "ssl": True, "lang": "sv"}, headers=ph)
+    pub.post(f"/api/user/cards/{mine['id']}/consent", json={"gdpr": False, "ssl": False, "lang": "sv"}, headers=ph)
+    pub.post("/api/auth/notice", json={"version": pub.get("/api/auth/notice").json()["version"], "lang": "en"}, headers=ph)
+    a = pub.get("/api/auth/agreements").json()
+    assert [x["card_no"] for x in a["cards"]] == [mine["card_no"]] and len(a["notices"]) == 1 and a["notices"][0]["at"]
+    assert [x["withdrawn"] for x in a["cards"][0]["answers"]] == [True, False] and a["cards"][0]["answers"][0]["text"]["ssl"]["body"]
+    c, csrf = _admin(app)
+    assert mine["card_no"] not in c.get("/api/auth/agreements").text                       # erik sees his own only
+
+
+# ------------------------------------------------------------------ change password
+def test_change_password(app):
+    """Needs a fresh factor, the current password and a good new one. Ends other sessions; admins have none to change."""
+    from datetime import timedelta
+    from sisal_web.repo import now
+    pub, ph = _anna(app)
+    other = client(app, PUBLIC)
+    acc, old, new = app.state.repo.account_by_username("anna"), DEMO["anna"][1], "kaffe molnet cykel 41"
+    post = lambda cur, nw: pub.post("/api/auth/password", json={"current": cur, "new": nw}, headers=ph)
+    assert post("wrong", new).status_code == 400 and acc.failed == 1
+    for bad in ("short", "anna-anna-anna-2", "aaaaaaaaaaaaaaa", old):
+        assert post(old, bad).status_code == 400
+    s = next(s for s in app.state.sessions._s.values() if s.account_id == acc.id)
+    s.verified_at = now() - timedelta(minutes=6)
+    assert post(old, new).status_code == 403                                               # no fresh proof
+    s.verified_at = now()
+    from sisal_web.sessions import Session
+    app.state.sessions.create(Session(acc.id, "public", "full", timedelta(hours=1), timedelta(hours=1)))
+    assert post(old, new).status_code == 200
+    assert sum(x.account_id == acc.id for x in app.state.sessions._s.values()) == 1        # only this session is left
+    login = lambda p: other.post("/api/auth/login", json={"username": "anna", "password": p}).status_code
+    assert login(old) == 401 and login(new) == 200
+    assert pub.get("/api/auth/me").json()["mfa"]["history"][0]["what"] == "password changed" and new not in repr(app.state.repo.audit)
+    for _ in range(5):
+        post("wrong", new)
+    assert post(new, "another good phrase 7").status_code == 403                           # locked, as at sign-in
+    c, csrf = _admin(app)
+    assert c.post("/api/auth/password", json={"current": "x", "new": new}, headers={"X-CSRF-Token": csrf}).status_code == 400

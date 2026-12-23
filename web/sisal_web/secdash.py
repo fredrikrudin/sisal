@@ -57,6 +57,15 @@ def p_lost(r, acc):
             "items": [{"card_no": c.card_no, "person": r.name(c.person_id), "reason": c.end_reason} for c in ended[-5:][::-1]]}
 
 
+def p_consent(r, acc):
+    """Cards in use whose holder has withdrawn the consent, or said no to a part of it. Someone must decide what to do.
+    Issuers see their own site."""
+    c = [c for c in r.cards if c.status == "active" and r.consent_state(c)["status"] in ("withdrawn", "partly", "declined")
+         and r.in_scope(acc, c.person_id)]
+    return {"count": len(c), "items": [{"card_no": x.card_no, "person": r.name(x.person_id), **{k: r.consent_state(x)[k] for k in ("status", "at")}}
+                                       for x in sorted(c, key=lambda x: x.consents[-1]["at"], reverse=True)[:5]]}
+
+
 def p_denied(r, acc):
     """Denied at doors in the last 24 hours, by door and by reason."""
     since = now() - timedelta(hours=24)
@@ -136,6 +145,8 @@ PANELS = {
                   "description": "Waiting for an admin to approve (your site, for issuers)"},
     "lost":      {"title": "Lost and stolen cards", "roles": {"issuer", "admin", "setup"}, "fn": p_lost,
                   "description": "Cards ended as lost or stolen (your site, for issuers)"},
+    "consent":   {"title": "Consent withdrawn or refused", "roles": {"issuer", "admin", "setup"}, "fn": p_consent,
+                  "description": "Cards in use without full consent (your site, for issuers)"},
     "denied":    {"title": "Denied at doors, 24 h", "roles": {"admin", "setup"}, "fn": p_denied,
                   "description": "Which doors and why, including unknown cards"},
     "blocked":   {"title": "Blocked people", "roles": {"admin", "setup"}, "fn": p_blocked, "description": "Every card stopped"},
@@ -156,9 +167,9 @@ PANELS = {
 }
 
 DEFAULTS = {
-    "issuer": ["my_reports", "held", "lost"],
-    "admin": ["reports", "held", "denied", "locked", "log", "factors", "lost", "blocked"],
-    "setup": ["reports", "held", "install", "emergency", "denied", "locked", "log", "factors", "pnr", "keys", "lost", "blocked"],
+    "issuer": ["my_reports", "held", "consent", "lost"],
+    "admin": ["reports", "held", "consent", "denied", "locked", "log", "factors", "lost", "blocked"],
+    "setup": ["reports", "held", "consent", "install", "emergency", "denied", "locked", "log", "factors", "pnr", "keys", "lost", "blocked"],
 }
 
 

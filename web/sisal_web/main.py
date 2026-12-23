@@ -18,7 +18,7 @@ from .repo import DemoRepo
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, branding, customer, scan, settings as settings_view, user, verify
+from .views import admin, branding, consent, customer, scan, settings as settings_view, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -68,7 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router, scan.router, branding.public, branding.setup, verify.router):
+    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)

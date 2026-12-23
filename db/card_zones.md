@@ -4,7 +4,7 @@ The letters and colours printed on a card to show which zones the holder may ent
 
 | | |
 |---|---|
-| Runs in | Central database, script 12 of 21 |
+| Runs in | Central database, script 12 of 23 |
 | Needs | [issued_cards](issued_cards.md). `issued_card` should be empty, because existing cards get no site or letters |
 | Next | [cards_to_doors](cards_to_doors.md) |
 

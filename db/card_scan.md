@@ -4,7 +4,7 @@ What someone sees when they scan the QR code on a card, and a log of the scans.
 
 | | |
 |---|---|
-| Runs in | Central database, script 15 of 21 |
+| Runs in | Central database, script 15 of 23 |
 | Needs | [zone_map](zone_map.md) and `card_print_data()` as [card_zones](card_zones.md) wrote it |
 | Creates role | `app_scan` (`NOLOGIN`), for the public scan page |
 | Next | [keys_and_certificates](keys_and_certificates.md) |

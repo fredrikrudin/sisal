@@ -4,15 +4,19 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
-import { Activity, CreditCard, DoorOpen, FileText, Home, IdCard, KeyRound, Users, Wallet } from "lucide-react"
+import { Activity, CreditCard, DoorOpen, FileText, Home, IdCard, Users, Wallet } from "lucide-react"
 import "@/index.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
 import { BrandingProvider } from "@/lib/branding"
-import { AppShell } from "@/shared/app-shell"
+import { AboutPage } from "@/shared/about"
+import { AgreementsPage } from "@/shared/agreements"
+import { AppShell, youGroup } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
+import { NoticePage } from "@/shared/notice"
 import { SecurityPage } from "@/shared/security-page"
+import { ConsentPage } from "./consent"
 import { CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
 import { UserGuests } from "./guests"
 import { ScanPage } from "./scan"
@@ -24,7 +28,6 @@ const userNav = [{ label: "My SISAL", items: [
   { to: "/user/access", label: "Access", icon: <DoorOpen /> },
   { to: "/user/guests", label: "My guests", icon: <IdCard /> },
   { to: "/user/activity", label: "Activity", icon: <Activity /> },
-  { to: "/user/security", label: "Sign-in and security", icon: <KeyRound /> },
 ] }]
 
 const customerNav = [{ label: "Your company", items: [
@@ -32,37 +35,44 @@ const customerNav = [{ label: "Your company", items: [
   { to: "/customer/staff", label: "Staff", icon: <Users /> },
   { to: "/customer/orders", label: "Orders", icon: <FileText /> },
   { to: "/customer/costs", label: "Costs", icon: <Wallet /> },
-  { to: "/customer/security", label: "Sign-in and security", icon: <KeyRound /> },
 ] }]
 
-/** The scan page comes first because it needs no sign-in. After that the kind of account decides the view. */
+/** The scan and consent pages come first because they need no sign-in. After that the kind of account decides the view. */
 function App() {
   const { me } = useAuth()
+  const path = useLocation().pathname
   // The page behind the QR code on a card: open to anyone, no sign-in
-  if (useLocation().pathname.startsWith("/scan/"))
+  if (path.startsWith("/scan/"))
     return <Routes><Route path="/scan/:ref" element={<ScanPage />} /></Routes>
+  // The consent link from an e-mail or the desk: no sign-in either, since a guest has no account
+  if (path === "/consent") return <ConsentPage />
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="public" />
+  if (me.notice_due) return <NoticePage />
   const home = me.account?.kind === "customer" ? "/customer" : "/user"
   return (
     <Routes>
       {me.account?.kind === "user" && (
-        <Route path="/user" element={<AppShell product="My access" groups={userNav} />}>
+        <Route path="/user" element={<AppShell product="My access" groups={[...userNav, youGroup("/user")]} />}>
           <Route index element={<UserHome />} />
           <Route path="cards" element={<UserCards />} />
           <Route path="access" element={<UserAccess />} />
           <Route path="guests" element={<UserGuests />} />
           <Route path="activity" element={<UserActivity />} />
-          <Route path="security" element={<SecurityPage />} />
+          <Route path="account" element={<SecurityPage />} />
+          <Route path="agreements" element={<AgreementsPage />} />
+          <Route path="about" element={<AboutPage />} />
         </Route>
       )}
       {me.account?.kind === "customer" && (
-        <Route path="/customer" element={<AppShell product="Customer portal" groups={customerNav} />}>
+        <Route path="/customer" element={<AppShell product="Customer portal" groups={[...customerNav, youGroup("/customer")]} />}>
           <Route index element={<CustomerHome />} />
           <Route path="staff" element={<CustomerStaff />} />
           <Route path="orders" element={<CustomerOrders />} />
           <Route path="costs" element={<CustomerCosts />} />
-          <Route path="security" element={<SecurityPage />} />
+          <Route path="account" element={<SecurityPage />} />
+          <Route path="agreements" element={<AgreementsPage />} />
+          <Route path="about" element={<AboutPage />} />
         </Route>
       )}
       <Route path="*" element={<Navigate to={home} replace />} />

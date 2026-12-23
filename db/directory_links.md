@@ -4,7 +4,7 @@ Links a person to their accounts in Active Directory, Entra ID or another system
 
 | | |
 |---|---|
-| Runs in | Central database, script 18 of 21 |
+| Runs in | Central database, script 18 of 23 |
 | Needs | [issuer_role](issuer_role.md) |
 | Same rules in the app | [`web/sisal_web/directory_ids.py`](../web/sisal_web/directory_ids.py) |
 | Next | [security_reports](security_reports.md) |
