@@ -4,7 +4,7 @@ Gives every table a public UUID and records every change in a log that the appli
 
 | | |
 |---|---|
-| Runs in | Central database, script 1 of 23 |
+| Runs in | Central database, script 1 |
 | Needs | The base schema and `stamp_row()` (see [README](README.md#what-the-base-schema-must-provide)) |
 | Next | [locations_and_access_points](locations_and_access_points.md) |
 

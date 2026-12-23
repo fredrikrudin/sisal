@@ -377,11 +377,11 @@ Administration > Security log shows who did what, from where, when and how it we
 - **Retention:** 12 months from the start. An admin with the setup right can choose 6 to 120 under Security policy. A shorter time deletes nothing extra for 30 days.
 - **Who:** full admins read it, those with the setup right export it, and issuers cannot see it. Opening and exporting it is logged.
 
-![Security log](docs/screenshots/100-security-log.png)
+![Security log](docs/screenshots/107-security-log.png)
 
 | Only failed and refused | Retention setting |
 |---|---|
-| ![](docs/screenshots/102-log-refused.png) | ![](docs/screenshots/101-log-retention.png) |
+| ![](docs/screenshots/109-log-refused.png) | ![](docs/screenshots/108-log-retention.png) |
 
 ## Security dashboard
 

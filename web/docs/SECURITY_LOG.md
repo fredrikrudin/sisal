@@ -2,7 +2,7 @@
 
 What SISAL logs, how the log is protected, how long it is kept, and what the servers and the network around SISAL must log themselves.
 
-![The security log](screenshots/100-security-log.png)
+![The security log](screenshots/107-security-log.png)
 
 ## The rules
 
@@ -97,7 +97,7 @@ Compare the last `hash` in SISAL with the same entry on the log server now and t
 
 **Setup and settings > Security policy > Security log**: 12 months from the start, and 6 to 120 can be chosen. In code it is `policy["log_retention_months"]`, and in the database `log_policy.retention_months`.
 
-![The retention setting](screenshots/101-log-retention.png)
+![The retention setting](screenshots/108-log-retention.png)
 
 - Older entries are deleted every hour, oldest first, together with the list of personnummer readings. The deletion is logged, and the chain can still be checked.
 - The log holds personal data (accounts and IP addresses), so GDPR applies: do not keep it longer than you can explain, and tell people that their use is logged.

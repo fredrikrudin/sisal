@@ -18,8 +18,10 @@ The web demo shows all of this with sample data. The real database is not connec
 - **Card checks:** anyone can scan the QR code to see if a card is active. Other systems ask through an [API](web/README.md#card-verification-api).
 - **Guests:** pre-registration by the host, a temporary card that ends with the visit, parking, and e-mail to guest and host. [Read more](web/README.md#guests).
 - **The desk:** guards and helpdesk staff issue cards at their own site, compare the person with what SISAL holds, and can report or hold a card.
+- **Consent:** the holder answers about personal data and security vetting before getting a card, and can see and withdraw the answers later. [Read more](web/README.md#consent-from-the-card-holder).
 - **Partner companies:** register their staff and order access, but never grant it.
-- **Follow-up:** approvals, security reports, a dashboard per role, and a log of every change.
+- **Follow-up:** approvals, security reports and a dashboard per role.
+- **Security log (NIS2):** sign-ins, refused requests, changes and look-ups, protected against tampering and kept as long as you choose. [Read more](web/docs/SECURITY_LOG.md).
 
 | Card holder | Partner company | Issuer at the desk |
 |:---:|:---:|:---:|
@@ -83,7 +85,7 @@ flowchart TB
 
 SISAL logs sign-ins, refused attempts, changes, use of admin rights and look-ups of personal data. No function can change an entry, a hash chain shows tampering, and an encrypted copy goes to another server at once. You set how long the log is kept. [Security log](web/docs/SECURITY_LOG.md) explains it, with the rules it follows and what the servers and the network must log themselves.
 
-![The security log](web/docs/screenshots/100-security-log.png)
+![The security log](web/docs/screenshots/107-security-log.png)
 
 ### Database scripts, in order
 

@@ -4,7 +4,7 @@ The security log for NIS2: every sign-in, refused attempt, change, admin action 
 
 | | |
 |---|---|
-| Runs in | Central database, script 23 of 23 |
+| Runs in | Central database, script 23 |
 | Needs | [guests](guests.md). It runs after [consent](consent.md), but does not use it. **Set `app.actor_id` first**, or the script fails |
 | Same rules in the app | [`web/sisal_web/seclog.py`](../web/sisal_web/seclog.py) computes the same hashes |
 | Background | [Security log (NIS2)](../web/docs/SECURITY_LOG.md): the rules, what is logged, and what must be logged outside SISAL |

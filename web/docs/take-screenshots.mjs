@@ -6,7 +6,7 @@
  *    node docs/take-screenshots.mjs            (restart the demo before every run: it uses the one-time codes)
  *
  *  Run it again after a change that is visible in the menus or on these pages. It overwrites pictures in
- *  docs/screenshots/. The cards, the scan pages, the logo and the guest pages (90 and up, except 91) are not
+ *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100) and the security log (107 to 109) are not
  *  included; they were taken by hand.
  *  The passwords and codes are the public demo logins from README.md. Never point this at a real installation. */
 
@@ -60,7 +60,16 @@ function totp(secret) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0")
 }
 
-async function signIn(username, password, secret) {
+/** The first sign-in shows the information about logging and personal data. Confirms it and goes on to the menu. */
+async function readNotice(page, picture) {
+  const read = page.getByRole("button", { name: "Jag har läst informationen" })
+  await read.waitFor()
+  if (picture) await shot(page, picture)
+  await read.click()
+  await page.getByRole("button", { name: "Sign out" }).waitFor()
+}
+
+async function signIn(username, password, secret, noticePicture) {
   const page = await visitor(PUBLIC)
   await page.goto("/")
   await page.getByLabel("Username").fill(username)
@@ -68,7 +77,7 @@ async function signIn(username, password, secret) {
   await page.getByRole("button", { name: "Continue" }).click()
   await page.getByText("Code from your authenticator app").waitFor()
   await page.keyboard.type(totp(secret))
-  await page.getByRole("button", { name: "Sign out" }).waitFor()
+  await readNotice(page, noticePicture)
   return page
 }
 
@@ -85,7 +94,7 @@ async function enrolAdmin(username, code, pictures) {
   await page.getByRole("button", { name: "Register passkey" }).click()
   await page.getByRole("button", { name: "Sign in", exact: true }).click()
   await page.getByRole("button", { name: "Sign in with passkey" }).click()
-  await page.getByRole("button", { name: "Sign out" }).waitFor()
+  await readNotice(page)
   return page
 }
 
@@ -104,19 +113,41 @@ async function pick(page, label, option) {
   await page.getByRole("option", { name: option }).first().click()
 }
 
+/** Says yes to both consents on the consent page or in the consent dialog, and waits until the answer is saved. */
+async function giveConsent(page) {
+  await page.getByRole("checkbox").first().check()
+  await page.getByRole("checkbox").nth(1).check()
+  await page.getByRole("button", { name: "Jag samtycker", exact: true }).click()
+  await page.getByText("Ditt svar är sparat").waitFor()
+}
+
 // Public site: sign-in, a card holder and a partner company
 const front = await visitor(PUBLIC)
 await front.goto("/")
 await front.getByLabel("Username").waitFor()
 await shot(front, "01-login-public", { height: 760 })
 
-const anna = await signIn("anna", "demo-anna-2026", "A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6")
+const anna = await signIn("anna", "demo-anna-2026", "A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6", "103-first-sign-in")
 await shot(anna, "02-user-home")
 await open(anna, "/user/access", "Access")
 await shot(anna, "04-user-access")
 await open(anna, "/user/cards", "Cards")
 await anna.getByRole("button", { name: "Preview" }).first().click()
 await shot(anna, "24-user-card-preview")
+
+// The same card holder: consent, what they have agreed to, and their account
+await open(anna, "/user/cards", "Cards")
+await anna.getByRole("button", { name: "Read and answer" }).first().click()
+await anna.getByRole("checkbox").first().waitFor()
+await shot(anna, "102-consent-my-sisal")
+await giveConsent(anna)
+await open(anna, "/user/agreements", /./)
+await anna.getByText("Consent given").first().waitFor()
+await shot(anna, "106-agreed-to")
+await open(anna, "/user/about", /./)
+await shot(anna, "104-about")
+await open(anna, "/user/account", "My account")
+await shot(anna, "105-my-account")
 
 const partner = await signIn("partner", "demo-partner-2026", "2WDQRKUVREXN74TGXMPPHTDST7VT2KPN")
 await shot(partner, "06-customer-home", { height: 760 })
@@ -135,7 +166,7 @@ for (const [path, heading, name, height] of [
   ["/settings/directories", "Directories", "80-directories-settings", 1000],
   ["/settings/permits", /./, "91-permit-levels", 1000],
   ["/settings/admins", "Admin rights", "16-settings-admins", 1000],
-  ["/settings/policy", "Security policy", "66-policy-second-approver", 1500],
+  ["/settings/policy", "Security policy", "66-policy-second-approver", 1850],
   ["/settings/database", "Database", "87-database", 1100],
   ["/settings/smtp", /E-mail/, "88-smtp", 1100],
   ["/settings/install", "Installation check", "86-install-check", 1400],
@@ -199,6 +230,13 @@ await shot(sara, "89-secdash-issuer", { height: 760 })
 // Back to the admin, who now has a report to follow up
 await open(erik, "/admin/reports", "Security reports")
 await shot(erik, "82-security-reports", { height: 1000 })
+
+// A printed card that waits for the consent of its holder
+await open(erik, "/admin/cards", "Card printing")
+await erik.getByText("8MRW-5JH7").click()
+await dialog(erik).getByRole("button", { name: "Print card" }).click()
+await dialog(erik).getByText("Consent: GDPR").waitFor()
+await shot(erik, "101-consent-at-hand-over", { height: 1200 })
 
 await browser.close()
 if (errors.length) { console.error("Errors on the pages:", errors); process.exit(1) }
