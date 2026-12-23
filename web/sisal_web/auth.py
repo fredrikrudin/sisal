@@ -161,6 +161,7 @@ def me(request: Request):
         out["mfa"]["fresh"] = s.stage == "enroll" or s.fresh()
         out["mfa"]["history"] = [{"at": e["at"].isoformat(), "what": e["what"], "by": e["by"]}
                                  for e in reversed(st.repo.factor_events) if e["account_id"] == acc.id][:10]
+        out["notice_due"] = s.stage == "full" and st.repo.notice(acc)["due"]
         if s.stage == "enroll":
             e = next(e for e in st.repo.enrolments if e.id == s.enrolment_id)
             out["enrol"] = {"purpose": e.purpose, "totp_allowed": acc.kind != "admin"}
@@ -535,4 +536,27 @@ def logout(request: Request, response: Response):
                 pass
         st.sessions.drop(token)
     response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ notice: use is logged
+@router.get("/notice")
+def notice(request: Request, c: Caller = Depends(any_full_caller)):
+    """The notice about logging, and when I confirmed it."""
+    return _st(request).repo.notice(c.account)
+
+
+class NoticeIn(BaseModel):
+    """The version that was shown, so nobody confirms a text they have not seen."""
+    version: str = Field(max_length=40)
+    lang: str = Field(pattern="^(sv|en)$")
+
+
+@router.post("/notice")
+def read_notice(body: NoticeIn, request: Request, c: Caller = Depends(any_full_caller)):
+    """I have read the notice."""
+    try:
+        _st(request).repo.read_notice(c.account, body.version, body.lang)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
     return {"ok": True}

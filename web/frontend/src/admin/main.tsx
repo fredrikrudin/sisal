@@ -14,6 +14,7 @@ import { BrandingProvider } from "@/lib/branding"
 import { AppShell, type NavGroup } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
+import { NoticePage } from "@/shared/notice"
 import { SecurityPage } from "@/shared/security-page"
 import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
@@ -34,6 +35,7 @@ function App() {
   const { me } = useAuth()
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="admin" />
+  if (me.notice_due) return <NoticePage />
   const setup = !!me.account?.may_setup
   const issuer = me.account?.admin_role === "issuer"
   const groups: NavGroup[] = issuer ? [

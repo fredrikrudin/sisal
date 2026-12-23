@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api"
 import { fmtTime, useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bits"
+import { ConsentBadge } from "@/shared/consent"
 
 type Panel = { id: string; title: string; description: string }
 type Dash = { role: "issuer" | "admin" | "setup"; shown: string[]; own_choice: boolean; available: Panel[]
@@ -37,6 +38,7 @@ function Body({ id, d }: { id: string; d: any }) {  // eslint-disable-line @type
       <List items={d.items} empty="You have raised no reports." render={(x) => <><span className="font-medium">{x.person}</span> <StatusBadge status={x.status === "open" ? "pending" : "approved"} label={x.status === "open" ? "Open" : "Closed"} />{x.outcome && <div className="text-muted-foreground text-xs">{x.outcome}</div>}</>} /></>
     case "held": return <><Big n={d.count} tone="warn" /><List items={d.items} render={(x) => <>{x.person} <span className="font-mono text-xs">{x.card_no}</span></>} /></>
     case "lost": return <><Big n={d.count} /><List items={d.items} render={(x) => <>{x.person} <span className="font-mono text-xs">{x.card_no}</span> <span className="text-muted-foreground">{x.reason}</span></>} /></>
+    case "consent": return <><Big n={d.count} tone="warn" /><List items={d.items} render={(x) => <>{x.person} <span className="font-mono text-xs">{x.card_no}</span> <ConsentBadge status={x.status} /><div className="text-muted-foreground text-xs">{fmtTime(x.at)}</div></>} /></>
     case "denied": return <><Big n={d.count} tone="warn" /><p className="text-muted-foreground -mt-1 mb-2 text-xs">{d.unknown_cards} with an unknown card</p>
       <List items={d.doors} render={(x) => <div className="flex justify-between"><span>{x.door}</span><span className="tabular-nums">{x.count}</span></div>} />
       {d.reasons?.length > 0 && <p className="text-muted-foreground mt-2 text-xs">{d.reasons.map((r: { reason: string; count: number }) => `${r.reason} (${r.count})`).join(", ")}</p>}</>

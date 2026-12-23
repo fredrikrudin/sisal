@@ -46,6 +46,7 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/user/…` | public | `user_caller` | Card holders, own data only |
 | `/api/customer/…` | public | `customer_caller` | Partner companies, own company only |
 | `/api/scan/…` | public | none | Anyone with the QR code |
+| `/api/consent/…` | public | none | Anyone with a consent link; answers for that card only |
 | `/api/admin/…` | admin | `admin_caller` | All admins, issuers included. The repo limits issuers to their own site |
 | `/api/admin/…` (overview, blocks, personnummer, log, reports, clearances, directory links) | admin | `full_admin_caller` | Admins who are not issuers |
 | `/api/settings/…` | admin | `settings_caller` | Admins with the setup right |
@@ -77,7 +78,8 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `branding.py` | Turns an uploaded logo into safe PNGs |
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
-| `mailer.py` | The ticket to a guest and the notice to the person they visit |
+| `mailer.py` | The ticket to a guest, the notice to the person they visit, and the consent for a card |
+| `consent.py` | The texts: consent for a card, and the notice that use is logged. Change `VERSION` with the text |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
@@ -90,6 +92,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Nobody acts for themselves.** Every approval, hand-over and grant compares `admin.person_id` with the person and with whoever asked.
 - **Issuers** are admins with a narrower role. A new admin function must either use `full_admin_caller` or check `in_scope()`.
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
+- **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. Never change an earlier answer.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
 - **Log** every change with `repo.log()`. A full personnummer is read only through `read_pnr()`, which needs a reason.

@@ -26,6 +26,7 @@ export type Me = {
     history: { at: string; what: string; by: string }[]
   }
   enrol?: { purpose: "first" | "recovery"; totp_allowed: boolean }
+  notice_due?: boolean                               // has not confirmed the notice about logging
   expires_in?: number
 }
 

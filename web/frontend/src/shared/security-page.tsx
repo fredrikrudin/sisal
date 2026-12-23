@@ -1,5 +1,6 @@
 /** Sign-in and security, the same page on both sites: passkeys, authenticator app and recent changes. */
 
+import { NoticeSection } from "@/shared/notice"
 import { useState } from "react"
 import { Fingerprint, Plus, Smartphone, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -111,6 +112,7 @@ export function SecurityPage() {
         <p className="text-muted-foreground text-sm">
           Lost every sign-in method? Show your ID at the service desk. You get a one-time enrolment code, and your old methods stop working.
         </p>
+        <NoticeSection />
       </div>
 
       <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>

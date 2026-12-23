@@ -1,8 +1,9 @@
-"""E-mail about guests: a ticket to the guest, and a notice to the person they visit.
+"""E-mail about guests and consent: a ticket to the guest, a notice to the person they visit, and the consent for a card.
 
     ticket     to the guest: when the host pre-registers them, otherwise when the card is handed over
     notice     to the host: the guest has their card, and how long it lasts
     cancelled  to the guest: the host cancelled a visit they had a ticket for
+    consent    to whoever gets a card: the full text, and a link to answer it (send_consent)
 
 Mail is sent after the answer to the browser, so a slow mail server never holds up the desk. Each site can have a mail server
 of its own; the others use the default (DemoRepo.smtp_for). A failure is shown on the
@@ -16,7 +17,7 @@ import ssl
 from email.message import EmailMessage
 from html import escape
 
-from .repo import DemoRepo, Visit, last_day
+from .repo import Card, DemoRepo, Visit, last_day
 
 
 class NoStartTls(Exception):
@@ -114,6 +115,52 @@ def send(r: DemoRepo, v: Visit, kind: str) -> str:
     v.mails[kind] = out
     r.log_mail(kind, out, error, v.site)
     return out
+
+
+def build_consent(r: DemoRepo, c: Card, to: str, url: str) -> EmailMessage:
+    """The consent mail: both languages in full, and the link. The answer is given on the page, never by just opening the mail."""
+    cfg, company = r.smtp_for(r.people[c.person_id].home_site), r.card_text.get("company") or "SISAL"
+    m = EmailMessage()
+    m["From"], m["To"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>', to
+    m["Subject"] = f"Samtycke för ditt kort hos {company} / Consent for your card"
+    plain, html = [], []
+    for lang, ask in (("sv", "Läs texten och svara här"), ("en", "Read the text and answer here")):
+        t = r.consent_text(c, lang)
+        plain += [t["title"].upper(), "", f"{ask}: {url}", ""]
+        html.append(f'<h2 style="font-size:18px">{escape(t["title"])}</h2><p><a href="{escape(url)}" style="display:inline-block;background:#006D77;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:700">{ask}</a></p>')
+        for part in (t["gdpr"], t["ssl"]):
+            plain += [part["heading"], "", *(line for p in part["body"] for line in (p, ""))]
+            html.append(f'<h3 style="font-size:15px">{escape(part["heading"])}</h3>' + "".join(f"<p>{escape(p)}</p>" for p in part["body"]))
+    m.set_content("\n".join(plain))
+    m.add_alternative(f'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#11181f;max-width:560px">{"".join(html)}</div>', subtype="html")
+    return m
+
+
+def send_consent(r: DemoRepo, c: Card, to: str | None) -> str:
+    """Send the consent for a card. The outcome is returned as from send(), and kept on the page Sent e-mail without the address."""
+    site, error = r.people[c.person_id].home_site, None
+    try:
+        if not r.smtp_for(site).get("host"):
+            out = "not_set_up"
+        elif not to:
+            out = "no_address"
+        else:
+            m = build_consent(r, c, to, r.new_consent_link(c))
+            with connect(r.smtp_for(site), r.smtp_password(site)) as srv:
+                srv.send_message(m)
+            out = "sent"
+    except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
+        out, error = "failed", reason(e)
+    r.log_mail("consent", out, error, site)
+    return out
+
+
+def guest_consent(r: DemoRepo, person_id: int) -> None:
+    """A guest has just been given a card order: send them the consent, if they gave an address."""
+    v = r.open_visit(person_id)
+    c = next((c for c in reversed(r.cards_of(person_id)) if c.status != "ended"), None)
+    if v and c and (to := r.visit_contacts(v)["guest_email"]):
+        send_consent(r, c, to)
 
 
 def card_handed_over(r: DemoRepo, person_id: int) -> None:

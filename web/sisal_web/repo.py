@@ -8,6 +8,7 @@ until it is, production mode does not start (see main.create_app()).
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import itertools
 import secrets
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from . import consent
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
 
@@ -109,6 +111,7 @@ class Account:
     failed: int = 0
     locked_until: datetime | None = None
     ref: str = field(default_factory=lambda: str(uuid.uuid4()))
+    notices: list[dict] = field(default_factory=list)   # when the holder read that use is logged. See read_notice()
 
     @property
     def has_mfa(self) -> bool:
@@ -186,6 +189,9 @@ class Card:
     kind: str = "id"                  # 'id' = the ID card; 'permit' = förarbevis (driving permit), never opens doors
     permit: dict | None = None        # permits: {"owner", "owner_name", "levels": [{"code", "name"}]}
     visit_id: int | None = None       # a guest's card belongs to one visit, and is deleted with it
+    # The holder's answers about consent, oldest first; the last one counts and none is ever changed. See answer_consent()
+    consents: list[dict] = field(default_factory=list)
+    consent_links: list[bytes] = field(default_factory=list)   # SHA-256 of the secrets in links to the consent page
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
     qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
     # The NFC credential's public reference (credential.public_ref), what a reader gets from the chip
@@ -338,6 +344,8 @@ class DemoRepo:
                        "second_approver_guests": True,   # guests' cards and access; replaces the two settings above
                        "guest_max_days": 30,
                        "host_preregister": True,      # employees may pre-register their own guests
+                       "consent_gdpr": True,          # a card is handed over only with consent under the GDPR
+                       "consent_ssl": True,           # ... and to security vetting (säkerhetsskyddslagen)
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
                        "offline_default_hours": 24, "offline_high_security_hours": 1}
@@ -1167,6 +1175,8 @@ class DemoRepo:
             raise PermissionError("The card is no longer valid")
         if self.host_denied(c.person_id):
             raise PermissionError("The person visited does not know this guest")
+        if missing := self.consent_missing(c):
+            raise PermissionError(missing)
         for o in self.cards:                          # an older card of the same kind stops
             if o.person_id == c.person_id and o.status == "active" and o.id != c.id and o.kind == c.kind \
                     and (c.kind == "id" or o.permit["owner"] == c.permit["owner"]):
@@ -1174,6 +1184,89 @@ class DemoRepo:
         c.status, c.handed_over_by, c.id_check = "active", admin.person_id, id_check
         self.log(admin.username, "card handed over", f"{c.card_no}, {id_check}")
         return c
+
+    # ---- consent from the holder, saved with the card (card_consent.sql)
+    def consent_text(self, c: Card, lang: str) -> dict:
+        """The text for this card's holder, with the company and where to turn. Never the holder's name."""
+        guest = self.people[c.person_id].kind == "guest"
+        v = self.last_visit(c.person_id) if guest else None
+        return consent.text(lang, self.card_text.get("company") or "SISAL", self._contact(), guest, v.keep_days if v else None)
+
+    def consent_state(self, c: Card) -> dict:
+        """The latest answer. status: 'none' (not answered), 'given' (both parts), 'partly', 'declined' or 'withdrawn'."""
+        a = c.consents[-1] if c.consents else None
+        if not a:
+            return {"status": "none", "gdpr": False, "ssl": False, "at": None, "how": None, "witness": None, "version": None, "lang": None}
+        status = "withdrawn" if a["withdrawn"] else "given" if a["gdpr"] and a["ssl"] else "partly" if a["gdpr"] or a["ssl"] else "declined"
+        return {"status": status, **{k: a[k] for k in ("gdpr", "ssl", "how", "witness", "version", "lang")}, "at": a["at"].isoformat()}
+
+    def consent_missing(self, c: Card) -> str | None:
+        """Why the card cannot be handed over, or None. The settings consent_gdpr and consent_ssl say what is required."""
+        s = self.consent_state(c)
+        parts = [name for key, name in (("gdpr", "personal data (GDPR)"), ("ssl", "security vetting (säkerhetsskyddslagen)"))
+                 if self.policy["consent_" + key] and not s[key]]
+        return f"The holder has not consented to: {' and '.join(parts)}" if parts else None
+
+    def answer_consent(self, c: Card, gdpr: bool, ssl: bool, lang: str, how: str, witness: Account | None = None) -> dict:
+        """Save the holder's answer with the card: the time, each part, and the exact text they saw.
+
+        how is 'link' (from an e-mail or QR code), 'signed_in' (My SISAL) or 'desk' (on the desk's screen, with the
+        admin there as witness). A later answer is added after the earlier ones. Two noes after a yes is a withdrawal. It
+        does not end a card in use: that is for an admin to decide, who sees it on the security dashboard."""
+        if c.status == "ended":
+            raise ValueError("The card has ended")
+        if witness and witness.person_id == c.person_id:
+            raise PermissionError("Nobody can handle their own card")
+        if witness and not self.in_scope(witness, c.person_id):
+            raise PermissionError("The person is not at your site")
+        shown, before = self.consent_text(c, lang), self.consent_state(c)
+        withdrawn = not (gdpr or ssl) and (before["gdpr"] or before["ssl"] or before["status"] == "withdrawn")
+        c.consents.append({"at": now(), "gdpr": gdpr, "ssl": ssl, "withdrawn": withdrawn, "lang": lang, "version": consent.VERSION,
+                           "text": shown, "how": how, "witness": witness.username if witness else None})
+        state = self.consent_state(c)
+        self.log(witness.username if witness else "holder", f"consent {state['status']}", f"{c.card_no}, {how}, text {consent.VERSION}")
+        return state
+
+    def new_consent_link(self, c: Card) -> str:
+        """An address to the consent page for this card. It works until the card ends, so the holder can also withdraw there.
+        The secret is after the #, which browsers never send, so it stays out of server logs. Only its hash is kept."""
+        if c.status == "ended":
+            raise ValueError("The card has ended")
+        secret = secrets.token_urlsafe(24)
+        c.consent_links.append(hashlib.sha256(secret.encode()).digest())
+        del c.consent_links[:-10]                     # the ten latest work
+        return f"{self.scan_base}/consent#{secret}"
+
+    def card_by_consent_link(self, secret: str) -> Card:
+        """The card a consent link belongs to. Raises LookupError for a wrong one, and when the card has ended."""
+        h = hashlib.sha256(secret.encode()).digest()
+        c = next((c for c in self.cards if h in c.consent_links and c.status != "ended" and c.valid_to > now()), None)
+        if not c:
+            raise LookupError("The link does not work, or the card has ended")
+        return c
+
+    def _contact(self) -> str:
+        """Where to write or call about personal data: the address and phone number on the back of the card."""
+        return ", ".join(x for x in (self.card_text.get("return_to"), self.card_text.get("lost_phone")) if x)
+
+    # ---- the notice to everyone with a sign-in: use is logged (NIS2)
+    def notice(self, acc: Account) -> dict:
+        """The notice in both languages, and when this account last confirmed it. due is true until the present version is
+        confirmed. The number of months is a part of the version, so a new time means a new confirmation."""
+        months = self.policy.get("log_retention_months")
+        version = f"{consent.VERSION}/{months or '-'}"
+        last = acc.notices[-1] if acc.notices else None
+        return {"version": version, "due": not last or last["version"] != version, "read_at": last["at"].isoformat() if last else None,
+                "text": {lang: consent.notice(lang, self.card_text.get("company") or "SISAL", self._contact(), months) for lang in consent.LANGS}}
+
+    def read_notice(self, acc: Account, version: str, lang: str) -> None:
+        """The account's holder has read the notice. Saves the time and the exact text. The pages ask for it before anything
+        else, but no rule depends on it: the logging goes on whether or not someone confirms."""
+        n = self.notice(acc)
+        if version != n["version"]:
+            raise ValueError("The text has changed. Read it again")
+        acc.notices.append({"at": now(), "version": version, "lang": lang, "text": n["text"][lang]})
+        self.log(acc.username, "logging notice read", version)
 
     # ---- the issuer role (guard or helpdesk): cards and everyday access, nothing else
     def is_issuer(self, acc: Account) -> bool:
@@ -1743,7 +1836,7 @@ class DemoRepo:
                 new[k] = v
         new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
         for k in ("second_approver_cards", "second_approver_access", "issuer_enrolment", "issuer_guests", "second_approver_guests",
-                  "host_preregister"):
+                  "host_preregister", "consent_gdpr", "consent_ssl"):
             if k in values:
                 new[k] = bool(values[k])
         self.policy = new

@@ -12,7 +12,9 @@ import { BrandingProvider } from "@/lib/branding"
 import { AppShell } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
+import { NoticePage } from "@/shared/notice"
 import { SecurityPage } from "@/shared/security-page"
+import { ConsentPage } from "./consent"
 import { CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
 import { UserGuests } from "./guests"
 import { ScanPage } from "./scan"
@@ -35,14 +37,18 @@ const customerNav = [{ label: "Your company", items: [
   { to: "/customer/security", label: "Sign-in and security", icon: <KeyRound /> },
 ] }]
 
-/** The scan page comes first because it needs no sign-in. After that the kind of account decides the view. */
+/** The scan and consent pages come first because they need no sign-in. After that the kind of account decides the view. */
 function App() {
   const { me } = useAuth()
+  const path = useLocation().pathname
   // The page behind the QR code on a card: open to anyone, no sign-in
-  if (useLocation().pathname.startsWith("/scan/"))
+  if (path.startsWith("/scan/"))
     return <Routes><Route path="/scan/:ref" element={<ScanPage />} /></Routes>
+  // The consent link from an e-mail or the desk: no sign-in either, since a guest has no account
+  if (path === "/consent") return <ConsentPage />
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="public" />
+  if (me.notice_due) return <NoticePage />
   const home = me.account?.kind === "customer" ? "/customer" : "/user"
   return (
     <Routes>

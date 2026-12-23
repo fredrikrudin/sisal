@@ -250,6 +250,8 @@ class PolicyIn(BaseModel):
     second_approver_guests: bool = True     # a second person approves a guest's card and access
     guest_max_days: int = 30                # the longest visit
     host_preregister: bool = True           # employees may pre-register their own guests
+    consent_gdpr: bool = True               # hand-over needs the holder's consent under the GDPR
+    consent_ssl: bool = True                # hand-over needs the holder's consent to security vetting
 
 
 @router.post("/policy")
