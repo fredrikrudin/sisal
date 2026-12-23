@@ -111,12 +111,20 @@ def p_keys(r, acc):
     return {"active": len(act), "unused_30d": [v.name for v in stale]}
 
 
-def p_install(r, acc, settings=None):
+def p_install(r, acc, settings=None, log_copy=None):
     """Warnings and failures from the installation check, without live connections."""
     from .install import run_checks
-    checks = run_checks(settings, r) if settings else []
+    checks = run_checks(settings, r, log_copy=log_copy) if settings else []
     return {"summary": {k: sum(x["status"] == k for x in checks) for k in ("pass", "warn", "fail")},
             "items": [{"title": x["title"], "status": x["status"], "detail": x["detail"]} for x in checks if x["status"] in ("fail", "warn")][:6]}
+
+
+def p_log(r, acc):
+    """Failed sign-ins and refused requests in the last 24 hours, the addresses with the most, and whether the log is whole."""
+    since = (now() - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
+    bad = [e for e in r.seclog.all() if e.at >= since and e.category in ("signin", "refused") and e.result != "ok"]
+    return {"count": len(bad), "failed": sum(e.category == "signin" for e in bad), "refused": sum(e.category == "refused" for e in bad),
+            "addresses": [{"ip": k or "?", "count": v} for k, v in Counter(e.ip for e in bad).most_common(5)], "whole": r.seclog.verify()["ok"]}
 
 
 PANELS = {
@@ -133,6 +141,8 @@ PANELS = {
     "blocked":   {"title": "Blocked people", "roles": {"admin", "setup"}, "fn": p_blocked, "description": "Every card stopped"},
     "locked":    {"title": "Locked and failing sign-ins", "roles": {"admin", "setup"}, "fn": p_locked,
                   "description": "Accounts locked after failed attempts"},
+    "log":       {"title": "Failed and refused, 24 h", "roles": {"admin", "setup"}, "fn": p_log,
+                  "description": "From the security log: failed sign-ins, refused requests, and from which addresses"},
     "factors":   {"title": "Sign-in method changes, 7 days", "roles": {"admin", "setup"}, "fn": p_factors,
                   "description": "Passkeys and apps added, removed or replaced"},
     "emergency": {"title": "Emergency sign-ins to review", "roles": {"setup"}, "fn": p_emergency,
@@ -147,8 +157,8 @@ PANELS = {
 
 DEFAULTS = {
     "issuer": ["my_reports", "held", "lost"],
-    "admin": ["reports", "held", "denied", "locked", "factors", "lost", "blocked"],
-    "setup": ["reports", "held", "install", "emergency", "denied", "locked", "factors", "pnr", "keys", "lost", "blocked"],
+    "admin": ["reports", "held", "denied", "locked", "log", "factors", "lost", "blocked"],
+    "setup": ["reports", "held", "install", "emergency", "denied", "locked", "log", "factors", "pnr", "keys", "lost", "blocked"],
 }
 
 
@@ -166,14 +176,14 @@ def shown(repo, acc) -> list[str]:
     return [p for p in pick if p in ok]        # a role change takes panels away at once
 
 
-def build(repo, acc, settings) -> dict:
+def build(repo, acc, settings, log_copy=None) -> dict:
     """Everything the dashboard page needs. Only the panels that are shown are computed."""
     role = role_of(repo, acc)
     ids = shown(repo, acc)
     data = {}
     for i in ids:
         fn = PANELS[i]["fn"]
-        data[i] = fn(repo, acc, settings) if i == "install" else fn(repo, acc)
+        data[i] = fn(repo, acc, settings, log_copy) if i == "install" else fn(repo, acc)
     return {"role": role, "shown": ids, "own_choice": acc.id in repo.dashboard_prefs,
             "available": [{"id": k, "title": PANELS[k]["title"], "description": PANELS[k]["description"]} for k in allowed(role)],
             "role_defaults": {r: repo.dashboard_defaults.get(r) or DEFAULTS[r] for r in ROLES} if role == "setup" else None,

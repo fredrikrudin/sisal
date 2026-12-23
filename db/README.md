@@ -31,10 +31,11 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 19 | [security_reports](security_reports.md) | Notes, reports and held cards |
 | 20 | [forarbevis](forarbevis.md) | Driving permits |
 | 21 | [guests](guests.md) | Guests, temporary cards, vehicles, e-mail per site |
+| 23 | [security_log](security_log.md) | The security log (NIS2), protection of all logs, retention time |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql` and `guests.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql` and `security_log.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql

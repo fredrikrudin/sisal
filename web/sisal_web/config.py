@@ -56,6 +56,14 @@ class Settings:
     # encrypted private key unwrap the data keys stored in crypto_key.wrapped_key.
     data_key_base: str | None = None          # e.g. /etc/sisal/keys/data-keys_central-1 (.key + .crt)
 
+    # A copy of the security log on another server: syslog over TLS. Set here and never in the web pages, so that a
+    # hijacked admin account cannot turn it off.
+    log_host: str | None = None
+    log_port: int = 6514
+    log_ca_file: str | None = None            # empty = the system's own list of CAs
+    log_cert_file: str | None = None          # when the log server asks for a client certificate
+    log_key_file: str | None = None
+
     login_attempts_per_15min: int = 10
 
     @classmethod
@@ -79,6 +87,11 @@ class Settings:
             db_cert_file=_env("SISAL_DB_CERT_FILE"),
             db_key_file=_env("SISAL_DB_KEY_FILE"),
             data_key_base=_env("SISAL_DATA_KEY_BASE"),
+            log_host=_env("SISAL_LOG_HOST"),
+            log_port=int(_env("SISAL_LOG_PORT", "6514")),
+            log_ca_file=_env("SISAL_LOG_CA_FILE"),
+            log_cert_file=_env("SISAL_LOG_CERT_FILE"),
+            log_key_file=_env("SISAL_LOG_KEY_FILE"),
         )
 
     def origin(self, host: str) -> str:

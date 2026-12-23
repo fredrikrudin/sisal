@@ -34,6 +34,7 @@ Gives every table a public UUID and records every change in a log that the appli
 
 | Object | Replaced in |
 |---|---|
+| `change_history`, `access_log` | [security_log](security_log.md) stops every change and early deletion, also by the owner |
 | `log_change()` | [holder_identities](holder_identities.md) |
 | `log_access()`, `access_log` | [locations_and_access_points](locations_and_access_points.md) adds the place |
 | `access_log` | [service_layer](service_layer.md) and [access_groups_and_site_sync](access_groups_and_site_sync.md) add service roles and groups |

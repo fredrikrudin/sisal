@@ -75,6 +75,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `personnummer.py` | Checks personnummer and samordningsnummer |
 | `directory_ids.py` | Checks AD, Entra ID and other directory IDs |
 | `branding.py` | Turns an uploaded logo into safe PNGs |
+| `seclog.py` | The security log: entries, hash chain, retention, and the copy to a log server |
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
 | `mailer.py` | The ticket to a guest and the notice to the person they visit |
@@ -92,7 +93,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
-- **Log** every change with `repo.log()`. A full personnummer is read only through `read_pnr()`, which needs a reason.
+- **Log** every change with `repo.log()`, and refusals with `result="denied"`. `EdgeMiddleware` adds the IP address, and logs refused requests, look-ups listed in `READS` and admin changes that the repo did not log. A new page that shows personal data needs a line in `READS` ([SECURITY_LOG.md](SECURITY_LOG.md)). A full personnummer is read only through `read_pnr()`, which needs a reason.
 - **Secrets shown once** (enrolment codes, verification keys) are stored only as hashes.
 - **Documentation:** a docstring on every module, class and function, and a comment where the reason is not obvious. Every `.sql` file has a `.md` with the same name.
 

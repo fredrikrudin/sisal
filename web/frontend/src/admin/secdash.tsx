@@ -43,6 +43,10 @@ function Body({ id, d }: { id: string; d: any }) {  // eslint-disable-line @type
     case "blocked": return <><Big n={d.count} /><List items={d.items} render={(x) => x.name} /></>
     case "locked": return <><Big n={d.locked.length} tone="bad" /><p className="text-muted-foreground -mt-1 mb-2 text-xs">locked now</p>
       <List items={[...d.locked.map((x: { username: string; until: string }) => ({ ...x, l: true })), ...d.failing]} empty="No failed sign-ins." render={(x) => x.l ? <><span className="font-mono">{x.username}</span> locked until {fmtTime(x.until)}</> : <><span className="font-mono">{x.username}</span>: {x.failed} failed</>} /></>
+    case "log": return <><Big n={d.count} tone="warn" /><p className="text-muted-foreground -mt-1 mb-2 text-xs">{d.failed} failed sign-ins, {d.refused} refused requests</p>
+      {!d.whole && <Badge variant="destructive" className="mb-2">The log has been changed</Badge>}
+      <List items={d.addresses} render={(x) => <div className="flex justify-between"><span className="font-mono text-xs">{x.ip}</span><span className="tabular-nums">{x.count}</span></div>} />
+      <Link to="/admin/log" className="text-primary mt-2 inline-block text-sm underline-offset-2 hover:underline">Security log</Link></>
     case "factors": return <><Big n={d.count} /><p className="text-muted-foreground -mt-1 mb-2 text-xs">{d.recoveries} replaced after loss</p>
       <List items={d.items} render={(x) => <><span className="font-mono">{x.account}</span>: {x.what}<div className="text-muted-foreground text-xs">{fmtTime(x.at)}, by {x.by}</div></>} /></>
     case "emergency": return <><Big n={d.count} tone="bad" /><List items={d.items} render={(x) => <><span className="font-mono">{x.account}</span><div className="text-muted-foreground text-xs">{fmtTime(x.at)}: {x.reason}</div></>} />

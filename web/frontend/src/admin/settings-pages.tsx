@@ -19,7 +19,7 @@ type Zone = { name: string; color: string; min_factors: number }
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
 type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean
   second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean
-  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean }
+  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean; log_retention_months: number }
 type All = {
   locations: { id: number; name: string; parent: number | null; level: number; kind: string; zone: string | null }[]
   zones: Zone[]
@@ -324,6 +324,18 @@ export function SecurityPolicy() {
             <div className="flex items-center gap-2">
               <Input id="gmd" type="number" className="w-24" min={1} max={365} value={p.guest_max_days} onChange={(e) => setP({ ...p, guest_max_days: Number(e.target.value) })} />
               <span className="text-muted-foreground w-8 text-sm">days</span>
+            </div>
+          </div>
+          <div><Button onClick={() => void save()}>Save policy</Button></div>
+        </div>
+      </Section>
+      <Section title="Security log" description="Choose the time from your risk analysis: as long as you may need the log to investigate an incident. 6 to 12 months is common, and longer for sensitive systems. A shorter time deletes nothing extra for the first 30 days.">
+        <div className="grid max-w-2xl gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="lrm" className="font-normal">Keep the security log for</Label>
+            <div className="flex items-center gap-2">
+              <Input id="lrm" type="number" className="w-24" min={6} max={120} value={p.log_retention_months} onChange={(e) => setP({ ...p, log_retention_months: Number(e.target.value) })} />
+              <span className="text-muted-foreground text-sm">months</span>
             </div>
           </div>
           <div><Button onClick={() => void save()}>Save policy</Button></div>

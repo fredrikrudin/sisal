@@ -7,6 +7,7 @@ Guests and their visits: who they visit, a phone number to that person, a tempor
 | Runs in | Central database, script 21 of 21 |
 | Needs | [forarbevis](forarbevis.md). **Set `app.actor_id` first**, or the script fails |
 | Data class added | `guest` |
+| Next | [security_log](security_log.md) |
 | Role added | `app_api`, for other systems that ask about guests and vehicles |
 
 ```bash

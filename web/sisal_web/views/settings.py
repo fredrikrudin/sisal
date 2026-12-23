@@ -187,7 +187,7 @@ def mail_log(request: Request, c: Caller = Depends(settings_caller)):
 def install_check(request: Request, live: bool = False, c: Caller = Depends(settings_caller)):
     """pass / warn / fail / info for each part. live=true also connects to the database and the SMTP server."""
     r = request.app.state.repo
-    checks = install.run_checks(request.app.state.settings, r, live)
+    checks = install.run_checks(request.app.state.settings, r, live, request.app.state.log_copy)
     if live:
         r.log(c.account.username, "installation check run (live)")
     return {"checks": checks, "summary": {k: sum(x["status"] == k for x in checks) for k in ("pass", "warn", "fail", "info")},
@@ -250,6 +250,7 @@ class PolicyIn(BaseModel):
     second_approver_guests: bool = True     # a second person approves a guest's card and access
     guest_max_days: int = 30                # the longest visit
     host_preregister: bool = True           # employees may pre-register their own guests
+    log_retention_months: int | None = None # how long the security log is kept; left out = unchanged
 
 
 @router.post("/policy")
@@ -257,7 +258,7 @@ def policy(body: PolicyIn, request: Request, c: Caller = Depends(settings_caller
     """Save the security policy. Time limits apply to new sign-ins."""
     r = request.app.state.repo
     try:
-        r.update_policy(body.model_dump(), c.account)
+        r.update_policy(body.model_dump(exclude_none=True), c.account)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return r.policy

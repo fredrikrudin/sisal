@@ -2,10 +2,11 @@
 from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .. import mailer
-from ..deps import Caller, admin_caller, full_admin_caller
+from ..deps import Caller, admin_caller, full_admin_caller, settings_caller
 from ..repo import last_day, now, today
 
 router = APIRouter(prefix="/api/admin")
@@ -190,7 +191,7 @@ def set_clearance(pid: int, body: ClearanceIn, request: Request, c: Caller = Dep
 def security_dashboard(request: Request, c: Caller = Depends(admin_caller)):
     """Panels this admin's role may see, in the order the admin chose. Role-based on the server."""
     from .. import secdash
-    return secdash.build(request.app.state.repo, c.account, request.app.state.settings)
+    return secdash.build(request.app.state.repo, c.account, request.app.state.settings, request.app.state.log_copy)
 
 
 class PanelsIn(BaseModel):
@@ -352,12 +353,34 @@ def decide(qid: int, body: DecideIn, request: Request, c: Caller = Depends(admin
 
 
 @router.get("/log")
-def log(request: Request, c: Caller = Depends(full_admin_caller)):
-    """The latest 200 changes and the latest 200 personnummer readings."""
-    r = request.app.state.repo
-    return {"changes": [{**a, "at": a["at"].isoformat()} for a in reversed(r.audit)][:200],
+def log(request: Request, category: str | None = Query(None, max_length=10), problems: bool = False, q: str = Query("", max_length=100),
+        before: int | None = Query(None, ge=1), c: Caller = Depends(full_admin_caller)):
+    """The security log, newest first, 200 entries at a time, and the latest 200 personnummer readings. problems: only
+    what failed or was refused. before: the entries older than this number."""
+    r, q = request.app.state.repo, q.strip().lower()
+    found = [e for e in reversed(r.audit) if category in (None, e["category"]) and (not problems or e["result"] != "ok")
+             and (before is None or e["seq"] < before) and (not q or q in f"{e['who']} {e['event']} {e['detail']} {e['ip']}".lower())]
+    return {"changes": found[:200], "more": len(found) > 200,
             "sensitive_reads": [{**a, "at": a["at"].isoformat(), "person": r.name(a["person"])}
                                 for a in reversed(r.sensitive_reads)][:200]}
+
+
+@router.get("/log/status")
+def log_status(request: Request, c: Caller = Depends(full_admin_caller)):
+    """Is the log whole, how long is it kept, and does the copy on the other server work?"""
+    st = request.app.state
+    months = st.repo.policy["log_retention_months"]
+    return {"chain": st.repo.seclog.verify(), "months": months, "hold": st.repo.seclog.hold(months), "copy": st.log_copy.status(),
+            "may_export": c.account.may_setup}
+
+
+@router.get("/log/export")
+def log_export(request: Request, c: Caller = Depends(settings_caller)):
+    """The whole log as a file, one JSON object per line. `python -m sisal_web.seclog <file>` checks it anywhere."""
+    r = request.app.state.repo
+    r.log(c.account.username, "log exported", category="read")
+    return PlainTextResponse(r.seclog.export(), media_type="application/x-ndjson",
+                             headers={"Content-Disposition": f'attachment; filename="sisal-log-{now():%Y%m%d-%H%M}.jsonl"'})
 
 
 # ------------------------------------------------------------------ ID cards

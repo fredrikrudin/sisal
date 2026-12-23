@@ -36,7 +36,7 @@ Never import anything from `src/admin/` in `src/public/`. That is what keeps adm
 | Folder | Contents |
 |---|---|
 | `src/public/` | `user.tsx`, `guests.tsx` (the host's guests), `customer.tsx`, `scan.tsx` |
-| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people, approvals and log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests |
+| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people and approvals; `security-log.tsx` has the log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests |
 | `src/shared/` | Used by both sites: sign-in, page frame, sign-in methods, the ID card, small building blocks |
 | `src/lib/` | API calls, who is signed in, passkeys, branding, personnummer |
 | `src/components/ui/` | Components from shadcn/ui. Their documentation is at ui.shadcn.com; keep local changes few, so they can be updated |
