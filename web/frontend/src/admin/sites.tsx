@@ -244,7 +244,7 @@ const SITE_FIELDS: { key: string; label: string; strict?: boolean }[] = [
 const show = (v: Value) => typeof v === "boolean" ? (v ? "on" : "off") : Array.isArray(v) ? v.join(", ") || "none" : String(v)
 
 /** The settings of one site. Each uses the default or has a value of its own, and is saved when it is changed. */
-export function SitePolicy({ site }: { site: string }) {
+export function SitePolicy({ site, onSaved }: { site: string; onSaved: () => Promise<unknown> }) {
   const { data, error, reload } = useApi<PolicyOfSite>(`/api/settings/site-policy?site=${encodeURIComponent(site)}`)
   const [err, setErr] = useState<string | null>(null)
   const [days, setDays] = useState<string | null>(null)       // while typing
@@ -253,7 +253,7 @@ export function SitePolicy({ site }: { site: string }) {
     setErr(null)
     try { await api.post("/api/settings/site-policy", { site, [key]: value }) } catch (e) { setErr((e as Error).message) }
     setDays(null)
-    await reload()
+    await Promise.all([reload(), onSaved()])          // a change that turns off a second approver shows up as a question
   }
   return (
     <Section title={`Settings for ${site}`} description={data.stricter_only

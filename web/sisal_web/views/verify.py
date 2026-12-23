@@ -92,7 +92,7 @@ class ClearanceApiIn(BaseModel):
 @router.post("/permit-clearance")
 def permit_clearance(body: ClearanceApiIn, request: Request, client=Depends(verify_client)):
     """POST /api/verify/v1/permit-clearance, for a training system: the person passed (or lost) a driver permit level.
-    Needs a key with the 'permit_clearance' scope. Logged as api:<system name>."""
+    Needs a key with the 'permit_clearance' scope. Logged as api:<system name>. A lost level ends the permits that show it."""
     from datetime import datetime, timezone
     if "permit_clearance" not in client.scopes:
         raise HTTPException(403, "This key may not set driver permit clearances")

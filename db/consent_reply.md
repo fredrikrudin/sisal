@@ -23,7 +23,7 @@ sequenceDiagram
   D->>H: Mail with a reference in the subject. new_consent_reply_ref()
   H->>M: Reply: I consent to ...
   J->>M: Reads every two minutes
-  J->>J: consent_reply_card(), then answer_consent_by_reply()
+  J->>J: consent_reply_card(), then answer_consent_by_reply()<br/>or consent_reply_from_other()
   J->>H: Saved, or not understood. log_reply_mail()
   J->>M: Deletes the reply
 ```
@@ -42,8 +42,9 @@ It also adds `reply` to `card_consent.how` and to `mail_log.kind`.
 | Function | Who |
 |---|---|
 | `new_consent_reply_ref(card, secret_hash, sender_bidx, version, sv, en)` | `app_admin`, with the right to update the card. Never your own |
-| `consent_reply_wait(card)` | `app_admin`. The latest mail that can still be answered with a yes, and how many unclear replies have come |
+| `consent_reply_wait(card)` | `app_admin`. The latest mail that can still be answered with a yes, and how many replies were unclear or came from another address |
 | `consent_reply_card(secret_hash, sender_bidx)` | `app_sync`. The card a reply belongs to, or empty |
+| `consent_reply_from_other(secret_hash)` | `app_sync`, when the one above is empty. Counts a reply from another address for the desk, and returns the card for the log |
 | `answer_consent_by_reply(secret_hash, sender_bidx, gdpr, ssl, lang)` | `app_sync`. `saved`, `same` (that no was already saved) or `not_counted` |
 | `unclear_consent_reply(secret_hash, sender_bidx)`, `log_reply_mail(card, status, error)` | `app_sync` |
 | `delete_old_reply_refs()` | `app_sync`, every hour. Forgets the references of cards that have ended |
@@ -60,4 +61,4 @@ It also adds `reply` to `card_consent.how` and to `mail_log.kind`.
 ## Good to know
 
 - SMS is not built. `channel` is there for it: allow `sms` in the check, and let `sender_bidx` be the hash of the phone number.
-- Tested on 2026-12-23 on PostgreSQL 16, after scripts 1 to 25 on a stand-in for the base schema. In that test `need_card_right()` was replaced by a simple version, so the combination with real admin rights is not tested.
+- [Tested](tests/README.md) on every change.

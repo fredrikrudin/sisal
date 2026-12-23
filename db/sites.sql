@@ -60,11 +60,89 @@ SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT needs_second(p_code) WHERE p_code NOT IN ('card_order', 'limited_access', 'guest');
 $$;
 
+-- Turning off a second approver takes two admins, whether for everyone or at one site. Turning it on takes one.
+CREATE TABLE second_off_request (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  code        varchar(30) NOT NULL CHECK (code IN ('card_order','limited_access','guest')),
+  location_id bigint      REFERENCES location(id),     -- the site. Empty = the default
+  set_by      varchar(4)  NOT NULL CHECK (set_by IN ('org','site')),     -- as in site_policy
+  value       boolean     CHECK (NOT value),           -- what is saved: false, or empty = back to a default that is off
+  asked_by    bigint      NOT NULL REFERENCES admin_account(id),
+  asked_at    timestamptz NOT NULL DEFAULT now(),
+  valid_to    timestamptz NOT NULL DEFAULT now() + interval '7 days',
+  answered_by bigint      REFERENCES person(id),
+  answered_at timestamptz,
+  confirmed   boolean,
+  CHECK (location_id IS NOT NULL OR set_by = 'org')
+);
+-- The latest question counts
+CREATE UNIQUE INDEX ux_second_off_open ON second_off_request (code, COALESCE(location_id, 0)) WHERE answered_at IS NULL;
+
+-- For the functions below only
+CREATE FUNCTION ask_second_off(p_code text, p_site bigint, p_set_by text, p_value boolean) RETURNS void LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  UPDATE second_off_request SET answered_by = me(), answered_at = now(), confirmed = false
+   WHERE code = p_code AND location_id IS NOT DISTINCT FROM p_site AND answered_at IS NULL;
+  INSERT INTO second_off_request (code, location_id, set_by, value, asked_by) VALUES (p_code, p_site, p_set_by, p_value, my_account());
+END $$;
+
+-- Save checked values. What an admin of every site decides also replaces the site's own choice
+CREATE FUNCTION save_site_policy(p_site bigint, p_values jsonb, p_set_by text) RETURNS void LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE r site_policy; n site_policy;
+BEGIN
+  INSERT INTO site_policy (location_id, set_by) VALUES (p_site, p_set_by) ON CONFLICT DO NOTHING;
+  FOR r IN SELECT * FROM site_policy WHERE location_id = p_site AND (p_set_by = 'org' OR set_by = 'site') FOR UPDATE LOOP
+    n := jsonb_populate_record(r, CASE WHEN r.set_by <> p_set_by
+           THEN (SELECT COALESCE(jsonb_object_agg(x, NULL), '{}') FROM jsonb_object_keys(p_values) x) ELSE p_values END);
+    UPDATE site_policy SET card_order = n.card_order, limited_access = n.limited_access, guest = n.guest, issuer_guests = n.issuer_guests,
+           host_preregister = n.host_preregister, guest_scan = n.guest_scan, max_days = n.max_days, issuer_zones = n.issuer_zones
+     WHERE location_id = p_site AND set_by = r.set_by;
+  END LOOP;
+END $$;
+
+-- As in issuer_role.sql, but turning it off only asks another admin
+CREATE OR REPLACE FUNCTION set_approval_policy(p_code text, p_on boolean) RETURNS void LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE before boolean;
+BEGIN
+  IF NOT may_everywhere('admin', 'update') THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  IF p_on IS NULL THEN RAISE EXCEPTION 'Answer yes or no'; END IF;
+  SELECT second_approver INTO before FROM approval_policy WHERE code = p_code FOR UPDATE;
+  IF before IS NULL THEN RAISE EXCEPTION 'Unknown setting'; END IF;
+  IF before AND NOT p_on THEN PERFORM ask_second_off(p_code, NULL, 'org', false);
+  ELSE UPDATE approval_policy SET second_approver = p_on WHERE code = p_code; END IF;
+END $$;
+
+-- Another admin, who could have asked the same, confirms. Or anyone who could, the asker too, drops the question.
+CREATE FUNCTION answer_second_off(p_id bigint, p_ok boolean) RETURNS void LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE q second_off_request; asker admin_account;
+BEGIN
+  IF p_ok IS NULL THEN RAISE EXCEPTION 'Answer yes or no'; END IF;
+  SELECT * INTO q FROM second_off_request WHERE id = p_id FOR UPDATE;
+  IF q.id IS NULL OR q.answered_at IS NOT NULL OR q.valid_to <= now()
+     OR NOT (CASE WHEN q.set_by = 'org' THEN may_everywhere('admin', 'update') ELSE may_at('admin', 'update', q.location_id) END) THEN
+    RAISE EXCEPTION 'No such question'; END IF;
+  IF p_ok THEN
+    SELECT * INTO asker FROM admin_account WHERE id = q.asked_by;
+    IF asker.owner_id = me() THEN RAISE EXCEPTION 'Another admin must confirm that the second approver is turned off'; END IF;
+    IF asker.status <> 'active' OR asker.valid_to <= now() OR blocked_at(asker.owner_id, q.location_id) THEN
+      RAISE EXCEPTION 'The one who asked is no longer an admin'; END IF;
+  END IF;
+  UPDATE second_off_request SET answered_by = me(), answered_at = now(), confirmed = p_ok WHERE id = p_id;
+  IF NOT p_ok THEN RETURN; END IF;
+  IF q.location_id IS NULL THEN UPDATE approval_policy SET second_approver = false WHERE code = q.code;
+  ELSE PERFORM save_site_policy(q.location_id, jsonb_build_object(q.code, q.value), q.set_by); END IF;
+END $$;
+
 -- p_values holds only what changes, e.g. '{"max_days": 14, "guest": null}'. null goes back to the default. An admin of
 -- every site may choose any value. An admin of the site only one that is as strict as what the site starts from, or stricter.
+-- A value that would turn off a second approver waits in second_off_request; the others are saved at once.
 CREATE FUNCTION set_site_policy(p_site bigint, p_values jsonb) RETURNS void LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE org boolean := may_everywhere('admin', 'update'); f site_policy; n site_policy; r site_policy; k text;
+DECLARE org boolean := may_everywhere('admin', 'update'); f site_policy; n site_policy; k text; v boolean;
 BEGIN
   IF p_site IS NULL OR site_of(p_site) IS DISTINCT FROM p_site THEN RAISE EXCEPTION 'No such site'; END IF;
   IF NOT may_at('admin', 'update', p_site) THEN RAISE EXCEPTION 'Not allowed'; END IF;
@@ -81,15 +159,15 @@ BEGIN
       OR (n.issuer_guests AND NOT f.issuer_guests) OR (n.host_preregister AND NOT f.host_preregister) OR (n.guest_scan AND NOT f.guest_scan)
       OR n.max_days > f.max_days OR NOT n.issuer_zones <@ f.issuer_zones) THEN
     RAISE EXCEPTION 'A site can only be stricter than the default. An admin of every site can allow more'; END IF;
-  INSERT INTO site_policy (location_id, set_by) VALUES (p_site, CASE WHEN org THEN 'org' ELSE 'site' END) ON CONFLICT DO NOTHING;
-  -- What an admin of every site decides also replaces the site's own choice
-  FOR r IN SELECT * FROM site_policy WHERE location_id = p_site AND (org OR set_by = 'site') FOR UPDATE LOOP
-    n := jsonb_populate_record(r, CASE WHEN org AND r.set_by = 'site'
-           THEN (SELECT COALESCE(jsonb_object_agg(x, NULL), '{}') FROM jsonb_object_keys(p_values) x) ELSE p_values END);
-    UPDATE site_policy SET card_order = n.card_order, limited_access = n.limited_access, guest = n.guest, issuer_guests = n.issuer_guests,
-           host_preregister = n.host_preregister, guest_scan = n.guest_scan, max_days = n.max_days, issuer_zones = n.issuer_zones
-     WHERE location_id = p_site AND set_by = r.set_by;
+  FOR k IN SELECT x FROM jsonb_object_keys(p_values) x WHERE x IN ('card_order','limited_access','guest') LOOP
+    v := (p_values ->> k)::boolean;
+    IF needs_second(k, p_site) AND NOT (CASE WHEN org THEN COALESCE(v, needs_second(k))
+                                             ELSE COALESCE(v, false) OR (to_jsonb(f) ->> k)::boolean END) THEN
+      PERFORM ask_second_off(k, p_site, CASE WHEN org THEN 'org' ELSE 'site' END, v);
+      p_values := p_values - k;
+    END IF;
   END LOOP;
+  PERFORM save_site_policy(p_site, p_values, CASE WHEN org THEN 'org' ELSE 'site' END);
 END $$;
 
 ----------------------------------------------------- Zones of one site, and places
@@ -273,6 +351,20 @@ BEGIN
 END $$;
 CREATE TRIGGER trg_block  BEFORE INSERT ON guest_visit FOR EACH ROW EXECUTE FUNCTION check_visit_block();
 CREATE TRIGGER trg_block2 BEFORE UPDATE OF arrived_at ON guest_visit FOR EACH ROW EXECUTE FUNCTION check_visit_block();
+
+-- Somebody who is blocked gets no new card, and no access where the block counts: it would start to work when the block is lifted
+CREATE FUNCTION check_person_block() RETURNS trigger LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  -- A card has no place, so there only a block everywhere counts
+  IF blocked_at(NEW.person_id, (to_jsonb(NEW) ->> 'location_id')::bigint) THEN
+    RAISE EXCEPTION 'The person is blocked'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_block  BEFORE INSERT ON issued_card            FOR EACH ROW EXECUTE FUNCTION check_person_block();
+CREATE TRIGGER trg_block  BEFORE INSERT ON limited_access_request FOR EACH ROW EXECUTE FUNCTION check_person_block();
+CREATE TRIGGER trg_block2 BEFORE UPDATE OF approved ON limited_access_request FOR EACH ROW
+  WHEN (NEW.approved) EXECUTE FUNCTION check_person_block();
 
 -- The rest are as before, but read the site's settings, zones and blocks
 CREATE OR REPLACE FUNCTION add_visit(p_ref uuid, p_person bigint, p_new_id bigint, p_name_enc bytea, p_site bigint, p_host bigint,
@@ -509,7 +601,7 @@ END $$;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['site_policy','person_site_block'] LOOP
+  FOREACH t IN ARRAY ARRAY['site_policy','second_off_request','person_site_block'] LOOP
     EXECUTE format('ALTER TABLE %I
       ADD public_ref uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
       ADD created_at timestamptz NOT NULL,
@@ -525,18 +617,23 @@ END $$;
 ------------------------------------------------------------------ Row rules
 ALTER TABLE site_policy       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE person_site_block ENABLE ROW LEVEL SECURITY;
+ALTER TABLE second_off_request ENABLE ROW LEVEL SECURITY;
+CREATE POLICY p_read ON second_off_request FOR SELECT TO app_admin
+  USING (CASE WHEN location_id IS NULL THEN may_everywhere('admin', 'update') ELSE may_at('admin', 'update', location_id) END);
 CREATE POLICY p_read ON site_policy       FOR SELECT TO app_user  USING (true);
 CREATE POLICY p_read ON person_site_block FOR SELECT TO app_admin USING (may_at('access', 'read', location_id));
-REVOKE ALL ON site_policy, person_site_block FROM PUBLIC;
-GRANT SELECT ON site_policy TO app_user;                 -- both tables are written only by the functions
+REVOKE ALL ON site_policy, second_off_request, person_site_block FROM PUBLIC;
+GRANT SELECT ON site_policy TO app_user;                 -- all three tables are written only by the functions
+GRANT SELECT ON second_off_request TO app_admin;
 GRANT SELECT ON person_site_block TO app_admin;
 
 REVOKE ALL ON FUNCTION site_of(bigint), site_rules(bigint,boolean), needs_second(text,bigint), set_site_policy(bigint,jsonb),
+  ask_second_off(text,bigint,text,boolean), save_site_policy(bigint,jsonb,text), answer_second_off(bigint,boolean), check_person_block(),
   zone_used_at(int,bigint), add_zone(int,text,bigint,smallint,smallint,boolean), add_place(bigint,bigint,text,text,text,text,int),
   limited_zone(smallint,int,bigint), blocked_at(bigint,bigint), outranks_me(bigint,text,text), set_block(bigint,bigint,boolean,text),
   may_account(bigint,text), may_mail(text,bigint), log_security_event(text,text,text,text,text,text,text,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION site_of(bigint), site_rules(bigint,boolean) TO app_user;
-GRANT EXECUTE ON FUNCTION set_site_policy(bigint,jsonb), add_zone(int,text,bigint,smallint,smallint,boolean),
+GRANT EXECUTE ON FUNCTION set_site_policy(bigint,jsonb), answer_second_off(bigint,boolean), add_zone(int,text,bigint,smallint,smallint,boolean),
   add_place(bigint,bigint,text,text,text,text,int), set_block(bigint,bigint,boolean,text), may_account(bigint,text),
   may_mail(text,bigint) TO app_admin;                    -- the row rules above call the last two
 GRANT EXECUTE ON FUNCTION log_security_event(text,text,text,text,text,text,text,bigint) TO app_user, app_sync, app_scan, app_api;

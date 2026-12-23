@@ -2,7 +2,7 @@
 
 PostgreSQL 15 or later. Each `.sql` file has an `.md` file with the same name, which explains what it does, how to use it and what to watch out for.
 
-> **Status: prototype.** The scripts depend on a base schema that is described in the design concept but is not yet a file. On 2026-12-22 all of them ran in the order below on PostgreSQL 16, on top of a minimal stand-in for it.
+> **Status: prototype.** The scripts depend on a base schema that is described in the design concept but is not yet a file. Every change is [tested](tests/README.md): all scripts run in the order below on PostgreSQL 15 and 18, on top of a minimal stand-in for it, and then the tests check the rules.
 
 ## How it fits together
 
@@ -84,7 +84,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sq
 
 ## What the base schema must provide
 
-This list comes from what the scripts use, and from running them.
+This list comes from what the scripts use, and from running them. [tests/base_schema.sql](tests/base_schema.md) is a stand-in with just this, for tests.
 
 | Table | Columns the scripts use |
 |---|---|
@@ -161,8 +161,9 @@ Read the **last** version. The first one is no longer in use.
 | `card_print_data()` | 12 | 15 card_scan, 25 card_photo |
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
 | `door_right` | 8 | 27 sites |
+| End reasons of `issued_card` | 11 | 20 driver_permit |
 | `add_admin_account()`, `set_admin_account()` | 10 | 27 sites |
-| `may_give_zone()` | 17 | 27 sites |
+| `may_give_zone()`, `set_approval_policy()` | 17 | 27 sites |
 | `may_guest()`, `add_visit()`, `preregister_guest()`, `parking_allowed()`, `find_vehicle()`, `log_mail()` | 21 | 27 sites |
 | `security_event_hash()`, `log_security_event()` | 23 | 27 sites |
 | `scan_guest_ticket()`, `visit_to_check_out()` | 24 | 27 sites |
@@ -188,4 +189,5 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 3. Add the common columns and both triggers to every new editable table.
 4. Start `SECURITY DEFINER` functions with `SET search_path = public, pg_temp`, and take away the right to call them from `PUBLIC`.
 5. Turn on row-level security for tables with personal data, and give each role only what it needs.
-6. **Write or update the `.md` file with the same name**, and the tables on this page.
+6. **Write or update the `.md` file with the same name**, and the tables on this page. The tests read the run order from it.
+7. Add a test for each new rule in [tests/](tests/README.md), and run them.

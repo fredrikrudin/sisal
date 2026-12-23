@@ -126,3 +126,6 @@ export function Section({ title, description, children, action }: {
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="text-muted-foreground py-6 text-center text-sm">{children}</p>
 }
+
+/** Why a card ended, in words. The API's own words are clear enough, but for one. */
+export const endReason = (reason: string | null) => reason === "clearance" ? "clearance ended" : reason

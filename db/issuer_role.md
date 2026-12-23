@@ -21,7 +21,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sq
 | `data_role_zone` | The zones a role may give. A role with no rows here is not limited. |
 | `approval_policy` | The two settings `card_order` and `limited_access`, both **on** from the start. |
 | `needs_second(code)` | Is a second person needed? An unknown code answers yes. |
-| `set_approval_policy(code, on)` | Changes a setting. Needs `admin/update` everywhere. |
+| `set_approval_policy(code, on)` | Changes a setting. Needs `admin/update` everywhere. After [sites](sites.md), turning one off waits for a second admin. |
 | `may_give_zone(zone, place, direct)` | May I give this zone here? With `direct`, a zone-limited role counts only if no second person is needed. |
 | `limited_access_request` | Access an issuer has asked for, until someone decides. |
 | `request_limited_access()`, `decide_limited_access()` | Ask, and decide. The person needs an ID card, and the access ends with it at the latest. The card is looked at again when the request is approved. |

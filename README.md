@@ -80,7 +80,7 @@ flowchart TB
 | Folder | Contents |
 |---|---|
 | [`docs/`](docs/) | [Design concept](docs/SISAL_design_concept.docx) (the full design, 14 chapters), a [shorter system description](docs/Secure_ID_and_access_system.docx), and [pictures of the ID card design](docs/card-design/README.md) |
-| [`db/`](db/README.md) | PostgreSQL scripts (15+, tested on 16). Each `.sql` has a `.md` with the same name that explains it. `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
+| [`db/`](db/README.md) | PostgreSQL scripts (15 or later, [tested](db/tests/README.md) on every change). Each `.sql` has a `.md` with the same name that explains it. `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
 | [`tools/sisal_keys.py`](tools/sisal_keys.py) | Keys with certificates instead of an HSM. It signs and verifies site packages, and protects data keys |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
 

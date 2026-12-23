@@ -6,7 +6,7 @@ import pytest
 from conftest import ADMIN, PUBLIC, client, code_for
 from sisal_web.repo import Card, now
 from sisal_web.seed import DEMO, DEMO_GUEST_KEY, DEMO_TRAINING_KEY
-from test_security import _admin, _anna, _guest, _Inbox, _issuer, _pid
+from test_security import _admin, _anna, _enroll_admin, _guest, _Inbox, _issuer, _passkey_sign_in, _pid
 
 
 def _overdue_guest(app):
@@ -149,6 +149,20 @@ def test_locked_account_cannot_finish_with_the_app(app):
     assert c.get("/api/auth/me").json()["stage"] == "mfa"
 
 
+def test_wrong_passwords_do_not_lock_out_a_passkey(app):
+    owner, stranger, acc = client(app, ADMIN), client(app, PUBLIC), app.state.repo.account_by_username("adm-erik")
+    key = _enroll_admin(owner)
+    for _ in range(5):
+        app.state.limiter._hits.clear()
+        assert stranger.post("/api/auth/login", json={"username": "adm-erik", "password": "a guess"}).status_code == 401
+    assert acc.locked_until > now()
+    r = _passkey_sign_in(owner, key, ADMIN)
+    assert r.status_code == 200 and r.json()["stage"] == "full"
+    assert acc.locked_until > now()                             # passwords and app codes still wait
+    acc.status = "closed"                                       # a closed account is closed for passkeys too
+    assert _passkey_sign_in(owner, key, ADMIN).status_code == 401
+
+
 def test_limiter_forgets_old_keys(monkeypatch):
     from sisal_web import security
     t = [1000.0]
@@ -174,6 +188,35 @@ def test_expired_sessions_are_removed(app):
 
 
 # ------------------------------------------------------------------ the rest
+def test_driver_permit_ends_with_its_clearance(app):
+    repo, north = app.state.repo, "site:Site North"
+    (ic, ih), pia = _issuer(app), _pid(app, "Pia Nordin")
+    def training(level, **kw):
+        repo.set_clearance(pia, north, level, source="api:training", **{"cleared": True, **kw})
+    def permit(*levels):
+        r = ic.post(f"/api/admin/people/{pia}/permits", headers=ih, json={"owner": north, "levels": levels, "years": 1})
+        assert r.status_code == 200, r.text
+        return repo.card(r.json()["id"])
+    soon, sooner = now() + timedelta(days=20), now() + timedelta(days=10)
+    training("B", valid_to=soon)
+    training("C")
+    card = permit("B", "C")
+    assert card.valid_to == soon                                  # not longer than the clearance
+    training("B", valid_to=sooner)
+    assert card.valid_to == sooner and card.status != "ended"     # renewed with an earlier end: the permit follows
+    training("B", valid_to=soon)
+    assert card.valid_to == sooner                                # never extended: the date is printed
+    training("D", cleared=False)
+    assert card.status != "ended"                                 # a level that is not on it
+    before = repo.card_until(pia)
+    training("C", cleared=False)
+    assert (card.status, card.end_reason) == ("ended", "clearance") and repo.card_until(pia) == before     # the ID card stays
+    assert any(e["event"] == "card ended (clearance)" and card.card_no in e["detail"] for e in repo.audit)
+    assert ic.post(f"/api/admin/people/{pia}/permits", headers=ih, json={"owner": north, "levels": ["C"]}).status_code == 403
+    training("B", valid_to=now() - timedelta(days=1))             # cleared, but the date has passed
+    assert repo.clearance(pia, north, "B") is None
+
+
 def test_clearance_with_an_impossible_date_is_refused(app):
     r = client(app, ADMIN).post("/api/verify/v1/permit-clearance", headers={"Authorization": f"Bearer {DEMO_TRAINING_KEY}"},
         json={"person": {"ad_sid": "S-1-5-21-1004336348-1177238915-682003330-1105"}, "owner": "own", "level": "A", "valid_to": "2027-02-31"})

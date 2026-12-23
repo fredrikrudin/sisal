@@ -31,6 +31,7 @@ CREATE TABLE card_consent (                           -- goes with the card, and
   text_id     bigint      NOT NULL REFERENCES consent_text(id),
   how         varchar(9)  NOT NULL CHECK (how IN ('desk','link','signed_in')),
   witness_id  bigint      REFERENCES person(id),      -- who was at the desk
+  by_other    varchar(9)  CHECK (by_other IN ('signed_in','address')),   -- by link: a sign that it was not the holder, see link_doubt()
   CHECK ((how = 'desk') = (witness_id IS NOT NULL)),
   CHECK (NOT withdrawn OR NOT (gdpr OR ssl))
 );
@@ -39,7 +40,9 @@ CREATE INDEX ix_consent_card ON card_consent (card_id, id DESC);
 CREATE TABLE consent_link (                           -- links in e-mail and QR codes. Only the SHA-256 of the secret
   secret_hash bytea       PRIMARY KEY CHECK (length(secret_hash) = 32),
   card_id     bigint      NOT NULL REFERENCES issued_card(id) ON DELETE CASCADE,
-  created_at  timestamptz NOT NULL DEFAULT now()
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  made_by     bigint      REFERENCES admin_account(id),     -- the admin who asked for it, and their address: they could answer
+  made_from   inet                                          -- in the holder's place. Both empty when SISAL sent it by itself
 );
 CREATE INDEX ix_link_card ON consent_link (card_id);
 
@@ -78,15 +81,16 @@ SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 
 -- For the functions below only
-CREATE FUNCTION add_consent(p_card bigint, p_gdpr boolean, p_ssl boolean, p_text bigint, p_how text, p_witness bigint) RETURNS void
+CREATE FUNCTION add_consent(p_card bigint, p_gdpr boolean, p_ssl boolean, p_text bigint, p_how text, p_witness bigint,
+  p_by_other text DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE c issued_card; a card_consent;
 BEGIN
   SELECT * INTO c FROM issued_card WHERE id = p_card FOR UPDATE;
   IF c.id IS NULL OR c.status = 'ended' THEN RAISE EXCEPTION 'The card has ended'; END IF;
   SELECT * INTO a FROM card_consent WHERE card_id = p_card ORDER BY id DESC LIMIT 1;
-  INSERT INTO card_consent (card_id, gdpr, ssl, withdrawn, text_id, how, witness_id)
-  VALUES (p_card, p_gdpr, p_ssl, NOT (p_gdpr OR p_ssl) AND COALESCE(a.gdpr OR a.ssl OR a.withdrawn, false), p_text, p_how, p_witness);
+  INSERT INTO card_consent (card_id, gdpr, ssl, withdrawn, text_id, how, witness_id, by_other)
+  VALUES (p_card, p_gdpr, p_ssl, NOT (p_gdpr OR p_ssl) AND COALESCE(a.gdpr OR a.ssl OR a.withdrawn, false), p_text, p_how, p_witness, p_by_other);
 END $$;
 
 -- The holder signed in, or the desk, where whoever is signed in becomes the witness
@@ -102,12 +106,14 @@ BEGIN
   END IF;
 END $$;
 
-CREATE FUNCTION new_consent_link(p_card bigint, p_secret_hash bytea) RETURNS void LANGUAGE plpgsql
+-- p_from is the admin's own network address. Leave it out for a mail that nobody chose the address of
+CREATE FUNCTION new_consent_link(p_card bigint, p_secret_hash bytea, p_from inet DEFAULT NULL) RETURNS void LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM need_card_right('card', 'update', (SELECT person_id FROM issued_card WHERE id = p_card));
   IF (SELECT status FROM issued_card WHERE id = p_card) = 'ended' THEN RAISE EXCEPTION 'The card has ended'; END IF;
-  INSERT INTO consent_link (secret_hash, card_id) VALUES (p_secret_hash, p_card);
+  INSERT INTO consent_link (secret_hash, card_id, made_by, made_from)
+  VALUES (p_secret_hash, p_card, CASE WHEN p_from IS NOT NULL THEN my_account() END, p_from);
   DELETE FROM consent_link WHERE card_id = p_card AND secret_hash NOT IN
     (SELECT secret_hash FROM consent_link WHERE card_id = p_card ORDER BY created_at DESC LIMIT 10);
 END $$;
@@ -121,14 +127,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     LEFT JOIN LATERAL (SELECT * FROM card_consent x WHERE x.card_id = c.id ORDER BY x.id DESC LIMIT 1) a ON true
    WHERE l.secret_hash = p_secret_hash;
 $$;
-CREATE FUNCTION answer_consent_by_link(p_secret_hash bytea, p_gdpr boolean, p_ssl boolean, p_version text, p_lang text, p_body jsonb)
+-- Is somebody else than the holder using the link? 'signed_in' = whoever has it open is signed in as another person. 'address' =
+-- the same network address as the admin who made it: a sign and no proof. The application writes both to the security log.
+CREATE FUNCTION link_doubt(p_secret_hash bytea, p_from inet) RETURNS text LANGUAGE sql STABLE
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT CASE WHEN me() <> c.person_id THEN 'signed_in' WHEN l.made_from = p_from THEN 'address' END
+    FROM consent_link l JOIN issued_card c ON c.id = l.card_id WHERE l.secret_hash = p_secret_hash;
+$$;
+CREATE FUNCTION answer_consent_by_link(p_secret_hash bytea, p_gdpr boolean, p_ssl boolean, p_version text, p_lang text, p_body jsonb, p_from inet)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE i bigint;
 BEGIN
   SELECT c.id INTO i FROM consent_link l JOIN issued_card c ON c.id = l.card_id AND c.status <> 'ended' AND c.valid_to > now()
    WHERE l.secret_hash = p_secret_hash;
   IF i IS NULL THEN RAISE EXCEPTION 'The link does not work, or the card has ended'; END IF;
-  PERFORM add_consent(i, p_gdpr, p_ssl, keep_text(p_version, p_lang, p_body), 'link', NULL);
+  PERFORM add_consent(i, p_gdpr, p_ssl, keep_text(p_version, p_lang, p_body), 'link', NULL, link_doubt(p_secret_hash, p_from));
 END $$;
 
 -- The rule itself. A trigger, so that no way of handing over a card can miss it.
@@ -197,10 +210,10 @@ REVOKE ALL ON consent_policy, consent_text, card_consent, consent_link, system_n
 GRANT SELECT ON consent_policy, consent_text, card_consent, system_notice_read, consent_to_follow_up TO app_user;
 GRANT UPDATE (gdpr_required, ssl_required) ON consent_policy TO app_admin;
 
-REVOKE ALL ON FUNCTION keep_text(text,text,jsonb), consent_missing(bigint), add_consent(bigint,boolean,boolean,bigint,text,bigint),
-  answer_consent(bigint,boolean,boolean,text,text,jsonb), new_consent_link(bigint,bytea), consent_by_link(bytea),
-  answer_consent_by_link(bytea,boolean,boolean,text,text,jsonb), read_system_notice(text,text,jsonb), log_consent_mail(bigint,text,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION keep_text(text,text,jsonb), consent_missing(bigint), add_consent(bigint,boolean,boolean,bigint,text,bigint,text),
+  answer_consent(bigint,boolean,boolean,text,text,jsonb), new_consent_link(bigint,bytea,inet), consent_by_link(bytea), link_doubt(bytea,inet),
+  answer_consent_by_link(bytea,boolean,boolean,text,text,jsonb,inet), read_system_notice(text,text,jsonb), log_consent_mail(bigint,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION answer_consent(bigint,boolean,boolean,text,text,jsonb), read_system_notice(text,text,jsonb) TO app_user;
-GRANT EXECUTE ON FUNCTION consent_missing(bigint), new_consent_link(bigint,bytea), log_consent_mail(bigint,text,text) TO app_admin;
-GRANT EXECUTE ON FUNCTION consent_by_link(bytea), answer_consent_by_link(bytea,boolean,boolean,text,text,jsonb) TO app_scan;
+GRANT EXECUTE ON FUNCTION consent_missing(bigint), new_consent_link(bigint,bytea,inet), log_consent_mail(bigint,text,text) TO app_admin;
+GRANT EXECUTE ON FUNCTION consent_by_link(bytea), link_doubt(bytea,inet), answer_consent_by_link(bytea,boolean,boolean,text,text,jsonb,inet) TO app_scan;
 COMMIT;

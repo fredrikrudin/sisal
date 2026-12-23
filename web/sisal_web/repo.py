@@ -23,7 +23,7 @@ from . import consent, passport, photos
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
 from .seclog import RETENTION, SecurityLog
-from .sites import ROOT, SITE_POLICY, SiteRules
+from .sites import ROOT, SECOND, SITE_POLICY, SiteRules
 
 now = lambda: datetime.now(timezone.utc)
 LOCAL = ZoneInfo("Europe/Stockholm")      # a visit ends when the day ends here, as in the SQL
@@ -230,7 +230,8 @@ class Card:
     visit_id: int | None = None       # a guest's card belongs to one visit, and is deleted with it
     # The holder's answers about consent, oldest first; the last one counts and none is ever changed. See answer_consent()
     consents: list[dict] = field(default_factory=list)
-    consent_links: list[bytes] = field(default_factory=list)   # SHA-256 of the secrets in links to the consent page
+    # Links to the consent page: SHA-256 of the secret, who made it, from which address and how it was sent. See new_consent_link()
+    consent_links: list[dict] = field(default_factory=list)
     # Consent mails that can be answered by a reply (replies.py): hash of the reference, keyed hash of the address, the texts
     reply_refs: list[dict] = field(default_factory=list)
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
@@ -378,7 +379,7 @@ class DemoRepo(SiteRules):
         self.reply_mail: dict = {"enabled": False, "address": None, "host": None, "port": 993, "security": "tls", "username": None,
                                  "password_enc": None, "valid_days": 14}
         self.reply_skip: tuple = (None, set())          # the mailbox, and the ids of mails in it that are not for SISAL
-        self.reply_status: dict = {"checked_at": None, "error": None, "saved": 0, "unclear": 0, "automatic": 0, "unknown": 0}
+        self.reply_status: dict = {"checked_at": None, "error": None, "saved": 0, "unclear": 0, "automatic": 0, "other_sender": 0, "unknown": 0}
         self.dashboard_prefs: dict[int, list[str]] = {}   # account id -> security dashboard panels, in order
         self.dashboard_defaults: dict[str, list[str]] = {}  # role -> panels; empty = built-in default
         # Driver permit: levels per site or company. owner = "site:<name>", "org:<id>" or "own"
@@ -1352,7 +1353,10 @@ class DemoRepo(SiteRules):
     def set_clearance(self, person_id: int, owner: str, code: str, cleared: bool, source: str,
                       valid_to: datetime | None = None, note: str = "", sites: list[str] | None = None) -> dict:
         """source: 'admin:<username>' or 'api:<system name>'. Every change is logged with its source. sites: the ones that the
-        source works for. The person must belong to one of them, and so must the levels unless they are a company's."""
+        source works for. The person must belong to one of them, and so must the levels unless they are a company's.
+
+        A driver permit never outlasts a clearance for a level on it, see _follow_clearance(). permits_ended in the answer
+        is how many stopped now."""
         if person_id not in self.people or (sites is not None and self._home(person_id) not in sites):
             raise LookupError("No such person")
         if sites is not None and owner.startswith("site:") and owner[5:] not in sites:
@@ -1360,15 +1364,34 @@ class DemoRepo(SiteRules):
         levels = self.permit_schemes.get(owner, {}).get("levels", [])
         if not any(l["code"] == code for l in levels):
             raise ValueError(f"{self.permit_owner_name(owner)} has no level {code}")
+        changed = cleared
         for c in self.permit_clearances:
             if c["person_id"] == person_id and c["owner"] == owner and c["code"] == code and c["revoked_at"] is None:
-                c["revoked_at"], c["revoked_by"] = now(), source
+                c["revoked_at"], c["revoked_by"], changed = now(), source, True
         if cleared:
             self.permit_clearances.append({"id": self.next_id(), "person_id": person_id, "owner": owner, "code": code, "source": source,
                                            "at": now(), "valid_to": valid_to, "note": note[:200], "revoked_at": None, "revoked_by": None})
         self.log(source, "driver permit clearance " + ("given" if cleared else "removed"),
                  f"person {person_id}: {self.permit_owner_name(owner)} {code}" + (f", to {valid_to.date()}" if valid_to else ""), site=self._home(person_id))
-        return {"cleared": cleared, "clearance": self.clearance(person_id, owner, code)}
+        ended = self._follow_clearance(person_id, owner, code) if changed else 0
+        return {"cleared": cleared, "clearance": self.clearance(person_id, owner, code), "permits_ended": ended}
+
+    def _follow_clearance(self, person_id: int, owner: str, code: str) -> int:
+        """The clearance for a level has changed. Without a valid one, every permit with that level ends at once, also when an
+        admin issued it without a clearance: somebody has now said that the person may not drive. The whole permit ends, since
+        the level is printed on it. An earlier end date shortens the permits, and a later one never extends them. The same as
+        follow_clearance() in driver_permit.sql. Returns how many ended."""
+        x, n = self.clearance(person_id, owner, code), 0
+        for c in self.cards:
+            if c.person_id != person_id or c.kind != "permit" or c.status == "ended" or c.permit["owner"] != owner \
+                    or code not in [l["code"] for l in c.permit["levels"]]:
+                continue
+            if not x:
+                c.status, c.end_reason, n = "ended", "clearance", n + 1
+                self.log("system", "card ended (clearance)", f"{c.card_no}: no longer cleared for {code}", site=self._home(person_id))
+            elif x["valid_to"]:
+                c.valid_to = min(c.valid_to, datetime.fromisoformat(x["valid_to"]))
+        return n
 
     def person_by_directory(self, kind: str, value: str, system: str | None = None) -> int | None:
         """For other systems: find a person by a directory account (never by name or personnummer)."""
@@ -1419,6 +1442,8 @@ class DemoRepo(SiteRules):
             valid = min(valid, self.card_until(person_id))
         else:
             raise ValueError("The person needs an ID card first")
+        cleared = [self.clearance(person_id, owner, l["code"]) for l in chosen]     # nor than a clearance that has an end date
+        valid = min([valid, *(datetime.fromisoformat(x["valid_to"]) for x in cleared if x and x["valid_to"])])
         c = Card(self.next_id(), self.new_card_no(), person_id, "Driver permit", "ordered", valid, ordered_by=admin.person_id,
                  kind="permit", permit={"owner": owner, "owner_name": self.permit_owner_name(owner),
                                         "levels": [{"code": l["code"], "name": l["name"]} for l in chosen]})
@@ -1567,12 +1592,14 @@ class DemoRepo(SiteRules):
         return f"The holder has not consented to: {' and '.join(parts)}" if parts else None
 
     def answer_consent(self, c: Card, gdpr: bool, ssl: bool, lang: str, how: str, witness: Account | None = None,
-                       sent: dict | None = None) -> dict:
+                       sent: dict | None = None, link: dict | None = None, by_other: str | None = None) -> dict:
         """Save the holder's answer with the card: the time, each part, and the exact text they saw.
 
         how is 'link' (from an e-mail or QR code), 'reply' (to an e-mail), 'signed_in' (My SISAL) or 'desk' (on the
-        desk's screen, with the admin there as witness). sent is the mail that a reply answers, with its version and texts. A later answer is added after the earlier ones. Two noes after a yes is a withdrawal. It
-        does not end a card in use: that is for an admin to decide, who sees it on the security dashboard."""
+        desk's screen, with the admin there as witness). sent is the mail that a reply answers, with its version and texts.
+        link is the link that was used, and by_other a sign that somebody else than the holder may have used it, see
+        link_doubt(). A later answer is added after the earlier ones. Two noes after a yes is a withdrawal. It does not end
+        a card in use: that is for an admin to decide, who sees it on the security dashboard."""
         if c.status == "ended":
             raise ValueError("The card has ended")
         if witness and witness.person_id == c.person_id:
@@ -1583,30 +1610,53 @@ class DemoRepo(SiteRules):
         version, shown = (sent["version"], sent["text"][lang]) if sent else (consent.VERSION, self.consent_text(c, lang))
         withdrawn = not (gdpr or ssl) and (before["gdpr"] or before["ssl"] or before["status"] == "withdrawn")
         c.consents.append({"at": now(), "gdpr": gdpr, "ssl": ssl, "withdrawn": withdrawn, "lang": lang, "version": version,
-                           "text": shown, "how": how, "witness": witness.username if witness else None})
+                           "text": shown, "how": how, "witness": witness.username if witness else None, "by_other": by_other})
         for x in c.reply_refs:                        # an old mail cannot turn this answer into a yes
             x["used"] = True
         state = self.consent_state(c)
-        self.log(witness.username if witness else "holder", f"consent {state['status']}", f"{c.card_no}, {how}, text {version}", site=self._home(c.person_id))
+        self.log(witness.username if witness else "holder", f"consent {state['status']}", f"{c.card_no}, {how}, text {version}" + self._link_made(link), site=self._home(c.person_id))
         return state
 
-    def new_consent_link(self, c: Card) -> str:
+    def new_consent_link(self, c: Card, by: Account | None = None, ip: str | None = None, sent_as: str = "e-mail") -> str:
         """An address to the consent page for this card. It works until the card ends, so the holder can also withdraw there.
-        The secret is after the #, which browsers never send, so it stays out of server logs. Only its hash is kept."""
+        The secret is after the #, which browsers never send, so it stays out of server logs. Only its hash is kept.
+
+        by and ip are the admin who asked for it, and their address. They are kept with the link, because that admin could
+        open it and answer in the holder's place. Nothing for a link that SISAL sends by itself."""
         if c.status == "ended":
             raise ValueError("The card has ended")
         secret = secrets.token_urlsafe(24)
-        c.consent_links.append(hashlib.sha256(secret.encode()).digest())
+        c.consent_links.append({"hash": hashlib.sha256(secret.encode()).digest(), "by": by.username if by else None, "ip": ip,
+                                "sent_as": sent_as, "noted": set()})
         del c.consent_links[:-10]                     # the ten latest work
         return f"{self.scan_base}/consent#{secret}"
 
-    def card_by_consent_link(self, secret: str) -> Card:
-        """The card a consent link belongs to. Raises LookupError for a wrong one, and when the card has ended."""
+    def card_by_consent_link(self, secret: str) -> tuple[Card, dict]:
+        """The card a consent link belongs to, and the link. Raises LookupError for a wrong one, and when the card has ended."""
         h = hashlib.sha256(secret.encode()).digest()
-        c = next((c for c in self.cards if h in c.consent_links and c.status != "ended" and c.valid_to > now()), None)
-        if not c:
+        found = next(((c, x) for c in self.cards if c.status != "ended" and c.valid_to > now() for x in c.consent_links if x["hash"] == h), None)
+        if not found:
             raise LookupError("The link does not work, or the card has ended")
-        return c
+        return found
+
+    @staticmethod
+    def _link_made(link: dict | None) -> str:
+        """For the log: who made a link."""
+        return f", {link['sent_as']} from {link['by']}" if link and link["by"] else ""
+
+    def link_doubt(self, c: Card, link: dict, ip: str | None, signed_in: Account | None) -> str | None:
+        """Is somebody else than the holder using this link? 'signed_in': the browser is signed in as another person.
+        'address': it comes from the same network address as the admin who made the link. That is a sign and no proof, since
+        the holder can be on the same network. Written to the log the first time for each link.
+
+        An admin who uses another network is not seen. The strongest answer is still the one given at the desk."""
+        doubt = "signed_in" if signed_in and signed_in.person_id != c.person_id else "address" if link["by"] and ip and link["ip"] == ip else None
+        if doubt and doubt not in link["noted"]:
+            link["noted"].add(doubt)
+            self.log(signed_in.username if doubt == "signed_in" else "unknown",
+                     "consent link opened by someone else" if doubt == "signed_in" else "consent link opened from the admin's address",
+                     c.card_no + self._link_made(link), category="read", site=self._home(c.person_id))
+        return doubt
 
     # ---- consent by replying to an e-mail (consent_reply.sql). What a reply means is decided in replies.py
     def set_reply_mail(self, admin: Account, values: dict) -> None:
@@ -1645,7 +1695,7 @@ class DemoRepo(SiteRules):
         """A reference for the subject of a consent mail: 100 random bits, tied to this card and address. Only its hash is
         kept, with the texts of the mail, so that the answer is saved with what the person was sent."""
         ref = "".join(secrets.choice(self._ALPHABET) for _ in range(20))
-        c.reply_refs.append({"hash": hashlib.sha256(ref.encode()).digest(), "sender": self._reply_sender(to), "sent_at": now(), "used": False, "unclear": 0,
+        c.reply_refs.append({"hash": hashlib.sha256(ref.encode()).digest(), "sender": self._reply_sender(to), "sent_at": now(), "used": False, "unclear": 0, "other_sender": 0,
                              "yes_until": now() + timedelta(days=self.reply_mail["valid_days"]), "version": consent.VERSION,
                              "text": {lang: self.consent_text(c, lang) for lang in consent.LANGS}})
         del c.reply_refs[:-10]                        # the ten latest work
@@ -1656,6 +1706,17 @@ class DemoRepo(SiteRules):
         h, s = hashlib.sha256(ref.upper().encode()).digest(), self._reply_sender(sender)
         return next(((c, x) for c in self.cards if c.status != "ended" and c.valid_to > now()
                      for x in c.reply_refs if x["hash"] == h and x["sender"] == s), None)
+
+    def reply_from_other(self, ref: str) -> tuple[Card, dict] | None:
+        """When find_reply_ref() found nothing: the card and the mail, if only the sender is wrong."""
+        h = hashlib.sha256(ref.upper().encode()).digest()
+        return next(((c, x) for c in self.cards if c.status != "ended" and c.valid_to > now() for x in c.reply_refs if x["hash"] == h), None)
+
+    def note_other_sender(self, c: Card, ref: dict) -> None:
+        """Note that a reply with the right reference came from another address, for the desk to see. It never counts. The
+        holder may have several addresses, or someone else may have got hold of the mail. The address is not saved."""
+        ref["other_sender"] += 1
+        self.log("system", "consent reply not counted", f"{c.card_no}: from another address than the mail was sent to", result="failed", site=self._home(c.person_id))
 
     def answer_by_reply(self, c: Card, ref: dict, lang: str, gdpr: bool, ssl: bool) -> bool | None:
         """Save a clear reply. True = saved, False = that no was already saved, None = a yes that does not count, because
@@ -1675,9 +1736,10 @@ class DemoRepo(SiteRules):
         return ref["unclear"]
 
     def reply_wait(self, c: Card) -> dict | None:
-        """The latest consent mail that can still be answered with a yes: when it was sent, until when, and unclear replies."""
+        """The latest consent mail that can still be answered with a yes: when it was sent, until when, and how many replies
+        were unclear or came from another address."""
         x = next((x for x in reversed(c.reply_refs) if not x["used"] and x["yes_until"] > now()), None) if self.reply_ready() else None
-        return {"sent_at": x["sent_at"].isoformat(), "until": x["yes_until"].isoformat(), "unclear": x["unclear"]} if x else None
+        return {"sent_at": x["sent_at"].isoformat(), "until": x["yes_until"].isoformat(), "unclear": x["unclear"], "other_sender": x["other_sender"]} if x else None
 
     def delete_old_reply_refs(self) -> None:
         """Forget the references, and with them the hashed addresses, of cards that have ended. main.py runs it every hour."""
@@ -2273,7 +2335,8 @@ class DemoRepo(SiteRules):
         """Change the default security policy, which every site follows unless it has a value of its own (sites.py).
         Values outside the limits raise ValueError and nothing is saved.
 
-        Settings that are left out keep their value, except totp_allowed_for_users: left out means off.
+        Settings that are left out keep their value, except totp_allowed_for_users: left out means off. A second approver
+        that is on stays on until another admin confirms that it is turned off, see ask_off().
         """
         limits = {"user_idle": (5, 60), "user_max": (1, 12), "admin_idle": (5, 30), "admin_max": (1, 4),
                   "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24), "guest_max_days": (1, 365),
@@ -2298,6 +2361,10 @@ class DemoRepo(SiteRules):
                 new[k] = bool(values[k])
         if not self.everywhere(admin):
             raise PermissionError("Only an admin of every site can change the default")
+        for k in SECOND:
+            if self.policy[k] and not new[k]:
+                new[k] = True
+                self.ask_off(admin, k, None, False, True)
         old, self.policy = self.policy, new
         if zones is not None and zones != self.issuer_zones:
             self.log(admin.username, "security settings changed", f"issuer_zones: {self.issuer_zones} -> {zones}")

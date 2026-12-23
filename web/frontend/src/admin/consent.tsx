@@ -13,15 +13,20 @@ import { ConsentBadge, ConsentForm, type ConsentData, type ConsentState } from "
 /** The part of a card from _card_out() in views/admin.py that is about consent. */
 export type CardConsent = {
   consent: ConsentState & { witness: string | null }; consent_missing: string | null
-  consent_history: { at: string; gdpr: boolean; ssl: boolean; withdrawn: boolean; how: string; witness: string | null; version: string }[]
+  consent_history: { at: string; gdpr: boolean; ssl: boolean; withdrawn: boolean; how: string; witness: string | null; version: string; by_other: "signed_in" | "address" | null }[]
 }
 const HOW: Record<string, string> = { desk: "at the desk", link: "by link", reply: "by e-mail reply", signed_in: "in My SISAL" }
+/** Why the answer by link may not be the holder's own, from link_doubt() in repo.py. */
+const DOUBT: Record<string, string> = {
+  address: "This answer came from the same network address as the admin who made the link. The holder may have been on the same network. If not, ask them here.",
+  signed_in: "Whoever answered was signed in to My SISAL as someone else than the holder. Ask the holder here.",
+}
 const MAIL: Record<string, string> = { sent: "Sent. The mail has the text and a link to answer.", failed: "The mail could not be sent. See Settings > Sent e-mail.", not_set_up: "E-mail is not set up, so nothing was sent.", no_address: "Write an address." }
 type Qr = { size: number; d: string }
 
 export function ConsentBox({ cardId, card, onChanged }: { cardId: number; card: CardConsent; onChanged: () => Promise<unknown> }) {
   const [show, setShow] = useState<"desk" | "qr" | null>(null)
-  const { data, error, reload } = useApi<ConsentData & { email: string | null; reply: { sent_at: string; until: string; unclear: number } | null }>(`/api/admin/cards/${cardId}/consent`)
+  const { data, error, reload } = useApi<ConsentData & { email: string | null; reply: { sent_at: string; until: string; unclear: number; other_sender: number } | null }>(`/api/admin/cards/${cardId}/consent`)
   const [qr, setQr] = useState<Qr | null>(null)
   const [typed, setTyped] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -44,6 +49,7 @@ export function ConsentBox({ cardId, card, onChanged }: { cardId: number; card: 
           {card.consent_history.length > 1 && <span className="text-muted-foreground"> {card.consent_history.length} answers in all.</span>}
         </p>
       )}
+      {last?.by_other && <p className="text-warning text-sm">{DOUBT[last.by_other]}</p>}
       {card.consent_missing && <p className="text-muted-foreground text-sm">{card.consent_missing}. It is needed before the card is handed over.</p>}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={() => setShow("desk")}><MonitorCheck /> Show on this screen</Button>
@@ -55,7 +61,8 @@ export function ConsentBox({ cardId, card, onChanged }: { cardId: number; card: 
       </form>
       {data?.reply && (
         <p className="text-muted-foreground text-sm">Asked by e-mail {fmtTime(data.reply.sent_at)}. They can answer by replying until {fmtTime(data.reply.until)}.
-          {data.reply.unclear > 0 && <b className="text-foreground"> A reply came that was not a clear answer, so it does not count. Ask them here instead.</b>}</p>
+          {data.reply.unclear > 0 && <b className="text-foreground"> A reply came that was not a clear answer, so it does not count. Ask them here instead.</b>}
+          {data.reply.other_sender > 0 && <b className="text-foreground"> A reply came from another address than the mail was sent to, so it does not count. Ask them here, or send the mail to the address they use.</b>}</p>
       )}
       {msg && <p role="status" className="text-sm">{msg}</p>}
       <ErrorNote message={err ?? error} />

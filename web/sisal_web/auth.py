@@ -110,7 +110,8 @@ def _complete(request: Request, response: Response, token: str, s: Session, acc:
             raise HTTPException(403, "The database refused the admin session")
     _step_up(request, response, token, s, "full")
     s.verified_at = now()
-    acc.failed, acc.locked_until = 0, None
+    if not (method == "passkey" and _locked(acc)):       # a passkey does not give someone who guesses the password new tries
+        acc.failed, acc.locked_until = 0, None
     st.repo.log(acc.username, "signed in", f"{s.portal} via {method}" + (f", emergency: {s.reason}" if acc.admin_kind == "emergency" else ""),
                 category="signin")
     return {"stage": "full"}
@@ -132,10 +133,17 @@ def _fail(st, acc: Account | None, why: str) -> None:
             st.repo.log(acc.username, "locked", "too many failed sign-ins", category="signin", result="denied")
 
 
-def _usable(acc: Account | None, portal: str) -> bool:
-    """May this account sign in on this host now? Active, right kind, not locked, and an admin right that has not ended."""
-    return bool(acc and acc.in_use and acc.kind in KINDS[portal]
-                and not (acc.locked_until and acc.locked_until > now()))
+def _usable(acc: Account | None, portal: str, passkey: bool = False) -> bool:
+    """May this account sign in on this host now? Active, right kind, not locked, and an admin right that has not ended.
+
+    The lock is there to stop guessing. A passkey cannot be guessed, so it works although the account is locked. Otherwise anyone
+    who knows a username could keep its owner out with wrong passwords."""
+    return bool(acc and acc.in_use and acc.kind in KINDS[portal] and (passkey or not _locked(acc)))
+
+
+def _locked(acc: Account) -> bool:
+    """Have there been too many wrong passwords or app codes?"""
+    return bool(acc.locked_until and acc.locked_until > now())
 
 
 def _check_csrf(s: Session, request: Request) -> None:
@@ -443,8 +451,8 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
     if s.account_id is not None and s.account_id != acc.id:
         _refused(st, acc, "passkey of another account than the one signing in")
         raise HTTPException(401, "That passkey belongs to another account")
-    if not _usable(acc, s.portal):
-        _refused(st, acc, "passkey, but the account is locked, closed or for the other site")
+    if not _usable(acc, s.portal, passkey=True):
+        _refused(st, acc, "passkey, but the account is closed or for the other site")
         raise HTTPException(401, "This account cannot sign in here")
     rp_id, origin = _rp(request)
     try:
@@ -454,7 +462,7 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
                                            credential_current_sign_count=pk.sign_count,
                                            require_user_verification=True)
     except Exception:
-        _fail(st, acc, "passkey could not be verified")
+        _refused(st, acc, "passkey could not be verified")       # not counted: it is no guess
         raise HTTPException(401, "The passkey could not be verified")
     if pk.sign_count and v.new_sign_count <= pk.sign_count:
         st.repo.log(acc.username, "passkey counter went backwards", "possible clone; refused", category="signin", result="denied")

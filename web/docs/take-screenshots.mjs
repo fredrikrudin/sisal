@@ -167,7 +167,6 @@ for (const [path, heading, name, height] of [
   ["/settings/directories", "Directories", "80-directories-settings", 1000],
   ["/settings/permits", /./, "91-permit-levels", 1000],
   ["/settings/admins", "Admin rights", "16-settings-admins", 1000],
-  ["/settings/policy", "Security policy", "66-policy-second-approver", 1850],
   ["/settings/database", "Database", "87-database", 1100],
   ["/settings/smtp", /E-mail/, "88-smtp", 1100],
   ["/settings/install", "Installation check", "86-install-check", 1400],
@@ -259,6 +258,12 @@ await erik.getByRole("combobox", { name: "Applies to" }).click()
 await erik.getByRole("option", { name: "Site South" }).click()
 await erik.getByText("Settings for Site South").waitFor()
 await shot(erik, "129-site-policy", { height: 1000 })
+await open(erik, "/settings/policy", "Security policy")          // turning off a second approver waits for another admin
+await erik.getByRole("switch", { name: "Card orders and reissues need a second person" }).click()
+await erik.getByRole("button", { name: "Save policy" }).first().click()
+await erik.getByText("wants to turn off the second approver for card orders").waitFor()
+await shot(erik, "66-policy-second-approver", { height: 1150 })
+await erik.getByRole("button", { name: "Take back" }).click()
 await open(erik, "/settings/places", "Places and zones")
 await erik.getByRole("button", { name: "Add zone" }).click()
 await dialog(erik).getByLabel("Name").fill("Laboratory")

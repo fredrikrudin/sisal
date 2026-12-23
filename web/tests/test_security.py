@@ -1546,6 +1546,31 @@ def test_consent_by_link_without_sign_in_and_withdrawal(app, monkeypatch):
     assert client(app, ADMIN).post("/api/consent/view", json={"link": link}).status_code == 404
 
 
+def test_consent_link_used_by_someone_else_is_logged(app):
+    """Whoever has the link can answer, also the admin who made it. The signs of that are in the log and at the desk."""
+    c, h, card = _omars_card(app)
+    repo, link = app.state.repo, []
+    make = repo.new_consent_link
+    repo.new_consent_link = lambda *a: link.append(make(*a).split("#")[1]) or "https://x/#y"
+    def new_link(ip):
+        assert c.post(f"/api/admin/cards/{card.id}/consent/link", headers=h).status_code == 200
+        card.consent_links[-1]["ip"] = ip or card.consent_links[-1]["ip"]
+        return link[-1]
+    def answer(pub, l):
+        body = {"link": l, "gdpr": True, "ssl": True, "lang": "sv"}
+        assert pub.post("/api/consent/view", json={"link": l}).status_code == 200
+        r = pub.post("/api/consent/answer", json=body, headers={"X-CSRF-Token": pub.get("/api/auth/me").json().get("csrf") or ""})
+        assert r.status_code == 200 and "by_other" not in r.text                # the page does not say what was noticed
+        return c.get(f"/api/admin/cards/{card.id}").json()["consent_history"][-1]["by_other"]
+    events = lambda: [e for e in repo.audit if e["event"].startswith("consent link opened")]
+    assert answer(client(app, PUBLIC), new_link("192.0.2.7")) is None and not events()           # the holder's own phone
+    assert any(e["event"] == "consent given" and "QR code from adm-erik" in e["detail"] for e in repo.audit)
+    assert answer(client(app, PUBLIC), new_link(None)) == "address"
+    assert len(events()) == 1 and "adm-erik" in events()[0]["detail"] and events()[0]["site"] == "Site South"
+    pub, _ = _anna(app)
+    assert answer(pub, new_link("192.0.2.7")) == "signed_in" and events()[-1]["who"] == "anna"
+
+
 def test_consent_in_my_sisal_is_for_own_cards_only(app):
     pub, ph = _anna(app)
     cards = pub.get("/api/user/overview").json()["cards"]
@@ -1912,8 +1937,12 @@ def test_replies_that_are_not_a_consent(by_reply):
     x = by_reply
     mail = x.ask()
     yes = f"{GDPR_SV}\n{SSL_SV}"
-    assert x.reply(mail, yes, sender="someone@example.com") == {"unknown": 1}
-    assert x.reply(mail, yes, sender="omar@example.com, someone@example.com") == {"unknown": 1}
+    assert x.reply(mail, yes, sender="someone@example.com") == {"other_sender": 1}
+    assert x.reply(mail, yes, sender="omar@example.com, someone@example.com") == {"other_sender": 1}
+    assert x.reply(mail, yes, sender="mailer-daemon@example.com", Return_Path="<>") == {"automatic": 1}          # it bounced
+    waiting = x.c.get(f"/api/admin/cards/{x.card.id}/consent").json()["reply"]
+    assert waiting["other_sender"] == 2 and waiting["unclear"] == 0 and not x.sent                               # the desk sees it
+    assert x.card.card_no in x.repo.audit[-2]["detail"] and "someone@example.com" not in repr(x.repo.audit) + repr(x.card)
     assert x.reply(mail, yes, subject="Samtycke / Consent SISAL-" + "0" * 20) == {"unknown": 1}
     assert x.reply(mail, yes, Auto_Submitted="auto-replied") == {"automatic": 1} and not x.sent
     assert x.reply(mail, yes, Precedence="bulk") == {"automatic": 1}
@@ -1947,7 +1976,7 @@ def test_other_mail_in_the_mailbox_is_left_alone(by_reply, monkeypatch):
     x = by_reply
     x.inbox.add(b"From: a@example.com\r\nSubject: Lunch?\r\n\r\nHi")
     x.inbox.add(b"From: a@example.com\r\nSubject: SISAL-projektet\r\n\r\nHi")
-    assert replies.check(x.repo) == {"saved": 0, "unclear": 0, "automatic": 0, "unknown": 0} and len(x.inbox.mails) == 2
+    assert replies.check(x.repo) == {"saved": 0, "unclear": 0, "automatic": 0, "other_sender": 0, "unknown": 0} and len(x.inbox.mails) == 2
     t = install.reply_test(x.repo.reply_mail, "pw")
     assert t["status"] == "warn" and "1 other mails" in t["detail"]
     real = replies.read_answer

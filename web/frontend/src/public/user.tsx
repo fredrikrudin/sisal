@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
-import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
+import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge, endReason } from "@/shared/bits"
 import { GuestsToAnswer } from "./guests"
 import { ConsentBadge, ConsentForm, type ConsentData, type ConsentState } from "@/shared/consent"
 import { CardPreview, type CardLayout } from "@/shared/id-card"
@@ -50,7 +50,7 @@ function IdCard({ card, onReport, onPreview, onConsent }: { card: UserCard; onRe
         <div className="flex items-end justify-between text-sm">
           <div>
             <p className="text-muted-foreground text-xs">{ended ? "Ended" : "Valid to"}</p>
-            <p>{ended ? card.end_reason : fmtDate(card.valid_to)}</p>
+            <p>{ended ? endReason(card.end_reason) : fmtDate(card.valid_to)}</p>
           </div>
           <div className="flex gap-2">
             {onPreview && card.status !== "ended" && <Button variant="ghost" size="sm" onClick={onPreview}><Eye /> Preview</Button>}

@@ -49,7 +49,7 @@ ordered ──► approved ──► produced ──► active ──► ended �
 
 ## Checking a card
 
-`card_result(credential_ref)` returns `ok`, or why not: `not_handed_over`, `not_started`, `expired`, `blocked`, `unknown`, or the end reason (`cancelled`, `returned`, `lost`, `stolen`, `damaged`, `replaced`, `left`). It does **not** say which doors the card opens.
+`card_result(credential_ref)` returns `ok`, or why not: `not_handed_over`, `not_started`, `expired`, `blocked`, `unknown`, or the end reason (`cancelled`, `returned`, `lost`, `stolen`, `damaged`, `replaced`, `left`, and `clearance` for a [driver permit](driver_permit.md)). It does **not** say which doors the card opens.
 
 `end_expired_cards()` is meant for a nightly job. Cards stop working on their end date even if the job does not run. The web demo has the same function in `repo.py`, and runs it every hour.
 

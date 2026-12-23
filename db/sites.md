@@ -30,6 +30,7 @@ Rights were already given per place in [admin_accounts](admin_accounts.md), so c
 |---|---|
 | `site_policy` | Settings that differ from the default. Up to two rows per site: `org` may be any value, `site` only stricter |
 | `zone.location_id`, `zone.issuers` | A zone of one site (empty = shared), and whether issuers may give it |
+| `second_off_request` | A question to turn off a second approver, for everyone or at one site. Another admin answers it within 7 days |
 | `person_site_block` | People shut out of one site. `person_block` still stops them everywhere |
 | `person_block.by_org` | Set by an admin of every site, who must also lift it |
 | `security_event.site` | The site's `public_ref`. Empty = only admins of every site may read the entry |
@@ -38,11 +39,14 @@ Rights were already given per place in [admin_accounts](admin_accounts.md), so c
 |---|---|
 | `site_of(place)`, `site_rules(site)` | `app_user`. The site of a place, and the settings that apply there |
 | `set_site_policy(site, values)` | `app_admin` with `admin` `update` at the site. `null` goes back to the default |
+| `answer_second_off(id, yes)` | Another admin who could have asked the same. Anyone who could, the asker too, may answer no |
 | `add_zone(…)`, `add_place(…)` | `app_admin` with `zones` `create` at the site. A shared zone or a new site needs it everywhere |
 | `set_block(person, site, blocked, reason)` | `app_admin` with `access` `update`. Empty `site` = everywhere. Issuers do not have this right |
 
 ```sql
 SELECT set_site_policy(20, '{"max_days": 14, "issuer_zones": [1]}');     -- the other settings stay as they are
+SELECT set_approval_policy('guest', false);                              -- only asks; the setting stays on
+SELECT answer_second_off(7, true);                                       -- another admin turns it off
 SELECT set_block(6, 20, true, 'Lost temper at the gate');                -- out of site 20; other sites as before
 ```
 
@@ -52,10 +56,12 @@ SELECT set_block(6, 20, true, 'Lost temper at the gate');                -- out 
 
 ## Rules worth knowing
 
+- **One admin cannot turn off a second approver.** `set_approval_policy()` and `set_site_policy()` save everything else at once, but a value that turns one off waits in `second_off_request`. The question falls if the one who asked is no longer an admin. Turning it on counts at once. With only one admin of every site, it cannot be turned off.
 - **Admins of a site** can create, approve and pause personal admin accounts for people whose home is the site, as long as the account works nowhere else. Every right still needs a second person, and nobody gives more than they have (`check_admin_right()`).
 - They cannot block someone everywhere whose admin account reaches further than their own.
 - A site's own zone works only at places, access and visits of that site. The letter on the card means the same at every site.
 - A block at one site removes the person's doors there, and starts a sync at once.
+- A blocked person gets no new card (a block everywhere) and no access from an issuer (also a block at that site). Without this, access asked for during a block would start to work the day the block is lifted.
 - `log_security_event()` has a new last argument, `p_place`. Entries from before the script have no site, and the chain still checks.
 - The default e-mail server and its log are only for admins of every site.
 

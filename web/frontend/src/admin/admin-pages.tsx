@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
-import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge, PERSON_KIND } from "@/shared/bits"
+import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge, PERSON_KIND, endReason } from "@/shared/bits"
 import { VisitFacts, type Visit } from "./visit"
 import { CardDialog } from "./cards"
 import { DirectoryLinks, type DirectoryDefaults, type DirectoryLink } from "./directory-links"
@@ -154,7 +154,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                   {p.cards.map((c) => (
                     <TableRow key={c.id} className="cursor-pointer" onClick={() => setCardOpen(c.id)} title="Preview and print">
                       <TableCell className="font-mono">{c.card_no}</TableCell><TableCell>{c.design}</TableCell>
-                      <TableCell>{c.status === "ended" ? c.end_reason : fmtDate(c.valid_to)}</TableCell>
+                      <TableCell>{c.status === "ended" ? endReason(c.end_reason) : fmtDate(c.valid_to)}</TableCell>
                       <TableCell className="text-right"><StatusBadge status={c.status} /></TableCell>
                     </TableRow>
                   ))}

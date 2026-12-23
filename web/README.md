@@ -163,6 +163,7 @@ Everyone who is issued a card, guests and driver permits included, is asked to c
 - **Withdraw** in the same place as the answer was given: the link works until the card ends. The card does not stop by itself. It shows on the security dashboard under *Consent withdrawn or refused*, and an admin decides.
 - Cards handed over before this was added have no answer, and keep working.
 - An address typed at the desk is used once and not saved.
+- **Whoever has the link can answer**, also the admin who made it or chose the address. SISAL therefore keeps who made each link, and writes to the security log when it is opened by a browser that is signed in as somebody else, or from the same network address as that admin. The desk sees a text about it by the answer. The address is a sign and no proof, since the holder may be on the same network, so the answer still counts. An admin on another network is not noticed: the strongest answer is the one given at the desk with a witness.
 
 > **Before real use:** the texts, in Swedish and English in `sisal_web/consent.py`, are a draft. Have a lawyer or your data protection officer approve them. Consent is often a weak ground under the GDPR between employer and employee, because it is hard to call it voluntary, above all when the card depends on it. They may advise another legal ground, with this text as information. Then turn off the GDPR switch.
 
@@ -187,6 +188,7 @@ The same sentences exist in Swedish. They are in `sisal_web/replies.py`.
 - **Proof of who answers:** the subject has a random reference that works only for that card, and only from the address the mail was sent to. The address is kept only as a keyed hash, until the card ends. A sender address alone is easy to fake, so it is never enough. Someone who can read the holder's mail can still answer for them, as with the link.
 - **A yes counts once**, for 14 days (1 to 60 can be chosen). If the card has had another answer since, an old mail cannot turn it into a yes. A no counts until the card ends.
 - **Never a consent:** an unclear reply, extra conditions, the quoted mail, an out-of-office reply. For an unclear reply the holder gets a mail with the link, at most twice for each consent mail, and the desk sees it on the card.
+- **A reply from another address** than the mail was sent to never counts, even with the right reference. The desk sees on the card that one has come, and it is logged with the card number but without the address. SISAL does not answer it.
 - **What is kept:** date, yes or no, language and the text of the mail. The reply itself is deleted from the mailbox when it has been read.
 
 **The mailbox:** an address of its own, read with IMAP over TLS every two minutes, for the whole installation. Use it for nothing else. SISAL touches only mail with a reference in the subject. Mail that it cannot handle is flagged and left. **Test the saved mailbox** signs in and counts, and changes nothing. A server that keeps its own copies of deleted mail, such as a backup, needs a time limit there too.
@@ -233,7 +235,7 @@ One installation serves several sites. An admin works with **every site**, or on
 
 - **Choice of site:** an admin with more than one site chooses one, or all of them, at the top of the page.
 - **Admin rights** (Settings): choose person, role, sites, and an end date within a year. A second person must confirm a new or wider right. A narrower one counts at once. Nobody handles their own right or gives more than they have, so an admin of a site can only make admins of that site.
-- **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more.
+- **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more. Turning off a second approver takes [two admins](#issuer-role-guard-or-helpdesk).
 - **Places and zones:** a site can have zones of its own next to the shared ones. The letter on the card means the same at every site.
 - **The same for every site:** sign-in, sessions, log retention, consent and the mailbox for replies, company name and logo, directories and database.
 - **Systems and partners:** an API key and a partner agreement can be limited to some sites.
@@ -267,11 +269,12 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 - **Second approver, a setting** under **Security policy → Second approver**. Both switches are on by default, and a site can have [its own settings](#sites):
   - *Card orders and reissues:* when on, someone else must approve the order before it can be printed. When off, the issuer's order is ready to print at once.
   - *Access given by an issuer:* when on, the issuer's grant waits under **Approvals** until another issuer at the same site, or an admin, approves it. When off, it applies at once.
+  - **Turning one off takes two admins.** The other settings are saved at once, but this one waits at the top of the page until another admin with the setup right confirms it, within 7 days. Until then a second person is still needed. The same goes for one site. Turning it on counts at once. With a single admin of every site, it therefore cannot be turned off for everyone.
   - Whatever the setting, nobody ever approves their own card or access, or a request they made.
 - The demo issuer is `adm-sara` (Sara Lund, guard at Site North). Enrolment code: `S4RA7-GVARD-N7KQ2-2026Q`.
 - In the database: [`db/issuer_role.sql`](../db/issuer_role.sql) adds the `issuer` role with its rights, zone limits per role (`data_role_zone`), the two settings (`approval_policy`), requests that wait for a second person (`limited_access_request`), and an `approve_card()` that follows the setting. Row-level security on `access_right` checks the zone limits too.
 
-| Issuer's view of a person | Reissue a lost card | Give parking | Second approver settings |
+| Issuer's view of a person | Reissue a lost card | Give parking | A question to turn off a second approver |
 | --- | --- | --- | --- |
 | ![](docs/screenshots/61-issuer-person.png) | ![](docs/screenshots/62-reissue-lost.png) | ![](docs/screenshots/63-give-access.png) | ![](docs/screenshots/66-policy-second-approver.png) |
 
@@ -298,7 +301,7 @@ Content-Type: application/json
  "door": {"id": 2, "name": "Server room 102", "allowed": true, "factors_needed": 2}}
 ```
 
-- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `not_handed_over`, `unknown`).
+- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `clearance` for a driver permit whose clearance has ended, `not_handed_over`, `unknown`).
 - The printed card number is never accepted as input, because it is easy to guess.
 - `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
@@ -349,6 +352,7 @@ A driver permit is **its own card**, next to the ID card. It follows the agreed 
 - **Levels per site or company:** Settings > Driver permits. The sample levels (truck and loader classes) are **examples**, marked as such, until the real ones are set.
 - **Who issues:** an admin can issue any level. An **issuer** (own site only) can issue a level only when the person is **cleared** for it. An admin clears a person in the driver permit dialog, or another system, such as a training system, clears them through the API.
 - A driver permit is never valid longer than the person's ID card, and the person must have one.
+- **A permit ends with the clearance.** It is not valid longer than the clearances for its levels. When a clearance is taken away, by an admin or by the training system, the whole permit stops at once, because the level is printed on it. A level that an admin gave without a clearance has none that can end. A renewed clearance never extends a permit: issue a new one.
 
 ```
 POST /api/verify/v1/permit-clearance
@@ -622,7 +626,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 - Admin site: passkey with user verification only. Admins have no password; the first passkey is registered with a one-time enrolment code given after an ID check (see above). In production, `open_admin_session()` in `admin_accounts.sql` opens the admin session in the database, and the database itself refuses fewer than two factors.
 - Each site is its own WebAuthn relying party, so an admin passkey only works on the admin host. Phishing-resistant origin checks, single-use challenges, and detection of cloned keys through the signature counter.
 - Each TOTP code works only once. The TOTP secrets are stored encrypted.
-- An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. The lock also counts for the app code after a right password. A wrong username and a wrong password get the same answer, and take the same time.
+- An account locks for 15 minutes after 5 failed attempts. Login is rate-limited per IP and per username, in nginx and in the app. The lock also counts for the app code after a right password, but **not for a passkey**: it cannot be guessed, and otherwise anyone who knows a username could keep its owner out. A wrong username and a wrong password get the same answer, and take the same time.
 
 **Sessions**
 - The session cookie is a random token named `__Host-sisal`, with `HttpOnly`, `Secure`, `SameSite=Strict` and no `Domain`. The server stores only its hash. The token is replaced at every step up, and on logout it is dropped on the server.
