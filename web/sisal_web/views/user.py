@@ -4,17 +4,18 @@ from datetime import date
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import mailer
+from .. import consent, mailer
 from ..deps import Caller, user_caller
 from ..repo import KEEP_DAYS, last_day, today
 
 router = APIRouter(prefix="/api/user")
 
 
-def _card(c):
-    """A card for JSON, without the internal steps behind it."""
+def _card(r, c):
+    """A card for JSON, with the holder's latest consent, without the internal steps behind it."""
     return {"id": c.id, "card_no": c.card_no, "design": c.design, "status": c.status,
-            "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason}
+            "valid_to": c.valid_to.isoformat(), "end_reason": c.end_reason,
+            "consent": r.consent_state(c)}
 
 
 @router.get("/overview")
@@ -22,7 +23,7 @@ def overview(request: Request, c: Caller = Depends(user_caller)):
     """Everything the user pages show, for the signed-in person only."""
     r, pid = request.app.state.repo, c.account.person_id
     return {"name": r.name(pid),
-            "cards": [_card(x) for x in r.cards_of(pid)],
+            "cards": [_card(r, x) for x in r.cards_of(pid)],
             "rights": [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat(), "mfa": x.min_factors > 1}
                        for x in r.rights_of(pid)],
             "requests": [{"id": x.id, "what": x.what, "place": x.place, "status": x.status,
@@ -43,7 +44,7 @@ def report(body: ReportIn, request: Request, c: Caller = Depends(user_caller)):
         card = request.app.state.repo.report_card(c.account.person_id, body.card_id, body.reason, c.account.username)
     except (LookupError, ValueError) as e:
         raise HTTPException(400, str(e))
-    return _card(card)
+    return _card(request.app.state.repo, card)
 
 
 class RequestIn(BaseModel):
@@ -78,6 +79,42 @@ def preview(card_id: int, request: Request, c: Caller = Depends(user_caller)):
     if not card:
         raise HTTPException(404, "No such card")
     return {"layout": r.card_layout(card), "status": card.status}
+
+
+# ------------------------------------------------------------------ consent for my cards
+def _own_card(r, pid, card_id):
+    """One of the person's own cards, or 404."""
+    card = next((x for x in r.cards_of(pid) if x.id == card_id), None)
+    if not card:
+        raise HTTPException(404, "No such card")
+    return card
+
+
+@router.get("/cards/{card_id}/consent")
+def consent_text(card_id: int, request: Request, c: Caller = Depends(user_caller)):
+    """The consent text for my card in both languages, and my latest answer."""
+    r = request.app.state.repo
+    card = _own_card(r, c.account.person_id, card_id)
+    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card),
+            "text": {lang: r.consent_text(card, lang) for lang in consent.LANGS}}
+
+
+class ConsentIn(BaseModel):
+    """My answer to each part. Both false after a yes is a withdrawal."""
+    gdpr: bool
+    ssl: bool
+    lang: str = Field(pattern="^(sv|en)$")
+
+
+@router.post("/cards/{card_id}/consent")
+def consent_answer(card_id: int, body: ConsentIn, request: Request, c: Caller = Depends(user_caller)):
+    """Save my answer with the card."""
+    r = request.app.state.repo
+    card = _own_card(r, c.account.person_id, card_id)
+    try:
+        return r.answer_consent(card, body.gdpr, body.ssl, body.lang, "signed_in")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 # ------------------------------------------------------------------ my guests

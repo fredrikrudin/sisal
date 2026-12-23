@@ -1,7 +1,9 @@
 /** The user view: the card holder's own cards, access, requests and door events. All pages read one overview. */
 
 import { useState } from "react"
-import { CreditCard, DoorOpen, Eye, Hourglass, ShieldAlert } from "lucide-react"
+import { CreditCard, DoorOpen, Eye, FileCheck, Hourglass, ShieldAlert } from "lucide-react"
+import { Link } from "react-router"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -13,9 +15,10 @@ import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
 import { GuestsToAnswer } from "./guests"
+import { ConsentBadge, ConsentForm, type ConsentData, type ConsentState } from "@/shared/consent"
 import { CardPreview, type CardLayout } from "@/shared/id-card"
 
-type UserCard = { id: number; card_no: string; design: string; status: string; valid_to: string; end_reason: string | null }
+type UserCard = { id: number; card_no: string; design: string; status: string; valid_to: string; end_reason: string | null; consent: ConsentState }
 /** The answer from GET /api/user/overview. */
 export type UserOverview = {
   name: string
@@ -31,7 +34,7 @@ const BAND: Record<string, string> = { Employee: "#12407F", Contractor: "#A33B00
 const useOverview = () => useApi<UserOverview>("/api/user/overview")
 
 /** One card in the list, with its status and what the holder can do with it. */
-function IdCard({ card, onReport, onPreview }: { card: UserCard; onReport?: () => void; onPreview?: () => void }) {
+function IdCard({ card, onReport, onPreview, onConsent }: { card: UserCard; onReport?: () => void; onPreview?: () => void; onConsent?: () => void }) {
   const ended = card.status === "ended"
   return (
     <Card className={`relative overflow-hidden py-0 ${ended ? "opacity-60" : ""}`}>
@@ -56,8 +59,44 @@ function IdCard({ card, onReport, onPreview }: { card: UserCard; onReport?: () =
             )}
           </div>
         </div>
+        {onConsent && !ended && (
+          <div className="flex items-center justify-between gap-2 border-t pt-3">
+            <div className="grid gap-1"><ConsentBadge status={card.consent.status} />{card.consent.at && <span className="text-muted-foreground text-xs">{fmtTime(card.consent.at)}</span>}</div>
+            <Button variant={waits(card) ? "default" : "ghost"} size="sm" onClick={onConsent}><FileCheck /> {card.consent.status === "none" ? "Read and answer" : "Read or change"}</Button>
+          </div>
+        )}
       </CardContent>
     </Card>
+  )
+}
+
+/** A new card that cannot be handed over until the holder has answered. */
+const waits = (c: UserCard) => c.consent.status === "none" && ["ordered", "approved", "produced"].includes(c.status)
+
+/** On the start page: a card on its way needs an answer about consent. */
+function ConsentToAnswer({ cards }: { cards: UserCard[] }) {
+  if (!cards.some(waits)) return null
+  return (
+    <Alert className="mb-6"><FileCheck /><AlertDescription>
+      <span>You are getting a new card. Read about your personal data and security vetting, and say whether you consent. <Link className="underline" to="/user/cards">Read and answer</Link></span>
+    </AlertDescription></Alert>
+  )
+}
+
+/** The text and my answer for one of my cards. */
+function ConsentDialog({ card, onClose, onSaved }: { card: UserCard | null; onClose: () => void; onSaved: () => Promise<unknown> }) {
+  const { data, error, reload } = useApi<ConsentData>(card ? `/api/user/cards/${card.id}/consent` : null)
+  return (
+    <Dialog open={!!card} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Consent for your card</DialogTitle>
+          <DialogDescription>You can come back here and change your answer, or withdraw it, at any time.</DialogDescription>
+        </DialogHeader>
+        <ErrorNote message={error} />
+        {data && data.card_no === card?.card_no ? <ConsentForm data={data} onAnswer={async (a) => { await api.post(`/api/user/cards/${card.id}/consent`, a); await reload(); await onSaved() }} /> : !error && <Loading />}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -70,6 +109,7 @@ export function UserHome() {
   return (
     <>
       <PageHeader title={`Hello, ${data.name.split(" ")[0]}`} description="Your cards, your access and what is happening with your requests." />
+      <ConsentToAnswer cards={data.cards} />
       <GuestsToAnswer />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label="Active cards" value={active.length} icon={<CreditCard />} />
@@ -104,6 +144,7 @@ export function UserHome() {
 export function UserCards() {
   const { data, error, loading, reload } = useOverview()
   const [report, setReport] = useState<UserCard | null>(null)
+  const [consent, setConsent] = useState<UserCard | null>(null)
   const [preview, setPreview] = useState<CardLayout | null>(null)
   const [reason, setReason] = useState("lost")
   const [err, setErr] = useState<string | null>(null)
@@ -124,10 +165,11 @@ export function UserCards() {
       <ErrorNote message={err} />
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {data.cards.map((c) => (
-          <IdCard key={c.id} card={c} onReport={() => setReport(c)}
+          <IdCard key={c.id} card={c} onReport={() => setReport(c)} onConsent={() => setConsent(c)}
             onPreview={() => void api.get<{ layout: CardLayout }>(`/api/user/cards/${c.id}/preview`).then((r) => setPreview(r.layout), (e) => setErr((e as Error).message))} />
         ))}
       </div>
+      <ConsentDialog card={consent} onClose={() => setConsent(null)} onSaved={reload} />
       <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>

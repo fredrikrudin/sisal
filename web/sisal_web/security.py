@@ -30,7 +30,7 @@ HEADERS = {
     "X-Frame-Options": "DENY",
 }
 
-PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan")
+PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 

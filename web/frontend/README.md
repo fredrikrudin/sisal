@@ -41,9 +41,9 @@ After a change that shows in a menu or on a page, retake the pictures in the REA
 
 | Folder | Contents |
 |---|---|
-| `src/public/` | `user.tsx`, `guests.tsx` (the host's guests), `customer.tsx`, `scan.tsx` |
+| `src/public/` | `user.tsx`, `guests.tsx` (the host's guests), `customer.tsx`, `scan.tsx`, `consent.tsx` (the page behind the consent link) |
 | `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people, approvals and log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests |
-| `src/shared/` | Used by both sites: sign-in, page frame, sign-in methods, the ID card, small building blocks |
+| `src/shared/` | Used by both sites: sign-in, page frame, sign-in methods, My account, consent, what I have agreed to, About this system, the ID card, small building blocks |
 | `src/lib/` | API calls, who is signed in, passkeys, branding, personnummer |
 | `src/components/ui/` | Components from shadcn/ui. Their documentation is at ui.shadcn.com; keep local changes few, so they can be updated |
 | `scripts/` | `check-pnr.mjs`, run by `npm run test:pnr` |

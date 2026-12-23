@@ -71,7 +71,7 @@ A password alone can never add a sign-in method. Three rules close the usual gap
 2. **The code can do one thing.** It opens a session that may only register one passkey (admins) or a passkey or authenticator app (users and customers). It cannot open any view. After registering, the person is signed out and signs in with the new method. A replacement removes every older passkey and app, and ends every session on the account, for example one on a stolen phone.
 3. **Later changes need a fresh proof (step-up).** Adding or removing a passkey or the app needs a passkey or app code proven in the last 5 minutes. A stolen session cookie cannot add the thief's passkey. Removing a method signs the account out everywhere else.
 
-Every change is shown to the account holder under **Sign-in and security → Recent changes**, with who made it. The very first admin's code comes from the setup script on the server, which is the only issuer that is not a person (`issued_by = setup`).
+Every change is shown to the account holder under **My account → Recent changes**, with who made it. The very first admin's code comes from the setup script on the server, which is the only issuer that is not a person (`issued_by = setup`).
 
 | Enrolment code | Register | Replace lost methods | Step-up |
 | --- | --- | --- | --- |
@@ -96,11 +96,61 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 - **Preview:** admins see the front and back under Card printing and on each person. Users see their own cards under Cards, and cannot print them.
 - **Steps, as in `issued_cards.sql`:** ordered → approved → printed → handed over (active). The person who ordered the card, and the person who gets it, cannot approve it. Nobody handles their own card. A blocked person, an order not yet approved, or a missing approved photo stops the print.
 - **Print:** the server first logs the print and freezes the layout, so the card says exactly what was recorded and can never be changed afterwards (`printed_enc`). The browser then prints the front and back as two portrait CR80 pages. Card printers such as Zebra, Evolis and HID Fargo take CR80 as the paper size; turn on duplex. A reprint, for example after a printer jam, is allowed until the hand-over and is logged with a count. An active card is never reprinted; issue a new card instead. See [docs/sample-card-print-CR80.pdf](docs/sample-card-print-CR80.pdf).
-- **Hand-over** needs an ID check (passport, national ID card or driving licence). It activates the card and ends any older card of the same kind.
+- **Hand-over** needs the holder's [consent](#consent-from-the-card-holder) and an ID check (passport, national ID card or driving licence). It activates the card and ends any older card of the same kind.
 
 | Front, employee | Front, contractor | Back | Scan: active | Scan: not active |
 | --- | --- | --- | --- | --- |
 | ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
+
+## Consent from the card holder
+
+Everyone who is issued a card, guests and driver permits included, is asked to consent to two separate things. The answer is saved with the card: date and time, yes or no to each part, how it was given, the witness at the desk, and the exact text.
+
+| Part | About |
+|---|---|
+| **Personal data (GDPR)** | What SISAL keeps, why, how long, and the person's rights |
+| **Security vetting (säkerhetsskyddslagen, 2018:585)** | Register check and special personal investigation, if the work requires it. Chapter 3, section 18 allows these only with consent. The consent also covers later checks while the person takes part in the activity |
+
+| How they are asked | Where |
+|---|---|
+| On the desk's screen | Card printing, open the card, **Show on this screen**. The admin is saved as the witness |
+| On their own phone | **Answer on their phone** shows a QR code. No sign-in |
+| By e-mail | **Send by e-mail**. The mail has the whole text and a link. A guest with an e-mail address gets it by itself when the card is ordered |
+| In My SISAL | **Cards**, for people with a sign-in. The start page says when an answer is needed |
+
+- **No hand-over without consent.** Security policy has a switch for each part, both on from the start.
+- Nothing is ticked in advance, and each part has its own box.
+- **Withdraw** in the same place as the answer was given: the link works until the card ends. The card does not stop by itself. It shows on the security dashboard under *Consent withdrawn or refused*, and an admin decides.
+- Cards handed over before this was added have no answer, and keep working.
+- An address typed at the desk is used once and not saved.
+
+> **Before real use:** the texts, in Swedish and English in `sisal_web/consent.py`, are a draft. Have a lawyer or your data protection officer approve them. Consent is often a weak ground under the GDPR between employer and employee, because it is hard to call it voluntary, above all when the card depends on it. They may advise another legal ground, with this text as information. Then turn off the GDPR switch.
+
+| Consent page, on a phone | At hand-over | In My SISAL |
+|---|---|---|
+| ![](docs/screenshots/100-consent-page.png) | ![](docs/screenshots/101-consent-at-hand-over.png) | ![](docs/screenshots/102-consent-my-sisal.png) |
+
+## First sign-in, My account and what I have agreed to
+
+Every user, partner and admin reads one page before their first page in SISAL. It says that use is logged, why and for how long (NIS2, cybersäkerhetslagen 2025:1506), what is kept about the account (GDPR), and what security vetting means (säkerhetsskyddslagen). They confirm that they have read it, and the date and exact text are saved with the account. This is information, not a consent. It is asked again when the text or the time changes. The number of months comes from the setting `log_retention_months`; until the security log is installed, the page gives no number.
+
+Then the menu has the group **You and SISAL** on both sites:
+
+| Page | Contents |
+|---|---|
+| **My account** | Change password, passkeys, authenticator app, and recent changes to them. Admins have no password, so they only see their passkeys |
+| **What I have agreed to** | Every consent and confirmation of their own, with date and the text they saw |
+| **About this system** | What SISAL does, for the people who use it. Text in `frontend/src/shared/about.tsx`: write only about what is built |
+
+A new password needs the current one, a factor proven in the last 5 minutes, and at least 12 characters. It ends all other sessions, and wrong tries count towards the lock.
+
+| First sign-in | About this system |
+|---|---|
+| ![](docs/screenshots/103-first-sign-in.png) | ![](docs/screenshots/104-about.png) |
+
+| My account | What I have agreed to |
+|---|---|
+| ![](docs/screenshots/105-my-account.png) | ![](docs/screenshots/106-agreed-to.png) |
 
 ## Issuer role (guard or helpdesk)
 
@@ -255,6 +305,7 @@ Kept until it is settled: a guest who has not been checked out, is blocked, or h
 |---|---|---|
 | Ticket, with a QR code | Guest | At pre-registration, otherwise when the card is handed over |
 | Card issued, and until when | Host | When the card is handed over |
+| Consent for the card, with a link | Guest | When the card is ordered |
 | Cancelled | Guest | When the host cancels a visit that had a ticket |
 
 The ticket helps the desk find the visit. It opens no doors. At the desk the e-mail addresses are optional, and without one no mail is sent. A mail that fails never stops the visit; the visit shows what happened. The texts are in English.
