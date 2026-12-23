@@ -21,7 +21,7 @@ from .repo import DemoRepo
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, branding, consent, customer, scan, settings as settings_view, user, verify
+from .views import admin, branding, consent, customer, scan, schedule, settings as settings_view, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -73,7 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, settings_view.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
@@ -102,11 +102,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 async def _clean_up(app: FastAPI) -> None:
-    """Every hour: end expired cards, delete the details of guests, the pictures, the log entries and the sessions whose time is
+    """Every hour: end expired cards, delete the details of guests, the issuing schedules, the pictures, the log entries and the sessions whose time is
     up, and check that the log is whole.
     An error in one job does not stop the others, and the next hour tries again."""
     repo = app.state.repo
-    jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old pictures could not be deleted", repo.delete_old_photos),
+    jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old issuing schedules could not be deleted", repo.delete_old_schedules), ("Old pictures could not be deleted", repo.delete_old_photos),
             ("Old log entries could not be deleted", repo.delete_old_log),
             ("Old references for consent by e-mail could not be deleted", repo.delete_old_reply_refs),
             ("Old sessions could not be removed", app.state.sessions.drop_expired),

@@ -6,7 +6,7 @@ This is the web front end for SISAL (Secure Identity System Authenticated Logon)
 |---|---|---|
 | `sisal.example.com` | **User** | Card holders: their cards (report one lost), their access, access requests, their own door log, their guests, and their passkeys and authenticator app |
 | `sisal.example.com` | **Customer** | Partner companies: the agreement, their staff, orders and costs. They can register people and order access, but **never grant it** |
-| `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals, **card printing** and the log |
+| `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals, **card printing**, the [issuing schedule](#issuing-schedule-option) and the log |
 | `admin.sisal.example.com` | **Setup and settings** | Places and zones, doors (factors and offline limit), access groups, card designs, identity providers, admin rights (two-person confirmation), emergency-use review, sites and the security policy |
 
 | User | Customer |
@@ -249,7 +249,7 @@ One installation serves several sites. An admin works with **every site**, or on
 
 - **Choice of site:** an admin with more than one site chooses one, or all of them, at the top of the page.
 - **Admin rights** (Settings): choose person, role, sites, and an end date within a year. A second person must confirm a new or wider right. A narrower one counts at once. Nobody handles their own right or gives more than they have, so an admin of a site can only make admins of that site.
-- **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more. Turning off a second approver takes [two admins](#issuer-role-guard-or-helpdesk).
+- **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the issuing schedule, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more. Turning off a second approver takes [two admins](#issuer-role-guard-or-helpdesk).
 - **Places and zones:** a site can have zones of its own next to the shared ones. The letter on the card means the same at every site.
 - **The same for every site:** sign-in, sessions, log retention, consent and the mailbox for replies, company name and logo, directories and database.
 - **Systems and partners:** an API key and a partner agreement can be limited to some sites.
@@ -359,6 +359,35 @@ A report or a hold needs a note of at least 10 characters. Database: `db/securit
 Before an issuer (or admin) issues a card or an enrolment code, the dialog shows **Check who this is**: the person's current card as printed (or the last ended one), or the photo on file when there is no card, and the facts SISAL holds: name, personnummer masked as `YYYYMMDD-X**X`, company or title, home site, card numbers, sign-in name and zones. The masking happens on the server, so the full personnummer never reaches the issuer's browser. Every look is written to the log. The same view is under "Check who this is" in the person panel.
 
 ![Check who this is, when reissuing](docs/screenshots/75-identity-check-reissue.png)
+
+## Issuing schedule (option)
+
+For days when many people get their card. An admin sets the hours, and the staff at the desk place each person by hand. **Nobody has to use it**: a card can always be issued without a time.
+
+| Who | What |
+|---|---|
+| **Admins** of the site | Make the schedule under **Issuing schedule**: a day, a week or up to 31 days, opening and closing time, breaks and lunch, and the usual time for each person (5, 10 or 15 minutes). A day can be closed, for example a holiday |
+| **Staff**, issuers and admins | Choose a free time and who comes. People with a card on the way and no time are listed first. Another length can be chosen for each person. Move, remove or tick off |
+| **The card holder** | Sees the time and the place on their own start page |
+
+- **Print** gives the timetable on A4, one page for each day.
+- **Invitation:** only when the desk asks for it. The desk writes the address, and the person gets the time in Swedish and English with a calendar entry, but without their name. If the time is moved, the desk sees "Has the old time" until the new one is sent. If it is removed, the person gets a cancellation. At most 5 mails per booking.
+- **Hours cannot be changed so that a booked time falls outside.** Move or remove those people first.
+- Handing over the card ticks the time off.
+- A person has one coming time, at their home site. Guests and blocked people cannot be placed. For another desk, or a day with other hours, make one more schedule.
+- **Weeks** start on Monday and have the Swedish numbers: week 1 is the first with at least four days in the new year. An admin can choose a whole week by its number. An admin of every site can let the week start on Saturday or Sunday instead, under Security policy → Issuing schedule, and the numbers follow. The small calendar that opens in a date field belongs to the browser, and follows its language.
+- **Setting:** Security policy → Issuing schedule, on from the start. A site can turn it off for itself.
+- Schedules, with the times and addresses in them, are deleted 30 days after the last day.
+
+Rules: `sisal_web/schedule.py`, and [`db/issuing_schedule.sql`](../db/issuing_schedule.md) for the database. Demo: `adm-sara` has the schedule "New cards", and Sami Laine has a card on the way but no time.
+
+| An admin sets the hours | The day at the desk |
+|---|---|
+| ![New schedule](docs/screenshots/135-schedule-hours.png) | ![A day in the schedule](docs/screenshots/136-schedule-day.png) |
+
+| Place a person | The week |
+|---|---|
+| ![Place a person](docs/screenshots/137-schedule-place.png) | ![The week](docs/screenshots/138-schedule-week.png) |
 
 ## Driver permits
 
@@ -663,7 +692,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # security, rule, card, picture, guest, scan, enrolment, logo, verification, issuer, site and security log tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, schedule, picture, guest, scan, enrolment, logo, verification, issuer, site and security log tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 

@@ -12,6 +12,7 @@ npm run lint         # oxlint
 npm run test:pnr     # personnummer rules, same cases as the Python tests
 npm run test:scanner # reading codes from a USB scanner, and the scanner test
 npm run test:camera  # framing the picture for the card, and camera errors
+npm run test:timetable # free times, breaks and days in the issuing schedule
 ```
 
 For `npm run dev`, start the API with the port the browser sees, because the server checks where each request comes from:
@@ -44,11 +45,11 @@ After a change that shows in a menu or on a page, retake the pictures in the REA
 | Folder | Contents |
 |---|---|
 | `src/public/` | `user.tsx`, `guests.tsx` (the host's guests), `customer.tsx`, `scan.tsx`, `consent.tsx` (the page behind the consent link) |
-| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people and approvals; `security-log.tsx` has the log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests; `photo.tsx` has the picture for the card; `sites.tsx` has the choice of site, places and settings per site; `admin-rights.tsx` has who is an admin where |
+| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people and approvals; `security-log.tsx` has the log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests; `schedule.tsx` has the issuing schedule; `photo.tsx` has the picture for the card; `sites.tsx` has the choice of site, places and settings per site; `admin-rights.tsx` has who is an admin where |
 | `src/shared/` | Used by both sites: sign-in, page frame, sign-in methods, My account, consent, what I have agreed to, About this system, the ID card, small building blocks |
-| `src/lib/` | API calls, who is signed in, passkeys, branding, personnummer, USB scanners, cameras |
+| `src/lib/` | API calls, who is signed in, passkeys, branding, personnummer, USB scanners, cameras, the rows of the issuing schedule |
 | `src/components/ui/` | Components from shadcn/ui. Their documentation is at ui.shadcn.com; keep local changes few, so they can be updated |
-| `scripts/` | `check-pnr.mjs`, `check-scanner.mjs` and `check-camera.mjs`, run by `npm run test:pnr`, `test:scanner` and `test:camera` |
+| `scripts/` | `check-pnr.mjs`, `check-scanner.mjs`, `check-camera.mjs` and `check-timetable.mjs`, run by `npm run test:pnr`, `test:scanner`, `test:camera` and `test:timetable` |
 
 ## How the pages work
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import random
-from datetime import timedelta
+from datetime import time, timedelta
 
 from argon2 import PasswordHasher
 
@@ -217,6 +217,13 @@ def seed(repo: DemoRepo) -> None:
                            "+46 70 174 06 09", "peter.hallberg@example.com", today(), today() + timedelta(days=2),
                            "Peter Hallberg", "Provkonsult AB", "XYZ 98A")
     repo.add_verify_client("Parking barrier (demo)", ["guests"], "setup", DEMO_GUEST_KEY)
+
+    # A week of issuing at Site North: the next five weekdays. Sami has a card on the way and no time yet, for the desk to place
+    week = [d for d in (today() + timedelta(days=i) for i in range(1, 8)) if d.weekday() < 5]
+    plan = repo.save_schedule(erik_adm, "Site North", name="New cards", place="Reception, Building A1", days=week, opens=time(8), closes=time(16), slot_minutes=10,
+                              breaks=[{"kind": "break", "start": time(9, 30), "end": time(9, 45)}, {"kind": "lunch", "start": time(11, 30), "end": time(12, 30)}])
+    for p, at in ((jon, time(8)), (pia, time(8, 10)), (anna, time(10, 15))):
+        repo.book(erik_adm, plan.id, p.id, week[0], at, f"{repo.name(p.id).split()[0].lower()}@example.com")
 
     repo.requests += [
         Request(repo.next_id(), anna.id, "Access: Technical", "Site North", "Maintenance of the ventilation project", anna.id, created_at=t - timedelta(hours=5)),

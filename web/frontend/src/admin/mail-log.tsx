@@ -12,7 +12,7 @@ type MailLog = {
   set_up: boolean; week: { sent: number; failed: number; no_address: number; not_set_up: number }
   mails: { id: number; at: string; kind: string; status: string; error: string | null; site: string | null; server: string }[]
 }
-const KIND: Record<string, string> = { ticket: "Ticket to a guest", notice: "Card issued, to the person visited", cancelled: "Cancelled visit, to a guest", consent: "Consent, to the card holder", reply: "Answer to a reply about consent", test: "Test mail" }
+const KIND: Record<string, string> = { ticket: "Ticket to a guest", notice: "Card issued, to the person visited", cancelled: "Cancelled visit, to a guest", consent: "Consent, to the card holder", invitation: "Invitation to a booked time", invitation_cancelled: "Booked time cancelled", reply: "Answer to a reply about consent", test: "Test mail" }
 const STATUS: Record<string, string> = { sent: "Sent", failed: "Failed", no_address: "No address", not_set_up: "E-mail not set up" }
 
 export function MailLogPage() {

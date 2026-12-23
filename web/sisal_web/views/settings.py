@@ -130,6 +130,7 @@ class SitePolicyIn(BaseModel):
     issuer_guests: bool | None = None
     host_preregister: bool | None = None
     guest_scan: bool | None = None
+    issuing_schedule: bool | None = None
     guest_max_days: int | None = None
     issuer_zones: list[str] | None = Field(default=None, max_length=50)
 
@@ -483,6 +484,8 @@ class PolicyIn(BaseModel):
     guest_max_days: int = 30                # the longest visit
     host_preregister: bool = True           # employees may pre-register their own guests
     guest_scan: bool = False                # guests are checked in by scanning the ticket, and out by the card
+    issuing_schedule: bool = True           # the desk may plan times for issuing
+    week_start: str | None = Field(default=None, max_length=10)             # left out = unchanged
     consent_gdpr: bool = True               # hand-over needs the holder's consent under the GDPR
     consent_ssl: bool = True                # hand-over needs the holder's consent to security vetting
     issuer_zones: list[str] | None = Field(default=None, max_length=50)     # what issuers may give; left out = unchanged

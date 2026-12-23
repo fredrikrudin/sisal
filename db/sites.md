@@ -7,7 +7,8 @@ Several sites in one installation: each site can have its own settings, zones, b
 | Runs in | Central database, script 27 |
 | Needs | [card_photo](card_photo.md). It runs after [consent_reply](consent_reply.md), but does not use it. **Set `app.actor_id` first**, or the script fails |
 | Same rules in the app | [`web/sisal_web/sites.py`](../web/sisal_web/sites.py) |
-| Next | None |
+| Next | [issuing_schedule](issuing_schedule.md) |
+| Changed later by | [issuing_schedule](issuing_schedule.md): one more setting per site |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f sites.sql
@@ -52,7 +53,7 @@ SELECT set_block(6, 20, true, 'Lost temper at the gate');                -- out 
 
 ## Settings a site can have
 
-`card_order`, `limited_access`, `guest` (is a second person needed?), `issuer_guests`, `host_preregister`, `guest_scan`, `max_days` and `issuer_zones`. Everything else is the same for every site. If the default becomes stricter than a site's own choice, the default wins.
+`card_order`, `limited_access`, `guest` (is a second person needed?), `issuer_guests`, `host_preregister`, `guest_scan`, `max_days` and `issuer_zones`, and `issuing_schedule` from [issuing_schedule](issuing_schedule.md). Everything else is the same for every site. If the default becomes stricter than a site's own choice, the default wins.
 
 ## Rules worth knowing
 

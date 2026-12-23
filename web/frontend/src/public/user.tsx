@@ -1,7 +1,7 @@
 /** The user view: the card holder's own cards, access, requests and door events. All pages read one overview. */
 
 import { useState } from "react"
-import { CreditCard, DoorOpen, Eye, FileCheck, Hourglass, ShieldAlert } from "lucide-react"
+import { CalendarClock, CreditCard, DoorOpen, Eye, FileCheck, Hourglass, ShieldAlert } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -23,6 +23,7 @@ type UserCard = { id: number; card_no: string; design: string; status: string; v
 export type UserOverview = {
   name: string
   cards: UserCard[]
+  card_time: { day: string; week: number; time: string; place: string; site: string } | null       // when to come for a card
   rights: { zone: string; place: string; valid_to: string; mfa: boolean }[]
   requests: { id: number; what: string; place: string; status: string; created_at: string }[]
   events: { at: string; door: string; result: string }[]
@@ -109,6 +110,11 @@ export function UserHome() {
   return (
     <>
       <PageHeader title={`Hello, ${data.name.split(" ")[0]}`} description="Your cards, your access and what is happening with your requests." />
+      {data.card_time && (
+        <Alert className="mb-6"><CalendarClock /><AlertDescription>
+          <span>Your time to get your card is <strong>{new Date(data.card_time.day + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })} at {data.card_time.time}</strong> (week {data.card_time.week}), {data.card_time.place}{data.card_time.place === data.card_time.site ? "" : `, ${data.card_time.site}`}. Bring a passport, national ID card or driving licence.</span>
+        </AlertDescription></Alert>
+      )}
       <ConsentToAnswer cards={data.cards} />
       <GuestsToAnswer />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">

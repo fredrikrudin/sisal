@@ -235,6 +235,7 @@ const SITE_FIELDS: { key: string; label: string; strict?: boolean }[] = [
   { key: "issuer_guests", label: "Issuers may register guests", strict: false },
   { key: "host_preregister", label: "Employees may pre-register their own guests", strict: false },
   { key: "guest_scan", label: "Check guests in and out by scanning", strict: false },
+  { key: "issuing_schedule", label: "Issuing schedule for days when many get their card", strict: false },
   { key: "issuer_enrolment", label: "Issuers may issue enrolment codes for users", strict: false },
   { key: "guest_max_days", label: "Longest visit, days" },
   { key: "issuer_zones", label: "Shared zones that issuers may give" },

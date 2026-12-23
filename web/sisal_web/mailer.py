@@ -5,6 +5,8 @@
     cancelled  to the guest: the host cancelled a visit they had a ticket for
     consent    to whoever gets a card: the full text, and a link to answer it (send_consent). With the option in
                replies.py turned on, it can also be answered by a reply
+    invitation            to someone the desk has booked a time for, with a calendar entry (send_invitation, only when asked)
+    invitation_cancelled  the time is removed, and so is the calendar entry
     reply      the answer to such a reply: saved, or not understood (send_reply_receipt)
 
 Mail is sent after the answer to the browser, so a slow mail server never holds up the desk. Each site can have a mail server
@@ -14,8 +16,11 @@ visit and never stops it. The ticket helps the desk find the visit. It opens no 
 from __future__ import annotations
 
 import io
+import re
 import smtplib
 import ssl
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from email.headerregistry import Address
 from email.message import EmailMessage
 from html import escape
@@ -23,6 +28,7 @@ from urllib.parse import quote
 
 from . import consent, replies
 from .repo import Card, DemoRepo, Visit, last_day
+from .schedule import LOCAL, Booking, Schedule, week_number
 
 
 class NoStartTls(Exception):
@@ -248,3 +254,99 @@ def card_handed_over(r: DemoRepo, person_id: int) -> None:
         send(r, v, "notice")
         if v.mails.get("ticket") != "sent":
             send(r, v, "ticket")
+
+
+# ---- the invitation to a booked time (schedule.py)
+WEEKDAYS = {"sv": ("måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag"),
+            "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")}
+INVITE = {"sv": {"title": "Tid för att få ditt kort", "intro": "Du har fått en tid för att få ditt kort hos {company}.", "when": "När", "where": "Var", "at": "kl.", "week": "vecka",
+                 "bring": "Ta med pass, nationellt id-kort eller körkort. Kom gärna några minuter före.", "off_title": "Din tid är avbokad",
+                 "off": "Din tid för att få ditt kort hos {company} är avbokad. Du behöver inte komma."},
+          "en": {"title": "Your time to get your card", "intro": "You have been given a time to get your card at {company}.", "when": "When", "where": "Where", "at": "at", "week": "week",
+                 "bring": "Bring a passport, national ID card or driving licence. Please come a few minutes early.", "off_title": "Your time is cancelled",
+                 "off": "Your time to get your card at {company} is cancelled. You do not need to come."}}
+
+
+def _ics(b: Booking, day, start, minutes: int, place: str, to: str, sender_addr: str, cancel: bool) -> str:
+    """The calendar entry (RFC 5545). The same UID with a higher SEQUENCE replaces or removes the earlier entry."""
+    text = lambda x: re.sub(r"([\\,;])", r"\\\1", x)
+    utc = lambda t: t.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    at = datetime.combine(day, start, LOCAL)
+    title = " / ".join(INVITE[lang]["title"] for lang in ("sv", "en"))
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SISAL//Issuing schedule//EN", f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT",
+             f"UID:{b.ref}@sisal", f"SEQUENCE:{b.sends}", f"DTSTAMP:{utc(datetime.now(timezone.utc))}", f"DTSTART:{utc(at)}",
+             f"DTEND:{utc(at + timedelta(minutes=minutes))}", f"SUMMARY:{text(title)}", f"LOCATION:{text(place)}",
+             f"ORGANIZER:mailto:{sender_addr}", f"ATTENDEE;RSVP=FALSE:mailto:{to}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}", "END:VEVENT", "END:VCALENDAR"]
+    out = []
+    for line in lines:                                # at most 75 bytes a line; the rest continues after a space
+        part = ""
+        for ch in line:
+            if len((part + ch).encode()) > 74:
+                out.append(part)
+                part = " "
+            part += ch
+        out.append(part)
+    return "\r\n".join(out) + "\r\n"
+
+
+def build_invitation(r: DemoRepo, s: Schedule, b: Booking, to: str, at: tuple, cancel: bool = False) -> EmailMessage:
+    """The mail in both languages, with a calendar entry. at is as Booking.invited_to. It never says whose card it is."""
+    cfg, company, (day, start, minutes, place) = r.smtp_for(s.site), r.card_text.get("company") or "SISAL", at
+    where = place if s.site.casefold() in place.casefold() else f"{place}, {s.site}"
+    m = EmailMessage()
+    m["From"], m["To"] = sender(cfg), to
+    m["Subject"] = " / ".join(INVITE[lang]["off_title" if cancel else "title"] for lang in ("sv", "en"))
+    plain, html = [], []
+    for lang in ("sv", "en"):
+        t = INVITE[lang]
+        rows = [(t["when"], f"{WEEKDAYS[lang][day.weekday()]} {day} ({t['week']} {week_number(day, r.policy['week_start'])}), {t['at']} {start:%H:%M}"), (t["where"], where)]
+        title, intro, outro = t["off_title" if cancel else "title"], t["off" if cancel else "intro"].format(company=company), "" if cancel else t["bring"]
+        plain += [title.upper(), "", intro, "", *(f"{k}: {x}" for k, x in rows), "", *([outro, ""] if outro else [])]
+        table = "".join(f'<tr><td style="padding:4px 16px 4px 0;color:#5b6670">{escape(k)}</td><td style="padding:4px 0;font-weight:600">{escape(x)}</td></tr>' for k, x in rows)
+        html.append(f'<h2 style="font-size:18px">{escape(title)}</h2><p>{escape(intro)}</p><table style="border-collapse:collapse">{table}</table><p>{escape(outro)}</p>')
+    m.set_content("\n".join(plain))
+    m.add_alternative(f'<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#11181f;max-width:480px">{"".join(html)}</div>', subtype="html")
+    m.add_alternative(_ics(b, day, start, minutes, where, to, cfg["from_addr"], cancel), subtype="calendar", params={"method": "CANCEL" if cancel else "REQUEST"})
+    return m
+
+
+def _send_about_time(r: DemoRepo, s: Schedule, b: Booking, at: tuple, cancel: bool) -> str:
+    """Send one mail about a time. The outcome is kept on the page Sent e-mail, without the address."""
+    error, cfg = None, r.smtp_for(s.site)
+    try:
+        if not cfg.get("host"):
+            out = "not_set_up"
+        elif not (to := r.booking_email(b)):
+            out = "no_address"
+        else:
+            m = build_invitation(r, s, b, to, at, cancel)
+            with connect(cfg, r.smtp_password(s.site)) as srv:
+                srv.send_message(m)
+            out = "sent"
+    except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
+        out, error = "failed", reason(e)
+    r.log_mail("invitation_cancelled" if cancel else "invitation", out, error, s.site)
+    return out
+
+
+def send_invitation(r: DemoRepo, s: Schedule, b: Booking) -> None:
+    """After start_invitation(). A booking that is removed or gets another address meanwhile gets its cancellation from here,
+    since whoever removed it could not know that the mail would arrive."""
+    sent, at = replace(b), (b.day, b.start, b.minutes, s.place)
+    out = _send_about_time(r, s, sent, at, cancel=False)
+    with r._lock:
+        kept = s in r.schedules and b in s.bookings and b.email_enc == sent.email_enc
+        if kept:
+            b.invite = out
+            if out == "sent":
+                b.invited_to = at
+        else:
+            sent.invited_to = at
+    if not kept and out == "sent":
+        cancel_invitation(r, s, sent)
+
+
+def cancel_invitation(r: DemoRepo, s: Schedule, b: Booking) -> None:
+    """Tell the person that the time they were sent is cancelled. b is the booking as it was."""
+    if r.must_cancel(b):
+        _send_about_time(r, s, replace(b, sends=b.sends + 1), b.invited_to, cancel=True)

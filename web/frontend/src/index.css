@@ -117,5 +117,13 @@
   .sisal-print { display: block; }
   .sisal-print-page { width: 53.98mm; height: 85.6mm; overflow: hidden; break-after: page; page-break-after: always; }
   .sisal-print-page:last-child { break-after: auto; page-break-after: auto; }
+  @page plan { size: A4; margin: 14mm; }        /* the issuing schedule, one page or more for each day */
+  .sisal-print-plan { page: plan; font: 11pt/1.4 Arial, sans-serif; color: black; }
+  .sisal-print-plan section { break-after: page; }
+  .sisal-print-plan section:last-child { break-after: auto; }
+  .sisal-print-plan h1 { font-size: 16pt; font-weight: 700; }
+  .sisal-print-plan table { width: 100%; margin-top: 5mm; border-collapse: collapse; }
+  .sisal-print-plan th, .sisal-print-plan td { padding: 1.5mm 2mm; border-bottom: 0.3mm solid #999; text-align: left; }
+  .sisal-print-plan tr { break-inside: avoid; }
   .sisal-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
