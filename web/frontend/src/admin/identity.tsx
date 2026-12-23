@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { fmtDate, useApi } from "@/lib/use-api"
 import { PERSON_KIND } from "@/shared/bits"
 import { CardFront, type CardLayout } from "@/shared/id-card"
+import { LicenceCheck } from "./licence"
 
 type Identity = {
   photo: string | null
@@ -71,6 +72,7 @@ export function IdentityCheck({ personId }: { personId: number }) {
         Compare the face with the photo, and the name and birth date with their ID document. Ask for something only they know, such as their company or old card number.
         {d.photo_status === "new" && " Their new photo is still waiting for review."}
       </p>
+      <LicenceCheck personId={personId} />
     </section>
   )
 }

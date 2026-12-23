@@ -250,6 +250,7 @@ class PolicyIn(BaseModel):
     second_approver_guests: bool = True     # a second person approves a guest's card and access
     guest_max_days: int = 30                # the longest visit
     host_preregister: bool = True           # employees may pre-register their own guests
+    guest_scan: bool = False                # guests are checked in by scanning the ticket, and out by the card
     consent_gdpr: bool = True               # hand-over needs the holder's consent under the GDPR
     consent_ssl: bool = True                # hand-over needs the holder's consent to security vetting
     log_retention_months: int | None = None # how long the security log is kept; left out = unchanged

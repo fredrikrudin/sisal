@@ -192,6 +192,11 @@ class RateLimiter:
         self.limit, self.window = limit, window
         self._hits: dict[str, deque] = defaultdict(deque)
 
+    def full(self, key: str) -> bool:
+        """Is the limit reached? Counts nothing. For limits where only some attempts count."""
+        t, q = time.monotonic(), self._hits[key]
+        return sum(t - x <= self.window for x in q) >= self.limit
+
     def hit(self, key: str) -> bool:
         """Count one attempt. False means too many: refuse it."""
         t, q = time.monotonic(), self._hits[key]

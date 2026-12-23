@@ -118,6 +118,12 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 
 **A change to the personnummer rules:** both `personnummer.py` and `frontend/src/lib/personnummer.ts`, and a case in `tests/personnummer_vectors.json`, which tests both.
 
+## Scanning at the desk
+
+A USB scanner types like a keyboard. `lib/scanner.ts` listens for fast typing on the whole window, reads the code and takes the text out of the field again. `ScannerProvider` in `admin/scan.tsx` decides what the code is for: an open identity check gets a driving licence, everything else gets an answer on the Scan page or in a dialog. A dialog that opens from an answer must call `setBusy(true)`, so that the next scan cannot replace a form someone is filling in.
+
+A scan never changes anything by itself. It finds a card or a visit, and the ordinary buttons and rules take over.
+
 ## Tests
 
 From `web/`:
@@ -125,6 +131,7 @@ From `web/`:
 ```bash
 python -m pytest -q tests                 # rules and security, on demo data
 (cd frontend && npm run test:pnr)         # the personnummer rules in the browser code
+(cd frontend && npm run test:scanner)     # reading scans, and the scanner test
 (cd frontend && npm run lint && npm run build)
 ```
 

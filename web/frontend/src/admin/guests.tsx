@@ -134,7 +134,7 @@ function RegisterDialog({ list, again, onClose, onDone }: { list: GuestList; aga
 }
 
 /** A pre-registered guest is at the desk. */
-function ArrivedDialog({ visit: v, onClose, onDone }: { visit: Visit; onClose: () => void; onDone: (v: Visit) => void }) {
+export function ArrivedDialog({ visit: v, onClose, onDone }: { visit: Visit; onClose: () => void; onDone: (v: Visit) => void }) {
   const [plate, setPlate] = useState(v.vehicle?.plate ?? "")
   const [err, setErr] = useState<string | null>(null)
   async function arrived() {
@@ -158,7 +158,7 @@ function ArrivedDialog({ visit: v, onClose, onDone }: { visit: Visit; onClose: (
 }
 
 /** Ends a visit. Asks for the card when the guest has one. */
-function CheckOutDialog({ visit: v, onClose, onDone }: { visit: Visit; onClose: () => void; onDone: () => void }) {
+export function CheckOutDialog({ visit: v, onClose, onDone }: { visit: Visit; onClose: () => void; onDone: () => void }) {
   const [err, setErr] = useState<string | null>(null)
   const hasCard = v.card?.status === "active"
   async function end(card_returned: boolean) {
