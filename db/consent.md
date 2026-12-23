@@ -45,6 +45,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f consent.sql
 - **The trigger `trg_consent` on `issued_card` is the rule.** A card cannot become `active` while a required part is missing, whichever function is used.
 - **Answers and texts are never changed.** A new answer is a new row, and the last one counts. Two noes after a yes is a withdrawal.
 - **A withdrawal does not end the card.** An admin decides, with help of `consent_to_follow_up`.
+- `card_consent.how` gets the value `reply` in [consent_reply](consent_reply.md), for answers by e-mail.
 - A link works until the card ends, so a guest without a sign-in can also withdraw.
 - Cards that were handed over before this script have no answer. They keep working.
 - The answers are deleted with the card. For guests that is `delete_old_guests()`.
