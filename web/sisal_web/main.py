@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import auth
+from . import auth, replies
 from .config import Settings
 from .crypto import KeyRing
 from .repo import DemoRepo
@@ -37,9 +37,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Run the hourly jobs and the copy of the security log for as long as the app runs."""
         app.state.repo.log("system", "SISAL started", s.mode, category="system")
         app.state.log_copy.start()
-        job = asyncio.create_task(_clean_up(app))
+        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app))]
         yield
-        job.cancel()
+        for job in jobs:
+            job.cancel()
         app.state.repo.log("system", "SISAL stopped", category="system")
         await asyncio.to_thread(app.state.log_copy.stop)
 
@@ -103,6 +104,7 @@ async def _clean_up(app: FastAPI) -> None:
     repo = app.state.repo
     jobs = (("Old guest details could not be deleted", repo.delete_old_guests), ("Old pictures could not be deleted", repo.delete_old_photos),
             ("Old log entries could not be deleted", repo.delete_old_log),
+            ("Old references for consent by e-mail could not be deleted", repo.delete_old_reply_refs),
             ("The security log could not be checked", lambda: _check_log(repo)))
     while True:
         for problem, job in jobs:
@@ -111,6 +113,16 @@ async def _clean_up(app: FastAPI) -> None:
             except Exception:
                 log.exception(problem)
         await asyncio.sleep(3600)
+
+
+async def _read_replies(app: FastAPI) -> None:
+    """Every two minutes: read the replies about consent, when that option is on."""
+    while True:
+        await asyncio.sleep(120)
+        try:
+            await asyncio.to_thread(replies.check, app.state.repo)
+        except Exception:
+            log.exception("Replies about consent could not be read")
 
 
 def _check_log(repo) -> None:

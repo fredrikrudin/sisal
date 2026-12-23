@@ -765,7 +765,7 @@ def consent_text(card_id: int, request: Request, c: Caller = Depends(admin_calle
     r = request.app.state.repo
     card = _card_action(lambda: _consent_card(r, card_id, c.account))
     v = r.open_visit(card.person_id)
-    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card), "email": r.visit_contacts(v)["guest_email"] if v else None,
+    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card), "reply": r.reply_wait(card), "email": r.visit_contacts(v)["guest_email"] if v else None,
             "text": {lang: r.consent_text(card, lang) for lang in consent.LANGS}}
 
 

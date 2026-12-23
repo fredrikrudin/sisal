@@ -1795,3 +1795,181 @@ def test_passports_and_licences_share_the_limit_on_wrong_numbers(app):
     assert post("passport", _mrz(state="NOR", birth="811218", optional="")).json() == {"result": "other"}
     assert post("licence", "8112189876").json() == {"result": "other"}
     assert post("passport", _mrz()).status_code == post("licence", "8504122386").status_code == 429
+
+
+# ------------------------------------------------------- consent by replying to an e-mail
+GDPR_SV, SSL_SV = "Jag samtycker till att mina personuppgifter behandlas", "Jag samtycker till registerkontroll och särskild personutredning"
+GDPR_EN, SSL_EN = "I consent to my personal data being processed", "I consent to a register check and a special personal investigation"
+
+
+@pytest.mark.parametrize("text, answer", [
+    (f"{GDPR_SV}\n{SSL_SV}", ("sv", True, True)),
+    (f"Hej!\n\n{GDPR_SV.upper()}.\n\nMed vänlig hälsning\nOmar Haddad\n070-123 45 67", ("sv", True, False)),
+    (f"{SSL_EN}\nSent from my iPhone", ("en", False, True)),
+    ("I consent to a register check and a\nspecial personal investigation", ("en", False, True)),          # broken by the mail program
+    ("Jag samtycker inte", ("sv", False, False)), ("I withdraw my consent.", ("en", False, False)),
+    (f"{GDPR_SV}\n\nDen ons 23 dec. 2026 kl 13:00 skrev SISAL <\nsisal@example.com>:\n> ##- Svara\n> {SSL_SV}", ("sv", True, False)),
+    (f"{GDPR_EN}\n\nFrom: SISAL\nSubject: x\n\n{SSL_EN}", ("en", True, False)),                               # the quoted mail never counts
+    ("", None), ("Ja", None), ("Jag samtycker", None), ("Yes, I consent to everything", None),
+    (f"##- Svara ovanför den här raden\n{GDPR_SV}", None), (f"> {GDPR_SV}", None),
+    (f"{GDPR_SV}\nmen bara till maj", None), (f"Jag vill inte säga att:\n{GDPR_SV}", None),
+    (f"{GDPR_SV}\nJag samtycker inte", None), (f"{GDPR_SV}\nMvh Omar\nPS Jag samtycker bara i år", None),
+    (f"{GDPR_SV}?", None), ("Jag är på semester till den 7 januari.", None)])
+def test_only_whole_clear_sentences_are_a_consent(text, answer):
+    from sisal_web.replies import read_answer
+    assert read_answer(text) == answer
+
+
+class _Inbox:
+    """A mailbox that behaves like imaplib, for the parts that replies.py uses."""
+    capabilities = ("IMAP4REV1", "UIDPLUS")
+
+    def __init__(self): self.mails, self.flagged, self.n = {}, set(), 0
+    def add(self, raw): self.n += 1; self.mails[str(self.n).encode()] = raw
+    def shutdown(self): pass
+
+    def uid(self, command, *a):
+        if command == "SEARCH":
+            return "OK", [b" ".join(k for k, m in self.mails.items() if a == ("ALL",) or (b"SISAL-" in m and k not in self.flagged))]
+        if command == "FETCH":
+            return "OK", [(b"1 (BODY[]", self.mails[a[0]]), b")"]
+        if command == "STORE" and "Flagged" in a[2]:
+            self.flagged.add(a[0])
+        if command == "EXPUNGE":
+            del self.mails[a[0]]
+        return "OK", [b""]
+
+
+@pytest.fixture
+def by_reply(app, monkeypatch):
+    """Omar's printed card, consent by reply turned on, and mail servers that only collect. ask() sends the consent mail and
+    returns it; reply() puts an answer to it in the mailbox and reads the mailbox."""
+    from types import SimpleNamespace
+    from sisal_web import mailer, replies
+    c, h, card = _omars_card(app)
+    repo, sent, inbox = app.state.repo, [], _Inbox()
+
+    class Server:
+        """A mail server that only collects."""
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def send_message(self, m): sent.append(m)
+    monkeypatch.setattr(mailer, "connect", lambda cfg, pw: Server())
+    monkeypatch.setattr(replies, "connect", lambda cfg, pw: inbox)
+    repo.smtp |= {"host": "mail.example.com", "from_addr": "sisal@example.com"}
+    cfg = {"enabled": True, "address": "samtycke@example.com", "host": "imap.example.com", "username": "samtycke", "password": "S3cret-pw", "valid_days": 14}
+    assert c.post("/api/settings/consent-mail", json=cfg, headers=h).status_code == 200
+
+    def ask():
+        assert c.post(f"/api/admin/cards/{card.id}/consent/mail", json={"to": "omar@example.com"}, headers=h).json() == {"status": "sent"}
+        return sent.pop()
+
+    def reply(mail, text, sender="Omar Haddad <Omar@example.com>", subject=None, html=False, **headers):
+        from email.message import EmailMessage
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"] = sender, mail["Reply-To"], subject or f"SV: {mail['Subject']}"
+        for k, v in headers.items():
+            m[k.replace("_", "-")] = v
+        m.set_content(text, subtype="html" if html else "plain")
+        inbox.add(m.as_bytes())
+        return {k: v for k, v in replies.check(repo).items() if v}
+    return SimpleNamespace(c=c, h=h, card=card, repo=repo, sent=sent, inbox=inbox, ask=ask, reply=reply, cfg=cfg)
+
+
+def test_consent_by_replying_to_an_email(by_reply):
+    """The mail holds no personal data, a clear reply is saved with date and text, and the reply is deleted."""
+    x = by_reply
+    mail = x.ask()
+    text, html = mail.get_body(("plain",)).get_content(), mail.get_body(("html",)).get_content()
+    assert mail["Reply-To"] == "samtycke@example.com" and mail["From"].endswith("<sisal@example.com>") and str(mail["Subject"]).isascii()
+    assert not any(w in str(mail["Subject"]) + text + html for w in ("Omar", "Haddad", x.card.card_no))
+    assert GDPR_SV in text and "mailto:samtycke@example.com?subject=" in html and "säkerhetsskyddslagen (2018:585)" in text
+    waiting = x.c.get(f"/api/admin/cards/{x.card.id}/consent").json()["reply"]
+    assert waiting["sent_at"] and waiting["unclear"] == 0
+    assert x.reply(mail, f"{GDPR_SV}\n{SSL_SV}\n\nMvh Omar\n\n{text}") == {"saved": 1}
+    a = x.card.consents[-1]
+    assert a["gdpr"] and a["ssl"] and a["how"] == "reply" and a["witness"] is None and a["at"] and a["text"]["title"] == "Samtycke för ditt kort"
+    assert not x.inbox.mails and x.c.get(f"/api/admin/cards/{x.card.id}/consent").json()["reply"] is None
+    receipt = x.sent.pop()
+    assert receipt["To"] == "Omar@example.com" and "återkalla" in receipt.get_body(("plain",)).get_content() and "Omar" not in receipt.get_body(("plain",)).get_content()
+    ref = str(mail["Subject"]).split("SISAL-")[1]
+    assert not any(s in repr(x.repo.audit) + repr(x.repo.mail_log) + repr(x.card) for s in ("omar@example.com", "Omar@example.com", ref))
+    assert _hand_over(x.c, x.h, x.card).status_code == 200
+    # the same mail also withdraws, but can never say yes again
+    assert x.reply(mail, GDPR_SV) == {"unclear": 1} and x.repo.consent_state(x.card)["status"] == "given"
+    assert x.reply(receipt, "Jag återkallar mitt samtycke") == {"saved": 1} and x.repo.consent_state(x.card)["status"] == "withdrawn"
+    n = len(x.card.consents)
+    assert x.reply(receipt, "Jag återkallar mitt samtycke") == {"saved": 1} and len(x.card.consents) == n      # nothing new to save
+
+
+def test_replies_that_are_not_a_consent(by_reply):
+    """A wrong sender, a wrong or old reference, an automatic reply and an unclear one save nothing."""
+    from datetime import timedelta
+    x = by_reply
+    mail = x.ask()
+    yes = f"{GDPR_SV}\n{SSL_SV}"
+    assert x.reply(mail, yes, sender="someone@example.com") == {"unknown": 1}
+    assert x.reply(mail, yes, sender="omar@example.com, someone@example.com") == {"unknown": 1}
+    assert x.reply(mail, yes, subject="Samtycke / Consent SISAL-" + "0" * 20) == {"unknown": 1}
+    assert x.reply(mail, yes, Auto_Submitted="auto-replied") == {"automatic": 1} and not x.sent
+    assert x.reply(mail, yes, Precedence="bulk") == {"automatic": 1}
+    for i in range(3):
+        assert x.reply(mail, "Vad betyder detta?") == {"unclear": 1}
+    assert len(x.sent) == 2 and "Inget samtycke har sparats" in x.sent[0].get_body(("plain",)).get_content()      # no endless exchange
+    assert x.c.get(f"/api/admin/cards/{x.card.id}/consent").json()["reply"]["unclear"] == 3
+    assert not x.card.consents and not x.inbox.mails and _hand_over(x.c, x.h, x.card).status_code == 400
+    x.card.reply_refs[-1]["yes_until"] -= timedelta(days=15)
+    assert x.reply(mail, yes) == {"unclear": 1} and not x.card.consents                                          # too late
+    second = x.ask(); x.sent.clear()
+    assert x.reply(second, f"<html><head><style>p{{}}</style></head><body><div>{GDPR_EN}</div><blockquote>{SSL_EN}</blockquote></body></html>", html=True) == {"saved": 1}
+    assert x.repo.consent_state(x.card)["status"] == "partly"
+
+
+def test_a_later_answer_beats_an_older_mail(by_reply):
+    """Someone who has said no on the page does not get a yes from a mail that was on its way."""
+    x = by_reply
+    mail = x.ask()
+    _consent(x.c, x.h, x.card.id, gdpr=False, ssl=False)
+    assert x.reply(mail, f"{GDPR_SV}\n{SSL_SV}") == {"unclear": 1} and x.repo.consent_state(x.card)["status"] == "declined"
+    x.card.status = "ended"
+    assert x.reply(mail, "Jag samtycker inte") == {"unknown": 1}
+    x.repo.delete_old_reply_refs()
+    assert x.card.reply_refs == []
+
+
+def test_other_mail_in_the_mailbox_is_left_alone(by_reply, monkeypatch):
+    """Mail without a reference stays, and one that SISAL cannot handle is flagged and does not stop the next."""
+    from sisal_web import install, replies
+    x = by_reply
+    x.inbox.add(b"From: a@example.com\r\nSubject: Lunch?\r\n\r\nHi")
+    x.inbox.add(b"From: a@example.com\r\nSubject: SISAL-projektet\r\n\r\nHi")
+    assert replies.check(x.repo) == {"saved": 0, "unclear": 0, "automatic": 0, "unknown": 0} and len(x.inbox.mails) == 2
+    t = install.reply_test(x.repo.reply_mail, "pw")
+    assert t["status"] == "warn" and "1 other mails" in t["detail"]
+    real = replies.read_answer
+    monkeypatch.setattr(replies, "read_answer", lambda t: 1 / 0)
+    assert x.reply(x.ask(), GDPR_SV) == {} and len(x.inbox.flagged) == 1 and "flagged" in x.repo.reply_status["error"]
+    monkeypatch.setattr(replies, "read_answer", real)
+    assert x.reply(x.ask(), GDPR_SV) == {"saved": 1} and len(x.inbox.mails) == 3
+
+
+def test_consent_by_reply_is_an_option(app, monkeypatch):
+    """Off from the start, only for admins with the setup right, and the password never comes back."""
+    from sisal_web import replies
+    monkeypatch.setattr(replies, "connect", lambda *a: pytest.fail("must not connect"))
+    c, csrf = _admin(app)
+    h, url, repo = {"X-CSRF-Token": csrf}, "/api/settings/consent-mail", app.state.repo
+    cfg = {"enabled": True, "address": "samtycke@example.com", "host": "imap.example.com", "username": "samtycke", "password": "S3cret-pw"}
+    assert c.get(url).json()["enabled"] is False and replies.check(repo) is None
+    assert c.post(url + "/check", headers=h).status_code == 400
+    assert c.post(url, json=cfg, headers=h).status_code == 400                                # nothing can be sent yet
+    repo.smtp |= {"host": "mail.example.com", "from_addr": "sisal@example.com"}
+    assert c.post(url, json={**cfg, "password": None}, headers=h).status_code == 400
+    assert c.post(url, json={**cfg, "security": "none"}, headers=h).status_code == 422
+    r = c.post(url, json=cfg, headers=h)
+    assert r.json()["enabled"] and r.json()["password_set"] and "S3cret-pw" not in r.text + c.get(url).text and repo.reply_password() == "S3cret-pw"
+    assert c.post(url, json={**cfg, "password": None}, headers=h).status_code == 200          # an empty field keeps it
+    assert c.post(url, json={**cfg, "password": None, "host": "other.example.com"}, headers=h).status_code == 400
+    assert c.post(url, json={**cfg, "enabled": False}, headers=h).json()["enabled"] is False and replies.check(repo) is None
+    ic, ih = _issuer(app)
+    assert ic.get(url).status_code == 403 and ic.post(url, json=cfg, headers=ih).status_code == 403

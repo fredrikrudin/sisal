@@ -83,6 +83,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `install.py` | Installation check, and the database and e-mail tests |
 | `mailer.py` | The ticket to a guest, the notice to the person they visit, and the consent for a card |
 | `consent.py` | The texts: consent for a card, and what everyone reads at their first sign-in. Change `VERSION` with the text |
+| `replies.py` | Consent by replying to an e-mail: reads the mailbox, and decides which replies count |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
@@ -95,7 +96,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Nobody acts for themselves.** Every approval, hand-over and grant compares `admin.person_id` with the person and with whoever asked.
 - **Issuers** are admins with a narrower role. A new admin function must either use `full_admin_caller` or check `in_scope()`.
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
-- **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. Never change an earlier answer.
+- **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
