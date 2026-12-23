@@ -59,8 +59,8 @@ def test_me_lists_the_sites(erik, maja):
 def test_site_admin_finds_own_people_only(app, maja):
     names = {p["name"] for p in maja.get("/api/admin/people").json()}
     assert {"Omar Haddad", "Lisa Berg", "Maja Ström"} <= names and "Pia Nordin" not in names and "Jonas Ek" not in names
-    assert maja.get("/api/admin/people", q="198504122386").json() == []          # Anna, by personnummer: no answer at all
-    assert maja.get("/api/admin/people", q="S-1-5-21-1004336348-1177238915-682003330-1105").json() == []
+    assert maja.post("/api/admin/people/search", {"q": "198504122386"}).json() == []          # Anna, by personnummer: no answer at all
+    assert maja.post("/api/admin/people/search", {"q": "S-1-5-21-1004336348-1177238915-682003330-1105"}).json() == []
 
 
 def test_visitor_is_shown_limited(app, maja):

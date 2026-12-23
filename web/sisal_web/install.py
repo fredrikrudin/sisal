@@ -120,13 +120,13 @@ def smtp_test(cfg: dict, password: str | None, to: str | None = None, timeout: f
     """Connects with a verified TLS certificate, signs in, and sends one test mail if asked."""
     if not cfg.get("host"):
         return _check("smtp", "E-mail", "SMTP server", WARN, "Not set up", "Set the server under Settings > E-mail")
-    from .mailer import NoStartTls, connect
+    from .mailer import NoStartTls, connect, sender
     steps = ["TLS" if cfg["security"] == "tls" else "STARTTLS"] + (["signed in"] if cfg.get("username") else [])
     try:
         with connect(cfg, password, timeout) as srv:
             if to:
                 m = EmailMessage()
-                m["From"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>'
+                m["From"] = sender(cfg)
                 m["To"], m["Subject"] = to, "SISAL test mail"
                 m.set_content("This is a test from the SISAL installation check. No action is needed.")
                 srv.send_message(m)

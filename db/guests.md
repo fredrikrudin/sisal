@@ -53,7 +53,7 @@ desk:  register_guest() ──────────────────�
 - **Two people.** A guest registered at the desk needs a second person to approve. When the host pre-registered the guest, the host counts as the one who ordered the card, so the desk can approve it alone. If the desk admin *is* the host, someone else must approve.
 - The host's acknowledgement is a record. It does not replace the approval. A host who answers that they do not know the guest stops the card from being printed and handed over.
 - Parking needs a number plate, and a number plate needs parking.
-- At check-out, a card that is not given back is ended as `lost`, which sends it first in the queue to the doors.
+- At check-out, a card that is not given back is ended as `lost`, which sends it first in the queue to the doors. The same goes for an overdue guest whose card the nightly job has already ended as `expired`: at check-out it becomes `returned` or `lost`.
 - A guest has one open visit at a time. A visit cannot be rewritten or extended: end it and register a new one.
 - The ticket code only helps the desk find the visit. It opens nothing.
 

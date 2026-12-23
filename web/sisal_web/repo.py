@@ -46,6 +46,16 @@ def today() -> date:
     return now().astimezone(LOCAL).date()
 
 
+def is_directory_id(text: str) -> bool:
+    """Is this search text a SID or a GUID?"""
+    return text.strip().upper().startswith("S-1-") or bool(re.fullmatch(r"\{?[0-9a-fA-F-]{32,36}\}?", text.strip()))
+
+
+def is_pnr(text: str) -> bool:
+    """Is this search text meant as a personnummer? Ten digits or more, and not a directory account."""
+    return sum(c.isdigit() for c in text) >= 10 and not is_directory_id(text)
+
+
 def clean_phone(text: str | None, whose: str) -> str:
     """A phone number with single spaces. Raises ValueError, naming whose number it is."""
     t = " ".join((text or "").split())
@@ -254,6 +264,7 @@ class Request:
     cost_center: str | None = None
     created_at: datetime = field(default_factory=now)
     days: int = 180                   # how long the access lasts once approved
+    ends_with_card: bool = False      # asked for by an issuer: never outlasts the person's card
 
 
 @dataclass
@@ -366,6 +377,7 @@ class DemoRepo(SiteRules):
         # Consent by replying to an e-mail (replies.py): one address and mailbox for the whole installation
         self.reply_mail: dict = {"enabled": False, "address": None, "host": None, "port": 993, "security": "tls", "username": None,
                                  "password_enc": None, "valid_days": 14}
+        self.reply_skip: tuple = (None, set())          # the mailbox, and the ids of mails in it that are not for SISAL
         self.reply_status: dict = {"checked_at": None, "error": None, "saved": 0, "unclear": 0, "automatic": 0, "unknown": 0}
         self.dashboard_prefs: dict[int, list[str]] = {}   # account id -> security dashboard panels, in order
         self.dashboard_defaults: dict[str, list[str]] = {}  # role -> panels; empty = built-in default
@@ -424,13 +436,20 @@ class DemoRepo(SiteRules):
         text = text.strip()
         if not text:
             return list(self.people.values())
-        if text.upper().startswith("S-1-") or re.fullmatch(r"\{?[0-9a-fA-F-]{32,36}\}?", text):
+        if is_directory_id(text):
             return self.find_by_directory_id(text)
-        if sum(c.isdigit() for c in text) >= 10:      # a personnummer: must be valid, then exact match only
+        if is_pnr(text):                              # a personnummer: must be valid, then exact match only
             p = self.find_by_pnr(text)                  # PersonnummerError says what is wrong
             return [p] if p else []
         t = text.lower()   # names are encrypted, so name search decrypts in memory (small sets only)
         return [p for p in self.people.values() if t in self.name(p.id).lower()]
+
+    def guesses_hidden_digits(self, admin: Account, text: str) -> bool:
+        """Does the text look like the masked personnummer of somebody at the admin's sites? For a search that found nobody."""
+        if not is_pnr(text):
+            return False
+        masked = parse_pnr(text).masked
+        return any(p.pnr_enc and self.in_scope(admin, p.id) and self.pnr_masked(p.id) == masked for p in self.people.values())
 
     def read_pnr(self, reader: Account, person_id: int, reason: str) -> str:
         """One person at a time, with a reason, always logged (read_personnummer in the SQL)."""
@@ -566,7 +585,7 @@ class DemoRepo(SiteRules):
         return [c for c in self.cards if c.person_id == person_id]
 
     def rights_of(self, person_id: int) -> list[Right]:
-        """The person's access that has not ended."""
+        """The person's access that has not ended. Someone who is blocked keeps it, so check blocked_at() too."""
         return [r for r in self.rights if r.person_id == person_id and r.valid_to > now()]
 
     def requests_of(self, person_id: int) -> list[Request]:
@@ -647,6 +666,11 @@ class DemoRepo(SiteRules):
         if approve and self.blocked_at(r.person_id, r.place):
             raise PermissionError("The person is blocked there")
         ends = self.access_end(r.person_id, r.days) if approve else None      # refuses a guest whose visit is over
+        if approve and r.ends_with_card:
+            until = self.card_until(r.person_id)         # the card may have changed since the issuer asked
+            if not until:
+                raise PermissionError("The person has no card any more. Access from an issuer ends with the card")
+            ends = min(ends, until)
         r.status, r.decided_by = ("approved" if approve else "denied"), admin.person_id
         if approve:
             zone = r.what.split(":", 1)[-1].strip()
@@ -754,6 +778,16 @@ class DemoRepo(SiteRules):
         if not self.logo:
             return None
         return data_url(self.logo.card_white if self.branding["card_style"] == "white" else self.logo.card)
+
+    def end_expired_cards(self, person_id: int | None = None) -> int:
+        """End the cards whose last day has passed, also those that were never handed over: they would otherwise stand in the
+        way of a new card. main.py runs it every hour, and an order runs it for that person. The same as
+        end_expired_cards() in issued_cards.sql. Returns how many."""
+        old = [c for c in self.cards if c.status != "ended" and c.valid_to <= now() and person_id in (None, c.person_id)]
+        for c in old:
+            c.status, c.end_reason = "ended", "expired"
+            self.log("system", "card ended (expired)", c.card_no, category="system", site=self._home(c.person_id))
+        return len(old)
 
     def scan(self, qr_ref: str) -> dict:
         """scan_card(): active or not, card number and zones right now. Never name, photo or reason."""
@@ -865,7 +899,12 @@ class DemoRepo(SiteRules):
         """The visit a guest's card was issued for, while the guest has not been checked out. Only for a card that has
         been handed over: before that the guest is still on the way in."""
         v = next((v for v in self.visits if v.id == c.visit_id), None)
-        return v if v and c.status == "active" and v.ended_at is None else None
+        return v if v and v.ended_at is None and self.with_guest(c) else None
+
+    @staticmethod
+    def with_guest(c: Card) -> bool:
+        """Does the holder still have this card? Also when it expired: an overdue guest must give it back."""
+        return c.status == "active" or (c.end_reason == "expired" and c.handed_over_by is not None)
 
     def scan_ticket(self, code: str, admin: Account) -> Visit:
         """The visit behind a scanned ticket. It only finds the visit: guest_arrived() still decides whether the guest
@@ -1370,6 +1409,7 @@ class DemoRepo(SiteRules):
             raise ValueError("At most 5 levels fit on the card")
         if not 1 <= years <= 5:
             raise ValueError("A driver permit is valid 1 to 5 years")
+        self.end_expired_cards(person_id)
         if any(c.person_id == person_id and c.kind == "permit" and c.permit["owner"] == owner
                and c.status in ("ordered", "approved", "produced") for c in self.cards):
             raise ValueError("A driver permit from there is already on its way")
@@ -1711,9 +1751,9 @@ class DemoRepo(SiteRules):
         return ["Standard"] + [d["name"] for d in self.designs if d["type"] != "permit"]
 
     def card_until(self, person_id: int) -> datetime | None:
-        """The latest end of a card the person has, or has on its way."""
+        """The latest end of a card the person has, or has on its way. None when no such card is valid any more."""
         ends = [c.valid_to for c in self.cards if c.person_id == person_id and c.kind == "id"
-                and c.status in ("ordered", "approved", "produced", "active")]
+                and c.status in ("ordered", "approved", "produced", "active") and c.valid_to > now()]
         return max(ends) if ends else None
 
     def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None, days: int | None = None,
@@ -1752,6 +1792,9 @@ class DemoRepo(SiteRules):
         note = (note or "").strip() or None
         if (report_security or hold) and (not note or len(note) < 10):
             raise ValueError("Write in the note what happened (at least 10 characters)")
+        if p.org_id and self.orgs[p.org_id].agreement_ends <= now():
+            raise ValueError("The partner agreement has ended. The card would not be valid")
+        self.end_expired_cards(person_id)
         if any(c.person_id == person_id and c.kind == "id" and c.status in ("ordered", "approved", "produced") for c in self.cards):
             raise ValueError("A card is already on its way for this person")
         photo = None
@@ -1817,11 +1860,11 @@ class DemoRepo(SiteRules):
             until = self.card_until(person_id)
             if not until:
                 raise ValueError("Issue a card first. Access from an issuer ends with the card")
+            ends = min(ends, until)
             days = max(1, min(days, (until - now()).days))
-            ends = self.access_end(person_id, days)
         if self.is_issuer(admin) and self.policy_for(self.site_of(place))["second_approver_guests" if guest else "second_approver_access"]:
             q = Request(self.next_id(), person_id, f"Access: {zone}", place, f"Given at the desk by {admin.username}",
-                        admin.person_id, days=days)
+                        admin.person_id, days=days, ends_with_card=not guest)
             self.requests.append(q)
             self.log(admin.username, "access asked for (second approver)", f"{zone}, {place}, {days} days", site=self.site_of(place))
             return {"status": "pending", "request_id": q.id, "days": days}
@@ -1894,7 +1937,7 @@ class DemoRepo(SiteRules):
     def parking_allowed(self, v: Visit) -> bool:
         """May the guest's car be parked at the site right now?"""
         return bool(v.plate_enc and self.visit_status(v) == "on_site" and v.host_answer != "denied"
-                    and not self.people[v.person_id].blocked and any(r.zone == PARKING for r in self.rights_of(v.person_id)))
+                    and not self.blocked_at(v.person_id, v.site) and any(r.zone == PARKING for r in self.rights_of(v.person_id)))
 
     @staticmethod
     def _zone_of(q: Request) -> str:
@@ -2003,7 +2046,7 @@ class DemoRepo(SiteRules):
             h = self.people.get(host_person_id)
             if not h or h.kind == "guest" or not self.in_scope(admin, host_person_id):
                 raise LookupError("No such person to visit")
-            if h.blocked:
+            if self.blocked_at(h.id, site):
                 raise PermissionError("The person to visit is blocked")
             host_name = self.name(host_person_id)
         if any(z not in self.grantable_zones(admin, site) for z in zones):
@@ -2039,7 +2082,7 @@ class DemoRepo(SiteRules):
             raise PermissionError("Issuers cannot register guests here (setting is off)")
         if v.arrived_at or v.ended_at:
             raise LookupError("The guest is not waiting to arrive")
-        if self.blocked_at(v.person_id, v.site) or self.people[v.host_person_id].blocked:
+        if self.blocked_at(v.person_id, v.site) or self.blocked_at(v.host_person_id, v.site):
             raise PermissionError("The guest or the person visited is blocked")
         if v.first_day > today():
             raise ValueError(f"The visit starts {v.first_day}")
@@ -2063,10 +2106,11 @@ class DemoRepo(SiteRules):
             raise LookupError("The visit has already ended")
         had_card = False
         for c in self.cards_of(v.person_id):
-            if c.status == "ended":
+            has_it = self.with_guest(c) and (c.status == "active" or c.visit_id == v.id)
+            if c.status == "ended" and not has_it:
                 continue
-            had_card = had_card or c.status == "active"
-            c.end_reason = "cancelled" if c.status != "active" else "returned" if card_returned else "lost"
+            had_card = had_card or has_it
+            c.end_reason = "cancelled" if not has_it else "returned" if card_returned else "lost"
             c.status = "ended"
             self.log(admin.username, f"card ended ({c.end_reason})", c.card_no, site=self._home(c.person_id))
         for q in self.guest_requests(v.person_id):
@@ -2204,7 +2248,7 @@ class DemoRepo(SiteRules):
 
     def expected_today(self, v: Visit) -> bool:
         """Pre-registered, not here yet, and today is one of the days."""
-        return self.visit_status(v) == "expected" and v.first_day <= today() and not self.people[v.person_id].blocked
+        return self.visit_status(v) == "expected" and v.first_day <= today() and not self.blocked_at(v.person_id, v.site)
 
     # ---- settings view
     def review_emergency(self, sid: int, admin: Account) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import time
-from collections import defaultdict, deque
+from collections import deque
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -47,8 +47,9 @@ PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
 # Look-ups of protected data that go in the security log. The repo itself logs shown personnummer, identity checks and
 # staff scans.
+SEARCH = "/api/admin/people/search"        # a POST that changes nothing: the search words must not be in the address
 READS = {
-    "/api/admin/people": "people searched", "/api/admin/people/{pid}": "person opened", "/api/admin/cards/{card_id}": "card opened", "/api/admin/cards/{card_id}/consent": "consent opened",
+    "/api/admin/people": "people listed", SEARCH: "people searched", "/api/admin/people/{pid}": "person opened", "/api/admin/cards/{card_id}": "card opened", "/api/admin/cards/{card_id}/consent": "consent opened",
     "/api/admin/people/{pid}/photos": "pictures opened", "/api/admin/photos": "pictures to review opened",
     "/api/admin/cards": "card queue opened", "/api/admin/requests": "access requests opened",
     "/api/admin/guests": "guests opened", "/api/admin/security-reports": "security reports opened", "/api/admin/log": "log opened",
@@ -134,7 +135,7 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             return
         route, admin = getattr(request.scope.get("route"), "path", ""), o.portal == "admin"
         site = repo.site_of_request(request.path_params)
-        change = request.method in UNSAFE and admin and route.startswith(ADMIN_PREFIXES)
+        change = request.method in UNSAFE and admin and route.startswith(ADMIN_PREFIXES) and route != SEARCH
         if status in (401, 403, 421, 429) or (status == 404 and not route) or (status in (400, 404) and change):
             if self.refusals.hit(o.ip):
                 repo.log(o.who, "request refused", f"{self._what(request)}: {status}", category="refused", result="denied", site=site)
@@ -203,16 +204,21 @@ class RateLimiter:
     def __init__(self, limit: int, window: float):
         """At most `limit` hits per key in `window` seconds."""
         self.limit, self.window = limit, window
-        self._hits: dict[str, deque] = defaultdict(deque)
+        self._hits: dict[str, deque] = {}
+        self._swept = time.monotonic()
 
     def full(self, key: str) -> bool:
         """Is the limit reached? Counts nothing. For limits where only some attempts count."""
-        t, q = time.monotonic(), self._hits[key]
+        t, q = time.monotonic(), self._hits.get(key, ())
         return sum(t - x <= self.window for x in q) >= self.limit
 
     def hit(self, key: str) -> bool:
         """Count one attempt. False means too many: refuse it."""
-        t, q = time.monotonic(), self._hits[key]
+        t = time.monotonic()
+        if t - self._swept > self.window:          # forget keys that are no longer used: a caller can make up new ones
+            self._swept = t
+            self._hits = {k: q for k, q in self._hits.items() if q and t - q[-1] <= self.window}
+        q = self._hits.setdefault(key, deque())
         while q and t - q[0] > self.window:
             q.popleft()
         if len(q) >= self.limit:

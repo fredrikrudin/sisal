@@ -370,7 +370,10 @@ SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v guest_visit; had boolean;
 BEGIN
   SELECT * INTO v FROM guest_visit WHERE id = p_visit;
-  SELECT EXISTS (SELECT 1 FROM issued_card WHERE visit_id = v.id AND status = 'active') INTO had;
+  -- An overdue guest's card has expired, and end_expired_cards() may have ended it, but the guest still has it
+  SELECT EXISTS (SELECT 1 FROM issued_card WHERE visit_id = v.id AND (status = 'active' OR end_reason = 'expired' AND handed_over_at IS NOT NULL)) INTO had;
+  UPDATE issued_card SET end_reason = CASE WHEN p_returned THEN 'returned' ELSE 'lost' END
+   WHERE visit_id = v.id AND end_reason = 'expired' AND handed_over_at IS NOT NULL;
   UPDATE issued_card SET ended_at = now(), status = 'ended',
          end_reason = CASE WHEN status <> 'active' THEN 'cancelled' WHEN p_returned THEN 'returned' ELSE 'lost' END
    WHERE visit_id = v.id AND status <> 'ended';

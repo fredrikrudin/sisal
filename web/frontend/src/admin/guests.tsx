@@ -36,7 +36,7 @@ function HostPicker({ name, picked, onName, onPick }: { name: string; picked: bo
   useEffect(() => { const t = setTimeout(() => setQ(name.trim()), 250); return () => clearTimeout(t) }, [name])
   // digits would be read as a personnummer or a directory ID, which is not what this field is for
   const search = !picked && q.length >= 2 && !/\d/.test(q)
-  const { data } = useApi<Found[]>(search ? `/api/admin/people?q=${encodeURIComponent(q)}` : null)
+  const { data } = useApi<Found[]>(search ? "/api/admin/people/search" : null, { q })
   const hits = search ? (data ?? []).filter((p) => p.kind !== "guest" && !p.blocked).slice(0, 5) : []
   return (
     <div className="grid gap-2">
@@ -169,7 +169,7 @@ export function ArrivedDialog({ visit: v, onClose, onDone }: { visit: Visit; onC
 /** Ends a visit. Asks for the card when the guest has one. */
 export function CheckOutDialog({ visit: v, onClose, onDone }: { visit: Visit; onClose: () => void; onDone: () => void }) {
   const [err, setErr] = useState<string | null>(null)
-  const hasCard = v.card?.status === "active"
+  const hasCard = !!v.card?.with_guest               // also a card that expired
   async function end(card_returned: boolean) {
     setErr(null)
     try { await api.post(`/api/admin/guests/${v.id}/check-out`, { card_returned }); onDone() } catch (e) { setErr((e as Error).message) }

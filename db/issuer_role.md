@@ -24,7 +24,8 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sq
 | `set_approval_policy(code, on)` | Changes a setting. Needs `admin/update` everywhere. |
 | `may_give_zone(zone, place, direct)` | May I give this zone here? With `direct`, a zone-limited role counts only if no second person is needed. |
 | `limited_access_request` | Access an issuer has asked for, until someone decides. |
-| `request_limited_access()`, `decide_limited_access()` | Ask, and decide. |
+| `request_limited_access()`, `decide_limited_access()` | Ask, and decide. The person needs an ID card, and the access ends with it at the latest. The card is looked at again when the request is approved. |
+| `id_card_until(person)` | When the person's last ID card ends. Used by the two above. |
 
 It also removes the constraint `card_two_person` from `issued_card`, so that the setting `card_order` decides, and replaces `approve_card()` and the two row rules for writing `access_right`.
 
@@ -45,6 +46,7 @@ Then give the role per site with `admin_right`, and let a second person confirm 
 
 - With `card_order` off, the person who ordered a card may approve it. Nobody can ever approve their own card, and a [held card](security_reports.md) still needs another admin.
 - The person who approves an issuer's request is saved as `access_right.approved_by`, so `access_log` shows the approver.
+- With `limited_access` off, an issuer writes `access_right` directly. Nothing in the database ties that access to the card, so the application must set `valid_to`.
 - If your base schema has more mandatory columns in `access_right`, adjust the `INSERT` in `decide_limited_access()`.
 
 ## Changed later by

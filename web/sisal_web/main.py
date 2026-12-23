@@ -1,4 +1,7 @@
-"""The SISAL web API. Run behind nginx: uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000 --proxy-headers"""
+"""The SISAL web API. Run behind nginx: uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
+
+Both flags matter. The app reads the browser's address from nginx itself (security.client_ip) and must see that the call
+comes from the proxy. The access log of uvicorn would write down addresses with search words and card codes in them."""
 from __future__ import annotations
 
 import asyncio
@@ -99,12 +102,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 async def _clean_up(app: FastAPI) -> None:
-    """Every hour: delete the details of guests, the pictures and the log entries whose time is up, and check that the log is whole.
+    """Every hour: end expired cards, delete the details of guests, the pictures, the log entries and the sessions whose time is
+    up, and check that the log is whole.
     An error in one job does not stop the others, and the next hour tries again."""
     repo = app.state.repo
-    jobs = (("Old guest details could not be deleted", repo.delete_old_guests), ("Old pictures could not be deleted", repo.delete_old_photos),
+    jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old pictures could not be deleted", repo.delete_old_photos),
             ("Old log entries could not be deleted", repo.delete_old_log),
             ("Old references for consent by e-mail could not be deleted", repo.delete_old_reply_refs),
+            ("Old sessions could not be removed", app.state.sessions.drop_expired),
             ("The security log could not be checked", lambda: _check_log(repo)))
     while True:
         for problem, job in jobs:

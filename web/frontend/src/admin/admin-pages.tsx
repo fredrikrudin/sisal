@@ -43,7 +43,7 @@ export function Dashboard() {
         <Stat label="Waiting for approval" value={data.pending} icon={<Hourglass />} tone={data.pending ? "warn" : undefined} />
         <Stat label="Open security reports" value={data.security_reports} icon={<ShieldAlert />} tone={data.security_reports ? "warn" : undefined} />
         <Stat label="Active cards" value={data.active_cards} icon={<CreditCard />} />
-        <Stat label="Refused taps" value={data.denied_today} icon={<ShieldAlert />} tone={data.denied_today ? "bad" : undefined} />
+        <Stat label="Refused taps today" value={data.denied_today} icon={<ShieldAlert />} tone={data.denied_today ? "bad" : undefined} />
         {me?.account?.every_site && <Stat label="Emergency use to review" value={data.unreviewed_emergency} icon={<Siren />} tone={data.unreviewed_emergency ? "bad" : "good"} />}
       </div>
       <Section title="Latest door events">
@@ -239,7 +239,7 @@ export function People() {
   const [q, setQ] = useState("")
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<number | null>(null)
-  const { data, error, reload } = useApi<PersonRow[]>(`/api/admin/people?q=${encodeURIComponent(query)}`)
+  const { data, error, reload } = useApi<PersonRow[]>("/api/admin/people/search", { q: query })
   const pnr = looksLikePersonnummer(q) ? parsePersonnummer(q) : null      // same rules as the server, for quick feedback
   const pnrError = pnr && !pnr.ok ? pnr.error : null
   return (

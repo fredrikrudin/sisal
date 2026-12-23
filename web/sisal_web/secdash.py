@@ -45,7 +45,7 @@ def p_my_reports(r, acc):
 
 def p_held(r, acc):
     """Cards on hold."""
-    held = [c for c in r.cards if c.held and r.in_scope(acc, c.person_id)]
+    held = [c for c in r.cards if c.held and c.status != "ended" and r.in_scope(acc, c.person_id)]
     return {"count": len(held), "items": [{"id": c.id, "card_no": c.card_no, "person": r.name(c.person_id)} for c in held[:5]]}
 
 

@@ -105,8 +105,8 @@ def permit_clearance(body: ClearanceApiIn, request: Request, client=Depends(veri
         raise HTTPException(400, str(e))
     if pid is None:
         raise HTTPException(404, "No person is linked to that account")
-    vt = datetime.fromisoformat(body.valid_to).replace(tzinfo=timezone.utc) if body.valid_to else None
     try:
+        vt = datetime.fromisoformat(body.valid_to).replace(tzinfo=timezone.utc) if body.valid_to else None     # ValueError: no such day
         out = r.set_clearance(pid, body.owner, body.level.upper(), body.cleared, f"api:{client.name}", vt, sites=client.sites)
     except (LookupError, ValueError) as e:
         raise HTTPException(400, str(e))

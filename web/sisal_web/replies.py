@@ -243,7 +243,11 @@ def check(r: DemoRepo) -> dict | None:
         try:
             box = connect(cfg, r.reply_password())
             try:
-                for uid in _with_reference(box)[:MAX_MAILS]:
+                mailbox = (cfg["host"], cfg["username"], str(box.response("UIDVALIDITY")[1]))
+                if mailbox != r.reply_skip[0]:
+                    r.reply_skip = (mailbox, set())
+                skip = r.reply_skip[1]                 # read before and not for SISAL: must not take the place of real replies
+                for uid in [u for u in _with_reference(box) if u not in skip][:MAX_MAILS]:
                     ok, data = box.uid("FETCH", uid, f"(BODY.PEEK[]<0.{MAX_SIZE}>)")
                     raw = next((x[1] for x in data or [] if isinstance(x, tuple)), None)
                     if ok != "OK" or raw is None:
@@ -256,6 +260,7 @@ def check(r: DemoRepo) -> dict | None:
                         error = "A reply could not be read. It is flagged in the mailbox"
                         continue
                     if what is None:
+                        skip.add(uid)
                         continue
                     n[what] += 1
                     if box.uid("STORE", uid, "+FLAGS", r"(\Deleted)")[0] != "OK":

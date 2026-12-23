@@ -249,7 +249,7 @@ def test_customer_cannot_exceed_agreement(pub):
 
 def test_pnr_needs_reason_and_is_logged(app):
     c, csrf = _admin(app)
-    people = c.get("/api/admin/people", params={"q": "198504122386"}).json()
+    people = c.post("/api/admin/people/search", json={"q": "198504122386"}, headers={"X-CSRF-Token": csrf}).json()
     assert len(people) == 1 and people[0]["name"] == "Anna Lindqvist"
     pid = people[0]["id"]
     assert c.post(f"/api/admin/people/{pid}/pnr", json={"reason": "x"}, headers={"X-CSRF-Token": csrf}).status_code == 422
@@ -260,7 +260,7 @@ def test_pnr_needs_reason_and_is_logged(app):
 
 def test_admin_cannot_block_self_or_confirm_own_right(app):
     c, csrf = _admin(app)
-    erik = c.get("/api/admin/people", params={"q": "Erik"}).json()[0]["id"]
+    erik = c.post("/api/admin/people/search", json={"q": "Erik"}, headers={"X-CSRF-Token": csrf}).json()[0]["id"]
     assert c.post(f"/api/admin/people/{erik}/block", json={"blocked": True, "reason": "testing it"},
                   headers={"X-CSRF-Token": csrf}).status_code == 400
     assert c.post("/api/settings/admin-rights/2/confirm", headers={"X-CSRF-Token": csrf}).status_code == 400   # Erik gave it
@@ -271,7 +271,7 @@ def test_blocking_signs_person_out(app):
     u = client(app, PUBLIC)
     sign_in(u, "anna")
     c, csrf = _admin(app)
-    anna = c.get("/api/admin/people", params={"q": "Anna"}).json()[0]["id"]
+    anna = c.post("/api/admin/people/search", json={"q": "Anna"}, headers={"X-CSRF-Token": csrf}).json()[0]["id"]
     assert c.post(f"/api/admin/people/{anna}/block", json={"blocked": True, "reason": "Card misuse report"},
                   headers={"X-CSRF-Token": csrf}).status_code == 200
     assert u.get("/api/user/overview").status_code == 401
@@ -326,8 +326,8 @@ def test_personnummer_vectors():
 
 
 def test_invalid_personnummer_search_says_why(app):
-    c, _ = _admin(app)
-    r = c.get("/api/admin/people", params={"q": "19850412-2384"})
+    c, csrf = _admin(app)
+    r = c.post("/api/admin/people/search", json={"q": "19850412-2384"}, headers={"X-CSRF-Token": csrf})
     assert r.status_code == 400 and "check digit" in r.json()["detail"]
     with pytest.raises(ValueError):
         app.state.repo.add_person("Test Person", "19900230-0003", "employee", "Site North")
@@ -920,9 +920,9 @@ def test_directory_links_admin_only_unique_and_searchable(app):
     assert r.status_code == 400 and "another person" in r.json()["detail"]
     assert c.post(f"/api/admin/people/{omar}/directory-links", headers=h, json={"kind": "ad", "sid": "S-1-5-18"}).status_code == 400
     # search by SID or GUID finds the person
-    found = c.get("/api/admin/people", params={"q": "S-1-5-21-1004336348-1177238915-682003330-1105"}).json()
+    found = c.post("/api/admin/people/search", json={"q": "S-1-5-21-1004336348-1177238915-682003330-1105"}, headers=h).json()
     assert [p["name"] for p in found] == ["Anna Lindqvist"]
-    found = c.get("/api/admin/people", params={"q": "11111111222243338444555555555555"}).json()
+    found = c.post("/api/admin/people/search", json={"q": "11111111222243338444555555555555"}, headers=h).json()
     assert [p["name"] for p in found] == ["Omar Haddad"]
     links = c.get(f"/api/admin/people/{anna}").json()["directory_links"]
     assert {l["kind"] for l in links} == {"ad", "entra"}
@@ -1839,6 +1839,9 @@ class _Inbox:
         if command == "EXPUNGE":
             del self.mails[a[0]]
         return "OK", [b""]
+
+    def response(self, code):
+        return code, [b"1"]
 
 
 @pytest.fixture

@@ -71,7 +71,7 @@ def test_admin_look_ups_changes_and_other_actions(app, adm):
     c.get(f"/api/admin/people/{pid}")                                  # the same use: one entry
     assert app.state.repo.seclog.last_seq == n + 1
     assert last(app).event == "person opened" and str(pid) in last(app).detail and last(app).who == "adm-erik"
-    c.get("/api/admin/people", params={"q": "Anna"})
+    c.post("/api/admin/people/search", json={"q": "Anna"}, headers=h)
     assert last(app).event == "people searched" and "Anna" not in last(app).detail
     assert c.post("/api/admin/secdash/prefs", json={"panels": ["held"]}, headers=h).status_code == 200   # the repo logs nothing here
     assert last(app).category == "admin" and last(app).detail == "POST /api/admin/secdash/prefs"

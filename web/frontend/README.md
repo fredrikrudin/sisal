@@ -52,7 +52,7 @@ After a change that shows in a menu or on a page, retake the pictures in the REA
 
 ## How the pages work
 
-- **Reading:** `useApi("/api/…")` gives `data`, `error`, `loading` and `reload`. Call `reload()` after a change.
+- **Reading:** `useApi("/api/…")` gives `data`, `error`, `loading` and `reload`. With a second argument it sends that as a POST, for search words that must not be in the address. Call `reload()` after a change.
 - **Changing:** `api.post("/api/…", body)`. It adds the CSRF token and throws an error whose message can be shown with `ErrorNote`.
 - **Who is signed in:** `useAuth()`. The server decides the stage and the role, and the pages only follow.
 - **Rights:** a hidden button is not protection. The server checks every call again.

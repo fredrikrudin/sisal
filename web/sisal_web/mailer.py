@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import smtplib
 import ssl
+from email.headerregistry import Address
 from email.message import EmailMessage
 from html import escape
 from urllib.parse import quote
@@ -75,7 +76,7 @@ def build(r: DemoRepo, v: Visit, kind: str) -> EmailMessage | None:
     if plate and kind != "cancelled":
         rows.append(("Parking for", plate))
     m = EmailMessage()
-    m["From"], m["To"], m["Subject"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>', to, subject
+    m["From"], m["To"], m["Subject"] = sender(cfg), to, subject
     m.set_content("\n".join([intro, "", *(f"{k}: {x}" for k, x in rows), "", outro, ""]))
     table = "".join(f'<tr><td style="padding:4px 16px 4px 0;color:#5b6670">{escape(k)}</td><td style="padding:4px 0;font-weight:600">{escape(x)}</td></tr>' for k, x in rows)
     qr = '<p><img src="cid:ticket" alt="Ticket code" width="160" height="160"></p>' if kind == "ticket" else ""
@@ -88,6 +89,11 @@ def build(r: DemoRepo, v: Visit, kind: str) -> EmailMessage | None:
         segno.make(v.code, error="m", micro=False).save(png, kind="png", scale=8)
         m.get_payload()[1].add_related(png.getvalue(), "image", "png", cid="<ticket>", filename="ticket.png")
     return m
+
+
+def sender(cfg: dict) -> str:
+    """The From field. A name with a comma or another special character is quoted, or it would be read as two addresses."""
+    return str(Address(cfg.get("from_name") or "SISAL", addr_spec=cfg["from_addr"]))
 
 
 def reason(e: Exception) -> str:
@@ -127,7 +133,7 @@ def build_consent(r: DemoRepo, c: Card, to: str, url: str, ref: str | None = Non
     With ref it can also be answered by a reply. The first line then marks where the reply ends and this mail begins."""
     cfg, company = r.smtp_for(r.people[c.person_id].home_site), r.card_text.get("company") or "SISAL"
     m = EmailMessage()
-    m["From"], m["To"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>', to
+    m["From"], m["To"] = sender(cfg), to
     m["Subject"] = f"Samtycke för ditt kort hos {company} / Consent for your card"
     plain, html = [], []
     if ref:
@@ -206,7 +212,7 @@ def send_reply_receipt(r: DemoRepo, c: Card, to: str, ref: str, understood: bool
     site, error = r.people[c.person_id].home_site, None
     m, cfg, url = EmailMessage(), r.smtp_for(site), r.new_consent_link(c)
     try:
-        m["From"], m["To"] = f'{cfg.get("from_name") or "SISAL"} <{cfg["from_addr"]}>', to
+        m["From"], m["To"] = sender(cfg), to
         _answerable(m, r, ref)
         plain, html = [REPLY_ABOVE, ""], [f'<p style="color:#5b6670;font-size:12px">{REPLY_ABOVE}</p>']
         for lang in consent.LANGS:

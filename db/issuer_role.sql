@@ -82,6 +82,12 @@ CREATE POLICY p_read ON limited_access_request FOR SELECT TO app_user
   USING (requested_by = me() OR may_give_zone(zone_id, location_id, false));
 GRANT SELECT ON limited_access_request TO app_user;
 
+-- Access that an issuer asks for never outlasts the person's ID card. Empty when there is no such card.
+CREATE FUNCTION id_card_until(p_person bigint) RETURNS timestamptz LANGUAGE sql STABLE
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT max(valid_to) FROM issued_card WHERE person_id = p_person AND kind = 'id' AND status <> 'ended' AND valid_to > now();
+$$;
+
 CREATE FUNCTION request_limited_access(p_person bigint, p_zone int, p_location bigint, p_days int) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE i bigint;
@@ -89,6 +95,7 @@ BEGIN
   IF me() IS NULL OR p_person = me() THEN RAISE EXCEPTION 'Nobody can give access to themselves'; END IF;
   IF NOT may_give_zone(p_zone, p_location, false) OR NOT may_person('basic', 'read', p_person) THEN
     RAISE EXCEPTION 'Not allowed'; END IF;
+  IF id_card_until(p_person) IS NULL THEN RAISE EXCEPTION 'Issue a card first. Access from an issuer ends with the card'; END IF;
   INSERT INTO limited_access_request (person_id, zone_id, location_id, days, requested_by)
   VALUES (p_person, p_zone, p_location, p_days, me()) RETURNING id INTO i;
   RETURN i;
@@ -106,8 +113,9 @@ BEGIN
   IF NOT may_give_zone(q.zone_id, q.location_id, false) THEN RAISE EXCEPTION 'Not allowed'; END IF;
   UPDATE limited_access_request SET decided_by = me(), decided_at = now(), approved = p_ok WHERE id = p_id;
   IF p_ok THEN
+    IF id_card_until(q.person_id) IS NULL THEN RAISE EXCEPTION 'The person has no card any more'; END IF;
     INSERT INTO access_right (person_id, zone_id, location_id, valid_from, valid_to, approved_by)
-    VALUES (q.person_id, q.zone_id, q.location_id, now(), now() + make_interval(days => q.days),
+    VALUES (q.person_id, q.zone_id, q.location_id, now(), LEAST(now() + make_interval(days => q.days), id_card_until(q.person_id)),
             current_setting('app.actor_id')::bigint);        -- the approver, also in access_log
   END IF;
 END $$;
@@ -167,7 +175,7 @@ INSERT INTO approval_policy (code, second_approver, description) VALUES
 REVOKE ALL ON approval_policy, data_role_zone FROM PUBLIC;
 GRANT SELECT ON approval_policy, data_role_zone TO app_user;
 REVOKE ALL ON FUNCTION needs_second(text), set_approval_policy(text,boolean), may_give_zone(int,bigint,boolean),
-  request_limited_access(bigint,int,bigint,int), decide_limited_access(bigint,boolean) FROM PUBLIC;
+  request_limited_access(bigint,int,bigint,int), decide_limited_access(bigint,boolean), id_card_until(bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION set_approval_policy(text,boolean), request_limited_access(bigint,int,bigint,int),
   decide_limited_access(bigint,boolean) TO app_admin;
 GRANT EXECUTE ON FUNCTION may_give_zone(int,bigint,boolean) TO app_user;      -- the row rules above call it

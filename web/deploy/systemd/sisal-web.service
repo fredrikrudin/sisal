@@ -9,7 +9,9 @@ WorkingDirectory=/opt/sisal-web
 EnvironmentFile=/etc/sisal/web.env
 # The data-keys passphrase comes from a systemd credential, never from the env file
 LoadCredentialEncrypted=sisal-key-pass:/etc/sisal/credentials/sisal-key-pass
-ExecStart=/opt/sisal-web/.venv/bin/uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-server-header --proxy-headers --forwarded-allow-ips 127.0.0.1
+# No proxy headers: the app reads them itself, and must see that a call comes from nginx. No access log: uvicorn would write
+# card codes to the journal; nginx keeps the access log without them.
+ExecStart=/opt/sisal-web/.venv/bin/uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-server-header --no-proxy-headers --no-access-log
 Restart=on-failure
 
 # Hardening

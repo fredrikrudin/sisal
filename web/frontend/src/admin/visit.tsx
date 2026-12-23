@@ -12,7 +12,7 @@ export type Visit = {
   host_email: string | null; guest_phone: string; guest_email: string | null; code: string; mails: Record<string, string>
   host_in_sisal: boolean; host_answer: "confirmed" | "denied" | null; preregistered: boolean
   first_day: string; last_day: string; arrived_at: string | null; ended_at: string | null; status: VisitState
-  card_returned: boolean | null; delete_at: string | null; registered_by: string; card: { id: number; card_no: string; status: string } | null
+  card_returned: boolean | null; delete_at: string | null; registered_by: string; card: { id: number; card_no: string; status: string; with_guest: boolean } | null      // with_guest: must be given back
   vehicle: { plate: string; parking_allowed: boolean } | null; zones: string[]; zones_waiting: string[]
 }
 
