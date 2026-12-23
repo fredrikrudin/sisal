@@ -10,6 +10,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:pnr": "node scripts/check-pnr.mjs",
+    "test:camera": "node scripts/check-camera.mjs",
     "test:scanner": "node scripts/check-scanner.mjs"
   },
   "dependencies": {

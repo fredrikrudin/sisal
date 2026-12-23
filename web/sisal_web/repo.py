@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import consent
+from . import consent, photos
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
 from .seclog import RETENTION, SecurityLog
@@ -133,8 +133,24 @@ class Person:
     home_site: str
     org_id: int | None = None
     blocked: bool = False
-    photo_status: str | None = "approved"   # None = no photo, 'new' = waiting for review
     role: str | None = None           # printed under the name on employee cards
+
+
+@dataclass
+class Photo:
+    """A picture for the card (person_photo in the database). The newest approved one that is not replaced is the person's
+    stored picture. A new one waits until someone else has approved it, alone or together with a card."""
+    id: int
+    ref: str
+    person_id: int
+    image_enc: bytes                  # JPEG, encrypted. Read it with photo_url()
+    key_id: int
+    source: str                       # 'camera' | 'import'
+    taken_by: int | None              # person id of the admin or issuer; None for sample data
+    status: str = "new"               # new approved. A rejected picture is deleted at once
+    taken_at: datetime = field(default_factory=now)
+    approved_by: int | None = None
+    replaced_at: datetime | None = None   # when a newer picture was approved
 
 
 @dataclass
@@ -185,7 +201,8 @@ class Card:
     handed_over_by: int | None = None
     id_check: str | None = None
     print_count: int = 0
-    printed: dict | None = None       # exactly what was printed; never changes afterwards
+    printed: dict | None = None       # exactly what was printed, without the picture; never changes afterwards
+    photo_id: int | None = None       # the picture on the card. None until print = follows the stored picture
     note: str | None = None           # the issuer's note; staff only, never shown to the holder
     held: bool = False                # held until a full admin approves (issuer's choice)
     kind: str = "id"                  # 'id' = the ID card; 'permit' = driver permit, never opens doors
@@ -301,6 +318,7 @@ class DemoRepo:
         self.accounts: dict[int, Account] = {}
         self.people: dict[int, Person] = {}
         self.cards: list[Card] = []
+        self.photos: dict[int, Photo] = {}
         self.rights: list[Right] = []
         self.requests: list[Request] = []
         self.visits: list[Visit] = []
@@ -647,8 +665,8 @@ class DemoRepo:
 
     def card_layout(self, c: Card) -> dict:
         """Everything printed on the card, as the agreed SISAL ID card design needs it."""
-        if c.printed:
-            return c.printed
+        if c.printed:                            # the picture is kept in one place only, so that it can be deleted
+            return {**c.printed, "photo": self.photo_url(self.card_photo(c))}
         p = self.people[c.person_id]
         design = next(d for d in self.designs if d["name"] == c.design)
         site = next(l for l in self.locations if l["name"] == p.home_site)
@@ -669,7 +687,7 @@ class DemoRepo:
                 "zones": [] if c.kind == "permit" else self.zone_tiles(letters),
                 "permit": c.permit, "band_text": design.get("band_text", "#ffffff"), "label_color": design.get("label_color"),
                 "qr": qr_path(self.scan_url(c)),
-                "photo": None if p.photo_status != "approved" else self.photo(p.id),
+                "photo": self.photo_url(self.card_photo(c)),
                 "logo": self.card_logo(), "logo_scale": self.branding["scale"],
                 **self.card_text}
 
@@ -799,15 +817,120 @@ class DemoRepo:
         self.log(admin.username, "guest ticket scanned", f"visit {v.id}", category="read")
         return v
 
-    def photo(self, person_id: int) -> str | None:
-        """Demo: a drawn stand-in with the initials. Production decrypts person_photo.image_enc to a data: URL."""
-        import base64
-        ini = "".join(w[0] for w in self.name(person_id).split()[:2]).upper()
-        hue = (person_id * 47) % 360
-        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 98 130"><rect width="98" height="130" fill="hsl({hue},25%,82%)"/>'
-               f'<circle cx="49" cy="50" r="24" fill="hsl({hue},20%,62%)"/><path d="M8 130c4-30 22-42 41-42s37 12 41 42z" fill="hsl({hue},20%,62%)"/>'
-               f'<text x="49" y="58" font-family="sans-serif" font-size="20" font-weight="700" text-anchor="middle" fill="#fff">{ini}</text></svg>')
-        return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    # ---- pictures for the card (card_photo.sql)
+    def stored_photo(self, person_id: int) -> Photo | None:
+        """The person's approved picture, used for the next card unless a new one is taken."""
+        return next((x for x in self.photos.values() if x.person_id == person_id and x.status == "approved" and not x.replaced_at), None)
+
+    def pending_photo(self, person_id: int) -> Photo | None:
+        """A new picture that waits for approval. There is at most one."""
+        return next((x for x in self.photos.values() if x.person_id == person_id and x.status == "new"), None)
+
+    def card_photo(self, c: Card) -> Photo | None:
+        """The picture on this card. Until the print, a card without a picture of its own follows the person's."""
+        if c.photo_id or c.printed or c.status == "ended":
+            return self.photos.get(c.photo_id)
+        return self.stored_photo(c.person_id) or self.pending_photo(c.person_id)
+
+    def photo_url(self, ph: Photo | None) -> str | None:
+        """The picture, decrypted, as a data: URL. None when there is none, or it has been deleted."""
+        return photos.data_url(self.keys.get(ph.key_id).decrypt(ph.image_enc, f"person_photo.image_enc:{ph.ref}")) if ph else None
+
+    def _new_photo(self, person_id: int, jpeg: bytes, source: str, taken_by: int | None, status: str = "new") -> Photo:
+        """Encrypt and store a finished JPEG."""
+        ref = str(uuid.uuid4())
+        ph = Photo(self.next_id(), ref, person_id, self.keys.active.encrypt(jpeg, f"person_photo.image_enc:{ref}"), self.keys.active_id,
+                   source, taken_by, status)
+        self.photos[ph.id] = ph
+        return ph
+
+    def add_photo(self, admin: Account, person_id: int, data: bytes, source: str, card_id: int | None = None) -> Photo:
+        """Store a picture that the desk took or imported, and said yes to. Someone else must approve it, unless the second
+        approver for cards is turned off. The stored picture stays in use until then. card_id puts it on a card that is not
+        printed yet; otherwise order_card() does."""
+        if person_id not in self.people or not self.in_scope(admin, person_id):
+            raise LookupError("No such person")
+        if admin.person_id == person_id:
+            raise PermissionError("Nobody can handle their own picture")
+        if self.people[person_id].kind == "guest":
+            raise ValueError("No picture is taken of a guest")
+        if source not in ("camera", "import"):
+            raise ValueError("Take the picture with the camera, or import it")
+        card = self.card(card_id) if card_id else None
+        if card and card.person_id != person_id:
+            raise LookupError("No such card")
+        if card and card.status not in ("ordered", "approved"):
+            raise ValueError("The card is already printed. Issue a new card instead")
+        jpeg = photos.make_photo(data)
+        old = self.pending_photo(person_id)
+        ph = self._new_photo(person_id, jpeg, source, admin.person_id)
+        if old:                                       # never approved, so nothing needs it
+            for c in self.cards:
+                if c.photo_id == old.id:
+                    c.photo_id = ph.id
+            del self.photos[old.id]
+        if card:
+            card.photo_id = ph.id
+        self.log(admin.username, "picture taken" if source == "camera" else "picture imported",
+                 f"person {person_id}, picture {ph.id}" + (f", {card.card_no}" if card else ""))
+        if self.may_review_photo(ph, admin):          # only when no second person is needed
+            self._approve_photo(ph, admin)
+        return ph
+
+    def may_review_photo(self, ph: Photo, admin: Account) -> bool:
+        """May this admin approve the picture? Never of themselves, and not the one who took it while cards need a second
+        person. A picture on a held card waits for the full admin who releases the card."""
+        held = any(c.photo_id == ph.id and c.held and c.status == "ordered" for c in self.cards)
+        return (ph.status == "new" and self.in_scope(admin, ph.person_id) and admin.person_id != ph.person_id
+                and not (admin.person_id == ph.taken_by and (held or self.needs_second_for_card(ph.person_id)))
+                and not (held and self.is_issuer(admin)))
+
+    def _approve_photo(self, ph: Photo, admin: Account) -> None:
+        """Make it the person's stored picture. The earlier one is replaced, and deleted later by delete_old_photos()."""
+        if old := self.stored_photo(ph.person_id):
+            old.replaced_at = now()
+        ph.status, ph.approved_by = "approved", admin.person_id
+        self.log(admin.username, "picture approved", f"person {ph.person_id}, picture {ph.id}")
+
+    def _approve_card_photo(self, c: Card, admin: Account) -> None:
+        """Whoever approves a card has seen the new picture on it, so it is approved in the same step. If that is the person
+        who took the picture, it still waits for someone else, and the card cannot be printed before that."""
+        ph = self.card_photo(c)
+        if ph and self.may_review_photo(ph, admin):
+            self._approve_photo(ph, admin)
+
+    def review_photo(self, photo_id: int, ok: bool, admin: Account) -> None:
+        """Approve a new picture, or reject it. A rejected one is deleted at once, and the card needs another."""
+        ph = self.photos.get(photo_id)
+        if not ph or ph.status != "new" or not self.in_scope(admin, ph.person_id):
+            raise LookupError("No such picture to review")
+        if not self.may_review_photo(ph, admin):
+            raise PermissionError("Someone else must approve the picture")
+        if ok:
+            self._approve_photo(ph, admin)
+            return
+        for c in self.cards:
+            if c.photo_id == ph.id:
+                c.photo_id = None
+        del self.photos[ph.id]
+        self.log(admin.username, "picture rejected", f"person {ph.person_id}, picture {ph.id}")
+
+    def photos_to_review(self, admin: Account) -> list[Photo]:
+        """New pictures of people this admin may work with, except those that an ordered card brings along for approval."""
+        on_order = {ph.id for c in self.cards if c.status == "ordered" and (ph := self.card_photo(c))}
+        return [x for x in self.photos.values() if x.status == "new" and x.id not in on_order and self.in_scope(admin, x.person_id)]
+
+    def delete_old_photos(self) -> int:
+        """Delete pictures that were replaced, or never approved, more than KEEP_OLD_DAYS ago. main.py runs it every hour. A
+        picture on a card that has not ended is kept. Returns how many were deleted."""
+        limit = now() - timedelta(days=photos.KEEP_OLD_DAYS)
+        used = {c.photo_id for c in self.cards if c.status != "ended"}
+        old = [x.id for x in self.photos.values() if x.id not in used and (x.replaced_at or (x.taken_at if x.status == "new" else now())) < limit]
+        for i in old:
+            del self.photos[i]
+        if old:
+            self.log("system", "old pictures deleted", f"{len(old)}", category="system")
+        return len(old)
 
     # ---- directory links (AD, Entra ID, other)
     def org_directory(self, person_id: int) -> dict:
@@ -942,8 +1065,8 @@ class DemoRepo:
         accounts = [a for a in self.accounts.values() if a.person_id == person_id and a.kind != "admin"]
         self.log(admin.username, "identity details shown", f"person {person_id}", category="read")
         return {
-            "photo": self.photo(person_id) if p.photo_status == "approved" else None,
-            "photo_status": p.photo_status,
+            "photo": self.photo_url(self.stored_photo(person_id)),
+            "photo_status": "new" if self.pending_photo(person_id) else "approved" if self.stored_photo(person_id) else None,
             "old_card": None if not old else {"status": old.status, "end_reason": old.end_reason, "card_no": old.card_no,
                                               "layout": self.card_layout(old), "handed_over_by": who(old.handed_over_by),
                                               "id_check": old.id_check},
@@ -975,15 +1098,18 @@ class DemoRepo:
                 out.append("The guest's access must be approved first")
             if self.host_denied(p.id):
                 out.append("The person visited does not know this guest")
-        elif p.photo_status != "approved":
-            out.append("An approved photo is required")
+        elif not (ph := self.card_photo(c)):
+            out.append("There is no picture of the person. Take or import one")
+        elif ph.status != "approved":
+            out.append("The new picture must be approved by someone else than the one who took it")
         if c.valid_to <= now():
             out.append("The card is no longer valid")
         return out
 
-    def approve_card(self, card_id: int, admin: Account) -> Card:
+    def approve_card(self, card_id: int, admin: Account, photo_id: int | None = None) -> Card:
         """Approve an ordered card. The second-approver setting decides if it must be someone else; a held card always
-        needs a full admin who did not order it."""
+        needs a full admin who did not order it. photo_id is the picture the approver was shown. It must be given when the
+        picture is new, so that a picture that was changed in the meantime is never approved unseen."""
         c = self.card(card_id)
         if c.status != "ordered":
             raise LookupError("Only an ordered card can be approved")
@@ -995,6 +1121,9 @@ class DemoRepo:
             raise PermissionError("The person is not at your site")
         if self.people[c.person_id].kind == "guest" and not self.open_visit(c.person_id):
             raise PermissionError("The visit has ended")
+        ph = self.card_photo(c)
+        if ph and ph.status == "new" and ph.id != photo_id:
+            raise PermissionError("The card has a new picture. Look at it before you approve")
         if c.held:
             if self.is_issuer(admin) or admin.person_id == c.ordered_by:
                 raise PermissionError("This card is held: an admin other than the one who held it must approve it")
@@ -1002,6 +1131,7 @@ class DemoRepo:
             self.log(admin.username, "held card released", c.card_no)
         c.status, c.approved_by = "approved", admin.person_id
         self.log(admin.username, "card approved", c.card_no)
+        self._approve_card_photo(c, admin)
         for q in self.guest_requests(c.person_id):    # a guest's card and access are approved in one step
             if admin.person_id != q.requested_by and self.may_decide(admin, q):
                 self.decide(q.id, True, admin)
@@ -1217,11 +1347,12 @@ class DemoRepo:
         if blockers:
             raise PermissionError(blockers[0])
         if c.printed is None:
-            c.printed = self.card_layout(c)          # freeze exactly what goes on the plastic
+            c.photo_id = self.card_photo(c).id if self.card_photo(c) else None      # guests have none
+            c.printed = {k: v for k, v in self.card_layout(c).items() if k != "photo"}   # freeze exactly what goes on the plastic
         c.status, c.produced_by = "produced", c.produced_by or admin.person_id
         c.print_count += 1
         self.log(admin.username, "card printed" if c.print_count == 1 else f"card reprinted ({c.print_count})", c.card_no)
-        return c.printed
+        return self.card_layout(c)
 
     def hand_over(self, card_id: int, admin: Account, id_check: str) -> Card:
         """Give the card to its holder after an ID check. It becomes active, and the active ID card it replaces
@@ -1393,9 +1524,10 @@ class DemoRepo:
         return max(ends) if ends else None
 
     def order_card(self, person_id: int, admin: Account, reason: str, design: str | None = None, days: int | None = None,
-                   note: str | None = None, report_security: bool = False, hold: bool = False) -> Card:
+                   note: str | None = None, report_security: bool = False, hold: bool = False, photo_id: int | None = None) -> Card:
         """Issue a first card, or reissue one. A lost or stolen card stops at once;
-        a renewed or damaged one keeps working until the new card is handed over."""
+        a renewed or damaged one keeps working until the new card is handed over.
+        photo_id is a new picture from add_photo(). Without it the card gets the stored picture."""
         if person_id not in self.people:
             raise LookupError("No such person")
         p = self.people[person_id]
@@ -1429,6 +1561,13 @@ class DemoRepo:
             raise ValueError("Write in the note what happened (at least 10 characters)")
         if any(c.person_id == person_id and c.kind == "id" and c.status in ("ordered", "approved", "produced") for c in self.cards):
             raise ValueError("A card is already on its way for this person")
+        photo = None
+        if p.kind != "guest":
+            photo = self.photos.get(photo_id) if photo_id else self.stored_photo(person_id)
+            if not photo and not photo_id:
+                raise ValueError("There is no picture of the person. Take or import one first")
+            if not photo or photo.person_id != person_id or photo not in (self.stored_photo(person_id), self.pending_photo(person_id)):
+                raise ValueError("That picture can no longer be used. Take a new one")     # nothing has happened to the old card yet
         if reason in ("lost", "stolen"):
             for o in self.cards:
                 if o.person_id == person_id and o.kind == "id" and o.status == "active":
@@ -1443,7 +1582,7 @@ class DemoRepo:
         if p.org_id and self.orgs[p.org_id].agreement_ends < valid:     # never beyond the partner agreement
             valid = self.orgs[p.org_id].agreement_ends
         c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id,
-                 note=note, held=hold, visit_id=visit.id if visit else None)
+                 note=note, held=hold, visit_id=visit.id if visit else None, photo_id=photo.id if photo else None)
         self.cards.append(c)
         self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no)
         if hold:
@@ -1457,6 +1596,7 @@ class DemoRepo:
         if not self.needs_second_for_card(person_id) and not hold:
             c.status, c.approved_by = "approved", admin.person_id
             self.log(admin.username, "card approved", f"{c.card_no}, no second approver (policy)")
+            self._approve_card_photo(c, admin)
         return c
 
     def give_access(self, person_id: int, zone: str, place: str, days: int, admin: Account) -> dict:
@@ -1628,7 +1768,6 @@ class DemoRepo:
 
         if not guest:
             guest = self.add_person(name, None, "guest", site)
-            guest.photo_status = None
         guest.home_site = site
         ref, k = str(uuid.uuid4()), self.keys.active
         enc = lambda f, x: k.encrypt(x, f"guest_visit.{f}_enc:{ref}") if x else None

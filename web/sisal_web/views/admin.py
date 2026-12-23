@@ -1,4 +1,6 @@
 """Admin view: people, cards, approvals, blocks and logs. Admin host only, passkey only."""
+import base64
+import binascii
 from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
@@ -408,21 +410,95 @@ def log_export(request: Request, c: Caller = Depends(settings_caller)):
                              headers={"Content-Disposition": f'attachment; filename="sisal-log-{now():%Y%m%d-%H%M}.jsonl"'})
 
 
+# ------------------------------------------------------------------ pictures for the card
+def _photo(r, ph, admin):
+    """A picture for JSON, without the image itself."""
+    return {"id": ph.id, "status": ph.status, "source": ph.source, "taken_at": ph.taken_at.isoformat(),
+            "taken_by": r.name(ph.taken_by) if ph.taken_by else None, "may_review": r.may_review_photo(ph, admin)}
+
+
+@router.get("/people/{pid}/photos")
+def person_photos(pid: int, request: Request, c: Caller = Depends(admin_caller)):
+    """The person's stored picture, and a new one that waits for approval. may_take: may this admin take a new one? Logged."""
+    r = request.app.state.repo
+    if pid not in r.people or not r.in_scope(c.account, pid):
+        raise HTTPException(404, "No such person")
+    return {k: {**_photo(r, ph, c.account), "image": r.photo_url(ph)} if ph else None
+            for k, ph in (("stored", r.stored_photo(pid)), ("pending", r.pending_photo(pid)))} \
+        | {"may_take": pid != c.account.person_id and r.people[pid].kind != "guest"}
+
+
+@router.get("/photos")
+def photos_to_review(request: Request, c: Caller = Depends(admin_caller)):
+    """New pictures that no ordered card brings along for approval, each with the stored one to compare with."""
+    r = request.app.state.repo
+    return [{**_photo(r, ph, c.account), "image": r.photo_url(ph), "person": r.name(ph.person_id), "person_id": ph.person_id,
+             "stored": r.photo_url(r.stored_photo(ph.person_id))} for ph in r.photos_to_review(c.account)]
+
+
+class PhotoIn(BaseModel):
+    """image is the framed picture as base64, with or without data: in front. card_id for a card that is not printed yet."""
+    person_id: int
+    image: str = Field(max_length=3 * 1024 * 1024)
+    source: str = Field(pattern=r"^(camera|import)$")
+    card_id: int | None = None
+
+
+@router.post("/photos")
+def add_photo(body: PhotoIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Store a picture that the desk has said yes to. The rules are in DemoRepo.add_photo()."""
+    r = request.app.state.repo
+    try:
+        data = base64.b64decode(body.image.split(",", 1)[-1], validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "That file is not a picture SISAL can read")
+    try:
+        ph = r.add_photo(c.account, body.person_id, data, body.source, body.card_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {**_photo(r, ph, c.account), "image": r.photo_url(ph)}
+
+
+class ReviewPhotoIn(BaseModel):
+    """False means reject, which deletes the picture."""
+    ok: bool
+
+
+@router.post("/photos/{photo_id}/review")
+def review_photo(photo_id: int, body: ReviewPhotoIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Approve or reject a new picture. Not by the person who took it, while cards need a second approver."""
+    try:
+        request.app.state.repo.review_photo(photo_id, body.ok, c.account)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ ID cards
 def _card_out(r, c, admin):
     """A card for JSON, with what this admin may do with it. The may_* values only decide which buttons are shown;
     the repo checks again when a button is used."""
-    blockers = r.print_blockers(c, admin)
+    blockers, photo = r.print_blockers(c, admin), r.card_photo(c)
     return {"id": c.id, "card_no": c.card_no, "status": c.status, "person": r.name(c.person_id),
             "person_id": c.person_id, "design": c.design, "print_count": c.print_count,
             "layout": r.card_layout(c), "frozen": c.printed is not None,
             "may_print": not blockers, "print_blockers": blockers,
             "note": c.note, "held": c.held,
+            "photo": _photo(r, photo, admin) if photo else None,
+            "stored_photo": r.photo_url(r.stored_photo(c.person_id)) if photo and photo.status == "new" else None,   # to compare with
             "visit": _visit(r, r.last_visit(c.person_id)) if r.last_visit(c.person_id) else None,
             "report": next(({"id": x["id"], "status": x["status"]} for x in r.security_reports if x["card_id"] == c.id), None),
             "may_approve": c.status == "ordered" and admin.person_id != c.person_id
                            and (not c.held or (not r.is_issuer(admin) and admin.person_id != c.ordered_by))
                            and (admin.person_id != c.ordered_by or (not r.needs_second_for_card(c.person_id) and not c.held)),
+            "may_change_photo": c.status in ("ordered", "approved") and admin.person_id != c.person_id
+                                and r.people[c.person_id].kind != "guest",
             "may_hand_over": c.status == "produced" and admin.person_id != c.person_id,
             "consent": r.consent_state(c), "consent_missing": r.consent_missing(c), "consent_history": [
                 {"at": x["at"].isoformat(), "gdpr": x["gdpr"], "ssl": x["ssl"], "withdrawn": x["withdrawn"], "how": x["how"],
@@ -457,6 +533,7 @@ class OrderIn(BaseModel):
     note: str | None = Field(default=None, max_length=1000)   # staff only, never shown to the holder
     report_security: bool = False                             # something suspicious at the desk
     hold: bool = False                                        # hold the card until an admin approves
+    photo_id: int | None = None                               # a new picture; without it the stored one is used
 
 
 @router.post("/people/{pid}/cards")
@@ -464,7 +541,7 @@ def order_card(pid: int, body: OrderIn, request: Request, c: Caller = Depends(ad
     """Issue or reissue a card. The rules are in DemoRepo.order_card()."""
     r = request.app.state.repo
     try:
-        card = r.order_card(pid, c.account, body.reason, body.design, body.days, body.note, body.report_security, body.hold)
+        card = r.order_card(pid, c.account, body.reason, body.design, body.days, body.note, body.report_security, body.hold, body.photo_id)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except (PermissionError, ValueError) as e:
@@ -632,11 +709,16 @@ def _card_action(fn):
         raise HTTPException(400, str(e))
 
 
+class ApproveIn(BaseModel):
+    """The picture that was on the screen. Needed when it is new."""
+    photo_id: int | None = None
+
+
 @router.post("/cards/{card_id}/approve")
-def card_approve(card_id: int, request: Request, c: Caller = Depends(admin_caller)):
-    """Approve an ordered card."""
+def card_approve(card_id: int, request: Request, body: ApproveIn | None = None, c: Caller = Depends(admin_caller)):
+    """Approve an ordered card, and with it a new picture."""
     r = request.app.state.repo
-    _card_action(lambda: r.approve_card(card_id, c.account))
+    _card_action(lambda: r.approve_card(card_id, c.account, body.photo_id if body else None))
     return _card_out(r, r.card(card_id), c.account)
 
 

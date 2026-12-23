@@ -67,6 +67,7 @@ ordered ──► approved ──► produced ──► active ──► ended �
 | Object | Replaced in |
 |---|---|
 | `order_card()` | [card_zones](card_zones.md) adds the site |
-| `approve_card()` | [issuer_role](issuer_role.md) follows the second-approver setting and removes the constraint `card_two_person`; [security_reports](security_reports.md) adds held cards; [guests](guests.md) adds guests |
-| `work_ends()`, `protect_card()` | [guests](guests.md): a visit counts as work, and a guest's card has no photo |
+| `approve_card()` | [issuer_role](issuer_role.md) follows the second-approver setting and removes the constraint `card_two_person`; [security_reports](security_reports.md) adds held cards; [guests](guests.md) adds guests; [card_photo](card_photo.md) adds the picture |
+| `work_ends()`, `protect_card()` | [guests](guests.md): a visit counts as work, and a guest's card has no photo. [card_photo](card_photo.md) lets a card be ordered with a new picture |
+| `person_photo`, `review_photo()` | [card_photo](card_photo.md): camera or import, and nobody approves a picture they took |
 | `issued_card` | [card_zones](card_zones.md), [card_scan](card_scan.md) and [security_reports](security_reports.md) add columns. The last one also limits which columns `app_user` may read |

@@ -48,4 +48,4 @@ Then give the role per site with `admin_right`, and let a second person confirm 
 
 ## Changed later by
 
-`approve_card()` is replaced again in [security_reports](security_reports.md), which adds held cards, and in [guests](guests.md), which adds guests. The role also gets the right `guest` there.
+`approve_card()` is replaced again in [security_reports](security_reports.md), which adds held cards, and in [guests](guests.md), which adds guests. The role also gets the right `guest` there, and `photo/update` in [card_photo](card_photo.md).

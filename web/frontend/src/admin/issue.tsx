@@ -13,6 +13,7 @@ import { api } from "@/lib/api"
 import { useApi } from "@/lib/use-api"
 import { ErrorNote } from "@/shared/bits"
 import { IdentityCheck } from "./identity"
+import { PhotoChoice } from "./photo"
 
 type Options = { role: string; zones: string[]; places: string[]; designs: string[]; second_approver_cards: boolean; second_approver_access: boolean; second_approver_guests: boolean }
 
@@ -46,6 +47,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
   const [issuerNote, setNoteText] = useState("")
   const [report, setReport] = useState(false)
   const [hold, setHold] = useState(false)
+  const [photoId, setPhotoId] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const issuer = o?.role === "issuer"
@@ -63,7 +65,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
     setErr(null)
     try {
       const c = await api.post<{ id: number; card_no: string; status: string }>(`/api/admin/people/${personId}/cards`, { reason, design, days: design === "Temporary" && !guest ? cardDays : undefined,
-        note: issuerNote.trim() || undefined, report_security: report, hold })
+        note: issuerNote.trim() || undefined, report_security: report, hold, photo_id: photoId ?? undefined })
       setOpen(null)
       setNote(hold ? `Card ${c.card_no} is held until an admin approves it.${report ? " Your security report is sent to the admins." : ""}`
         : c.status === "approved" ? `Card ${c.card_no} is ready to print.${report ? " Your security report is sent to the admins." : ""}`
@@ -113,6 +115,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
           <div className="grid gap-4">
             <IdentityCheck personId={personId} />
             <ErrorNote message={err} />
+            {!guest && <PhotoChoice personId={personId} name={name} onPick={setPhotoId} />}
             <Pick label="Why" value={reason} onChange={setReason} items={hasActiveCard
               ? [["lost", "Lost: the old card stops now"], ["stolen", "Stolen: the old card stops now"], ["damaged", "Damaged: the old card works until hand-over"], ["renewal", "Renewal: the old card works until hand-over"]]
               : [["new", "First card"]]} />
@@ -139,7 +142,7 @@ export function IssueActions({ personId, name, hasActiveCard, cardOnWay, kind, o
               <Alert variant="destructive"><AlertDescription>The current card stops working at every door when you continue.</AlertDescription></Alert>
             )}
           </div>
-          <DialogFooter><Button disabled={!reason || !design || (design === "Temporary" && (cardDays < 1 || cardDays > 365)) || ((report || hold) && issuerNote.trim().length < 10)} onClick={() => void orderCard()}><CreditCard /> {second ? "Order card" : "Issue card"}</Button></DialogFooter>
+          <DialogFooter><Button disabled={!reason || !design || (!guest && !photoId) || (design === "Temporary" && (cardDays < 1 || cardDays > 365)) || ((report || hold) && issuerNote.trim().length < 10)} onClick={() => void orderCard()}><CreditCard /> {second ? "Order card" : "Issue card"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 

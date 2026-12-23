@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from argon2 import PasswordHasher
 
+from .photos import demo_photo
 from .repo import Account, Card, DemoRepo, Event, Org, Request, Right, now, today
 
 # Demo sign-ins (demo mode only; see README). The TOTP secrets go into any authenticator app.
@@ -178,8 +179,14 @@ def seed(repo: DemoRepo) -> None:
                               "levels": [{"code": "A", "name": "Pallyftare, låglyftande"}, {"code": "B", "name": "Motviktstruck"}]})
     repo.cards.append(jon_permit)
     repo.set_clearance(pia.id, "site:Site North", "B", True, "api:Training system (demo)")      # Pia passed counterbalance training
-    jon_photo = repo.people[jon.id]
-    jon_photo.photo_status = "new"
+    # Everyone has a stored picture. Sara has taken a new one of Jonas, which waits for someone else's approval
+    for p in list(repo.people.values()):
+        ph_ = repo._new_photo(p.id, demo_photo(repo.name(p.id), p.id * 47 % 360), "camera", None, "approved")
+        ph_.taken_at = t - timedelta(days=330)
+    for c in repo.cards:
+        if c.status in ("active", "ended"):
+            c.photo_id = repo.stored_photo(c.person_id).id
+    repo._new_photo(jon.id, demo_photo(repo.name(jon.id), 30), "camera", sara.id)
 
     for p, zone, place, f in ((anna, "Common areas", "Organisation", 1), (erik, "Common areas", "Organisation", 1),
                               (lisa, "Common areas", "Organisation", 1), (omar, "Common areas", "Organisation", 1),
