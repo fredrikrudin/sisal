@@ -1,4 +1,4 @@
-/** The main admin pages: overview, people, approvals and log. */
+/** The main admin pages: overview, people and approvals. */
 
 import { looksLikePersonnummer, parsePersonnummer } from "@/lib/personnummer"
 import { useState } from "react"
@@ -320,34 +320,3 @@ export function Approvals() {
   )
 }
 
-type Log = { changes: { at: string; who: string; what: string; detail: string }[]; sensitive_reads: { at: string; by: string; person: string; reason: string }[] }
-
-/** Changes, and readings of personnummer. Not for issuers. */
-export function AuditLog() {
-  const { data, error } = useApi<Log>("/api/admin/log")
-  if (!data) return error ? <ErrorNote message={error} /> : <Loading />
-  return (
-    <>
-      <PageHeader title="Log" description="Every change and every reading of sensitive data, with who and when." />
-      <Tabs defaultValue="changes">
-        <TabsList><TabsTrigger value="changes">Changes</TabsTrigger><TabsTrigger value="reads">Personnummer readings</TabsTrigger></TabsList>
-        <TabsContent value="changes">
-          <Card className="py-0"><Table>
-            <TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Who</TableHead><TableHead>What</TableHead><TableHead>Detail</TableHead></TableRow></TableHeader>
-            <TableBody>{data.changes.map((c, i) => (
-              <TableRow key={i}><TableCell className="text-muted-foreground">{fmtTime(c.at)}</TableCell><TableCell className="font-mono text-xs">{c.who}</TableCell><TableCell>{c.what}</TableCell><TableCell className="text-muted-foreground">{c.detail}</TableCell></TableRow>
-            ))}</TableBody>
-          </Table>{!data.changes.length && <Empty>No changes yet.</Empty>}</Card>
-        </TabsContent>
-        <TabsContent value="reads">
-          <Card className="py-0"><Table>
-            <TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Who</TableHead><TableHead>Whose</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
-            <TableBody>{data.sensitive_reads.map((c, i) => (
-              <TableRow key={i}><TableCell className="text-muted-foreground">{fmtTime(c.at)}</TableCell><TableCell className="font-mono text-xs">{c.by}</TableCell><TableCell>{c.person}</TableCell><TableCell>{c.reason}</TableCell></TableRow>
-            ))}</TableBody>
-          </Table>{!data.sensitive_reads.length && <Empty>No readings.</Empty>}</Card>
-        </TabsContent>
-      </Tabs>
-    </>
-  )
-}

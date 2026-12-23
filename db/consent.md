@@ -6,6 +6,7 @@ The holder's consent for a card, saved with the card, and who has read the infor
 |---|---|
 | Runs in | Central database, script 22 |
 | Needs | [guests](guests.md). **Set `app.actor_id` first**, or the script fails |
+| Next | [security_log](security_log.md) |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f consent.sql

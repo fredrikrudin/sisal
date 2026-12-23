@@ -132,7 +132,7 @@ Everyone who is issued a card, guests and driver permits included, is asked to c
 
 ## First sign-in, My account and what I have agreed to
 
-Every user, partner and admin reads one page before their first page in SISAL. It says that use is logged, why and for how long (NIS2, cybersäkerhetslagen 2025:1506), what is kept about the account (GDPR), and what security vetting means (säkerhetsskyddslagen). They confirm that they have read it, and the date and exact text are saved with the account. This is information, not a consent. It is asked again when the text or the time changes. The number of months comes from the setting `log_retention_months`; until the security log is installed, the page gives no number.
+Every user, partner and admin reads one page before their first page in SISAL. It says that use is logged, why and for how long (NIS2, cybersäkerhetslagen 2025:1506), what is kept about the account (GDPR), and what security vetting means (säkerhetsskyddslagen). They confirm that they have read it, and the date and exact text are saved with the account. This is information, not a consent. It is asked again when the text or the time changes. The number of months comes from the setting `log_retention_months`, see [Security log](#security-log-nis2).
 
 Then the menu has the group **You and SISAL** on both sites:
 
@@ -362,11 +362,26 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 
 - **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
 - **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
-- **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+- **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
 | Installation check | Database | E-mail |
 |:---:|:---:|:---:|
 | ![Installation check](docs/screenshots/86-install-check.png) | ![Database](docs/screenshots/87-database.png) | ![E-mail](docs/screenshots/88-smtp.png) |
+
+## Security log (NIS2)
+
+Administration > Security log shows who did what, from where, when and how it went: sign-ins, refused attempts, changes, admin actions, look-ups of personal data and system events. It follows MCFFS 2026:11, the rules for the Swedish Cybersecurity Act. **[docs/SECURITY_LOG.md](docs/SECURITY_LOG.md)** has the details, and says what must be logged outside SISAL.
+
+- **Protection:** SISAL has no function to change an entry. Each entry holds the hash of the one before, so a changed or missing entry shows. The chain is checked every hour and when the page opens.
+- **Copy:** every entry is sent at once to another server over TLS (`SISAL_LOG_HOST`). Someone who takes over the SISAL server cannot change that copy.
+- **Retention:** 12 months from the start. An admin with the setup right can choose 6 to 120 under Security policy. A shorter time deletes nothing extra for 30 days.
+- **Who:** full admins read it, those with the setup right export it, and issuers cannot see it. Opening and exporting it is logged.
+
+![Security log](docs/screenshots/107-security-log.png)
+
+| Only failed and refused | Retention setting |
+|---|---|
+| ![](docs/screenshots/109-log-refused.png) | ![](docs/screenshots/108-log-retention.png) |
 
 ## Security dashboard
 
@@ -377,7 +392,7 @@ Administration > Security dashboard shows what needs attention as panels. **The 
 | My security reports | yes | | |
 | Open security reports | | yes | yes |
 | Held cards, lost and stolen cards | own site | yes | yes |
-| Denied at doors (24 h), blocked people, locked and failing sign-ins, sign-in method changes | | yes | yes |
+| Denied at doors (24 h), blocked people, locked and failing sign-ins, failed and refused from the security log (24 h), sign-in method changes | | yes | yes |
 | Emergency sign-ins to review, personnummer reads, card verification keys, installation check | | | yes |
 
 **Each admin chooses** which of their panels to show and in what order ("Choose panels"). An admin with the setup right also sets the default for each role. A role never gets panels beyond its rights, and if someone's role changes, panels they may no longer see disappear at once.
@@ -436,12 +451,13 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 - Every database call uses TLS 1.3 with `sslmode=verify-full` and client-certificate login (`deploy/postgresql.md`). The app checks `pg_stat_ssl` when it starts.
 - There are two database logins, `app_user` and `app_admin`, and neither owns a table, so row-level security always applies. `app.actor_id` and `app.admin_session` are set per transaction with `SET LOCAL`.
 - Names, personnummer and TOTP secrets are encrypted with AES-256-GCM, and the ciphertext is bound to its table, column and row. The format is byte-compatible with `DataKey` in `sisal_keys.py`. Personnummer is searched through a blind index (HMAC). Showing one needs a stated reason, and every reading is logged.
+- The security log cannot be changed, and is copied to another server over TLS ([Security log](#security-log-nis2)).
 - Strict CSP (`script-src 'self'`), HSTS preload, `frame-ancestors 'none'`, `no-referrer`, `no-store` on API responses, and no public API docs.
 
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # security, rule, card, guest, scan, enrolment, logo, verification and issuer tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, guest, scan, enrolment, logo, verification, issuer and security log tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
@@ -451,8 +467,9 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
 4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
-5. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-6. **An independent penetration test before launch**, as the design concept recommends.
+5. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
+6. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
+7. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 

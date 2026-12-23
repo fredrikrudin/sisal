@@ -111,17 +111,25 @@ def _complete(request: Request, response: Response, token: str, s: Session, acc:
     _step_up(request, response, token, s, "full")
     s.verified_at = now()
     acc.failed, acc.locked_until = 0, None
-    st.repo.log(acc.username, "signed in", f"{s.portal} via {method}")
+    st.repo.log(acc.username, "signed in", f"{s.portal} via {method}" + (f", emergency: {s.reason}" if acc.admin_kind == "emergency" else ""),
+                category="signin")
     return {"stage": "full"}
 
 
-def _fail(st, acc: Account | None) -> None:
-    """Count a failed attempt. Five in a row lock the account for 15 minutes."""
+def _refused(st, acc: Account | None, why: str) -> None:
+    """Log a sign-in that did not work. An unknown username is never written down: people sometimes type their password
+    in that field."""
+    st.repo.log(acc.username if acc else "unknown account", "sign-in failed", why, category="signin", result="failed")
+
+
+def _fail(st, acc: Account | None, why: str) -> None:
+    """Log and count a failed attempt. Five in a row lock the account for 15 minutes."""
+    _refused(st, acc, why)
     if acc:
         acc.failed += 1
         if acc.failed >= 5:
             acc.locked_until = now() + timedelta(minutes=15)
-            st.repo.log(acc.username, "locked", "too many failed sign-ins")
+            st.repo.log(acc.username, "locked", "too many failed sign-ins", category="signin", result="denied")
 
 
 def _usable(acc: Account | None, portal: str) -> bool:
@@ -195,11 +203,13 @@ def login(body: LoginIn, request: Request, response: Response):
     except (VerifyMismatchError, InvalidHashError):
         ok = False
     if not ok:
-        _fail(st, acc)
+        _fail(st, acc, "wrong password")
         raise HTTPException(401, GENERIC)
     if not _usable(acc, portal):
+        _refused(st, acc, "right password, but the account is locked, closed or for the other site")
         raise HTTPException(401, GENERIC)
     if not acc.has_mfa:
+        _refused(st, acc, "right password, but no second factor yet")
         raise HTTPException(403, "This account has no second factor yet. Use the enrolment code you got at the service desk.")
     if acc.admin_kind == "emergency" and len((body.reason or "").strip()) < 10:
         raise HTTPException(400, "Emergency accounts must state a reason of at least 10 characters")
@@ -236,6 +246,7 @@ def enrol(body: EnrolIn, request: Request, response: Response):
         acc = None
     e = st.repo.redeem_enrolment(acc, body.code)
     if not e:
+        _refused(st, acc, "wrong or expired enrolment code")
         raise HTTPException(401, "Wrong username or code, or the code has expired. Ask the service desk for a new one.")
     _, s = _new_session(request, response, acc, "enroll")
     s.enrolment_id = e.id
@@ -299,7 +310,7 @@ def totp_verify(body: CodeIn, request: Request, response: Response):
     if not acc.totp_enc or (s.portal == "public" and not st.repo.policy["totp_allowed_for_users"]):
         raise HTTPException(400, "Use your passkey")
     if not _check_code(st, acc, body.code):
-        _fail(st, acc)
+        _fail(st, acc, "wrong app code")
         raise HTTPException(401, "Wrong code")
     s.factors.add("have")
     return _complete(request, response, token, s, acc, "totp")
@@ -314,7 +325,7 @@ def reauth_totp(body: CodeIn, request: Request, c: Caller = Depends(any_full_cal
     if not c.account.totp_enc or c.account.kind == "admin":
         raise HTTPException(400, "Use your passkey")
     if not _check_code(st, c.account, body.code):
-        _fail(st, c.account)
+        _fail(st, c.account, "wrong app code when confirming who it is")
         raise HTTPException(401, "Wrong code")
     c.session.verified_at = now()
     return {"ok": True}
@@ -422,11 +433,14 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
     except Exception:
         found = None
     if not found:
+        _refused(st, None, "unknown passkey")
         raise HTTPException(401, "Unknown passkey")
     acc, pk = found
     if s.account_id is not None and s.account_id != acc.id:
+        _refused(st, acc, "passkey of another account than the one signing in")
         raise HTTPException(401, "That passkey belongs to another account")
     if not _usable(acc, s.portal):
+        _refused(st, acc, "passkey, but the account is locked, closed or for the other site")
         raise HTTPException(401, "This account cannot sign in here")
     rp_id, origin = _rp(request)
     try:
@@ -436,10 +450,10 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
                                            credential_current_sign_count=pk.sign_count,
                                            require_user_verification=True)
     except Exception:
-        _fail(st, acc)
+        _fail(st, acc, "passkey could not be verified")
         raise HTTPException(401, "The passkey could not be verified")
     if pk.sign_count and v.new_sign_count <= pk.sign_count:
-        st.repo.log(acc.username, "passkey counter went backwards", "possible clone; refused")
+        st.repo.log(acc.username, "passkey counter went backwards", "possible clone; refused", category="signin", result="denied")
         raise HTTPException(401, "The passkey could not be verified")
     pk.sign_count, pk.last_used = v.new_sign_count, now()
     if reauth:
@@ -534,6 +548,8 @@ def logout(request: Request, response: Response):
                 st.db.end_admin_session(acc.actor_id, s.db_admin_token)
             except Exception:
                 pass
+        if s.stage == "full":
+            st.repo.log(st.repo.accounts[s.account_id].username, "signed out", s.portal, category="signin")
         st.sessions.drop(token)
     response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     return {"ok": True}
@@ -560,7 +576,7 @@ def change_password(body: PasswordIn, request: Request, c: Caller = Depends(fres
     try:
         ph.verify(acc.password_hash, body.current)
     except (VerifyMismatchError, InvalidHashError):
-        _fail(st, acc)
+        _fail(st, acc, "wrong current password when changing it")
         raise HTTPException(400, "The current password is wrong")
     if len(body.new) < 12:
         raise HTTPException(400, "Use at least 12 characters. A few unrelated words are easy to remember")

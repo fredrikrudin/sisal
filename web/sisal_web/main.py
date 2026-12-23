@@ -15,6 +15,7 @@ from . import auth
 from .config import Settings
 from .crypto import KeyRing
 from .repo import DemoRepo
+from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
 from .views import admin, branding, consent, customer, scan, settings as settings_view, user, verify
@@ -33,10 +34,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        """Run the hourly clean-up for as long as the app runs."""
+        """Run the hourly jobs and the copy of the security log for as long as the app runs."""
+        app.state.repo.log("system", "SISAL started", s.mode, category="system")
+        app.state.log_copy.start()
         job = asyncio.create_task(_clean_up(app))
         yield
         job.cancel()
+        app.state.repo.log("system", "SISAL stopped", category="system")
+        await asyncio.to_thread(app.state.log_copy.stop)
 
     app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)  # no public API docs
     app.state.settings = s
@@ -59,6 +64,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.repo.card_text["check_host"] = s.public_host.upper()
     app.state.repo.policy.update(user_idle=s.user_idle_minutes, user_max=s.user_max_hours,
                                  admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
+
+    app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
     for r in (auth.router, user.router, customer.router, admin.router, settings_view.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
@@ -90,13 +97,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 async def _clean_up(app: FastAPI) -> None:
-    """Every hour: delete the details of guests whose time is up. An error is logged, and the next hour tries again."""
+    """Every hour: delete the details of guests and the log entries whose time is up, and check that the log is whole.
+    An error in one job does not stop the others, and the next hour tries again."""
+    repo = app.state.repo
+    jobs = (("Old guest details could not be deleted", repo.delete_old_guests), ("Old log entries could not be deleted", repo.delete_old_log),
+            ("The security log could not be checked", lambda: _check_log(repo)))
     while True:
-        try:
-            app.state.repo.delete_old_guests()
-        except Exception:
-            log.exception("Old guest details could not be deleted")
+        for problem, job in jobs:
+            try:
+                job()
+            except Exception:
+                log.exception(problem)
         await asyncio.sleep(3600)
+
+
+def _check_log(repo) -> None:
+    """Raise the alarm, in the log itself and so on the log server, when an entry has been changed or removed."""
+    v = repo.seclog.verify()
+    if not v["ok"]:
+        log.error("The security log has been changed: entry %s does not fit", v["first_bad"])
+        repo.log("system", "the log has been changed", f"entry {v['first_bad']} does not fit", category="system", result="failed")
 
 
 def _serve_static(app: FastAPI, folder: str) -> None:

@@ -34,6 +34,22 @@ CREATE ROLE sisal_web_admin LOGIN IN ROLE app_admin;   -- admin and settings vie
 
 Neither login owns a table, so row-level security always applies. The admin login is only used from the admin host's code paths.
 
+## Logging
+
+For the [security log](../docs/SECURITY_LOG.md#what-must-be-logged-outside-sisal), in `postgresql.conf`:
+
+```
+log_destination = 'syslog'            # rsyslog sends it on to the log server
+log_connections = on
+log_disconnections = on
+log_statement = 'ddl'                 # changes to tables, roles and rights
+log_line_prefix = '%m [%p] user=%u db=%d host=%h '
+log_timezone = 'UTC'
+log_parameter_max_length_on_error = 0 # never values, which may be personal data
+```
+
+The owner of the tables and superusers can turn off the protection of the logs, so also log everything they do: `ALTER ROLE <owner> SET log_statement = 'all';`
+
 ## The app's environment (`/etc/sisal/web.env`)
 
 ```
@@ -46,6 +62,8 @@ SISAL_DB_CA_FILE=/etc/sisal/db/sisal-db-ca.crt
 SISAL_DB_CERT_FILE=/etc/sisal/db/sisal-web.crt
 SISAL_DB_KEY_FILE=/etc/sisal/db/sisal-web.key
 SISAL_DATA_KEY_BASE=/etc/sisal/keys/data-keys_central-1
+SISAL_LOG_HOST=log1.example.internal
+SISAL_LOG_CA_FILE=/etc/sisal/log/ca.crt
 ```
 
 The test `tests/test_db_tls.py` runs these checks against a real server. Run it with `SISAL_TEST_PG_DIR=<folder with ca.crt, client.crt/key, clientadm.crt/key>`. It checks for TLS 1.3, that a wrong CA is refused, that a host name not in the certificate is refused, that a connection with no client certificate is refused, and that per-request settings never leak between requests.

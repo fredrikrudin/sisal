@@ -18,7 +18,7 @@ import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { NoticePage } from "@/shared/notice"
 import { SecurityPage } from "@/shared/security-page"
-import { Approvals, AuditLog, Dashboard, People } from "./admin-pages"
+import { Approvals, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
 import { Guests } from "./guests"
 import { GuestStatus } from "./guest-status"
@@ -27,6 +27,7 @@ import { StaffScan } from "./scan"
 import { PermitLevelsPage } from "./permits"
 import { SecurityDashboard } from "./secdash"
 import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
+import { SecurityLog } from "./security-log"
 import { SecurityReports } from "./security-reports"
 import { DirectoriesPage } from "./directories-page"
 import { BrandingPage } from "./branding-page"
@@ -59,7 +60,7 @@ function App() {
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
       { to: "/admin/reports", label: "Security reports", icon: <ShieldAlert /> },
-      { to: "/admin/log", label: "Log", icon: <ScrollText /> },
+      { to: "/admin/log", label: "Security log", icon: <ScrollText /> },
     ] },
   ]
   if (setup)
@@ -93,7 +94,7 @@ function App() {
         <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/cards" element={<CardQueue />} />
         <Route path="/admin/scan/:ref" element={<StaffScan />} />
-        {!issuer && <Route path="/admin/log" element={<AuditLog />} />}
+        {!issuer && <Route path="/admin/log" element={<SecurityLog />} />}
         {!issuer && <Route path="/admin/reports" element={<SecurityReports />} />}
         <Route path="/admin/account" element={<SecurityPage />} />
         <Route path="/admin/agreements" element={<AgreementsPage />} />

@@ -143,8 +143,8 @@ def smtp_test(cfg: dict, password: str | None, to: str | None = None, timeout: f
 
 
 # ------------------------------------------------------------------ the whole installation
-def run_checks(s: Settings, repo, live: bool = False) -> list[dict]:
-    """live=True also connects to the database and every SMTP server."""
+def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dict]:
+    """live=True also connects to the database and every SMTP server. log_copy is the Forwarder of the security log."""
     c: list[dict] = []
     demo = s.mode != "production"
     c.append(_check("mode", "Installation", "Mode", WARN if demo else PASS,
@@ -246,6 +246,18 @@ def run_checks(s: Settings, repo, live: bool = False) -> list[dict]:
     if ex:
         c.append(_check("permit-levels", "Cards", "Driver permit levels", WARN, "Example levels still in use: " + ", ".join(ex),
                         "Set the real levels under Settings > Driver permits"))
+    v, months = repo.seclog.verify(), repo.policy["log_retention_months"]
+    c.append(_check("log-chain", "Security log", "The log is whole", PASS if v["ok"] else FAIL,
+                    f"{v['checked']} entries checked, kept {months} months" if v["ok"] else f"Entry {v['first_bad']} has been changed or removed",
+                    "" if v["ok"] else "Treat it as an incident: compare with the copy on the log server"))
+    if not s.log_host:
+        c.append(_check("log-copy", "Security log", "Copy on another server", WARN if demo else FAIL,
+                        "Not set up, so whoever controls this server could rewrite the log", "Set SISAL_LOG_HOST (docs/SECURITY_LOG.md)"))
+    elif log_copy:
+        st = log_copy.status()
+        c.append(_check("log-copy", "Security log", "Copy on another server", FAIL if st["error"] else PASS,
+                        f"{st['server']}, {st['waiting']} waiting" + (f", {st['error']}" if st["error"] else ""),
+                        "Check the log server, its certificate and SISAL_LOG_CA_FILE" if st["error"] else ""))
     reps = sum(x["status"] == "open" for x in repo.security_reports)
     c.append(_check("reports", "Security", "Open security reports", WARN if reps else PASS, str(reps),
                     "Follow them up on the security dashboard" if reps else ""))
