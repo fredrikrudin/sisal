@@ -103,6 +103,20 @@ The card follows the agreed **SISAL ID card** design: portrait CR80 (53.98 × 85
 | --- | --- | --- | --- | --- |
 | ![](docs/screenshots/30-card-front-employee.png) | ![](docs/screenshots/31-card-front-contractor.png) | ![](docs/screenshots/32-card-back.png) | ![](docs/screenshots/25-scan-active.png) | ![](docs/screenshots/26-scan-not-active.png) |
 
+### Stop a card
+
+A card that is lost or stolen can be stopped at the desk without ordering a new one. Open the card from the person, a scan or **Card printing**, and choose **Stop card**. Issuers can do it at their own site, and admins at theirs.
+
+- **A card in use** stops as *lost* or *stolen*, at every door at once. It cannot be started again: issue a new card if it turns up.
+- **A card on its way** (ordered, approved or printed) shows **Cancel card** instead. If it was printed, destroy the plastic.
+- **A [held card](#notes-security-reports-and-held-cards)** can be cancelled only by an admin who may release it. Otherwise an issuer could cancel it and order the same card again without the hold.
+- **A guest** whose card is lost is still *On site* until the check-out.
+- Nobody can stop their own card this way. The holder reports it under **Cards** on the public site.
+
+Each stop is logged with who did it and the reason. A security report about the card stays open. The database has the same rules in `end_card()`.
+
+![Stopping a card at the desk](docs/screenshots/134-stop-card.png)
+
 ## The picture on the card
 
 The desk takes the picture with a **camera attached to the computer**, such as an ordinary USB webcam, or imports a file. Admins and issuers can do it, for people at their site.
@@ -262,10 +276,11 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 | --- | --- |
 | Find people at their own site, and see their cards and access | Create a person, other than a guest |
 | Issue a first card, and reissue one that is lost, stolen, damaged or due for renewal | See a personnummer, block anyone, or read the log |
-| Approve, print and hand over cards, with an ID check | Give any zone other than public areas and parking |
+| Approve, print, hand over and [stop](#stop-a-card) cards, with an ID check at hand-over | Give any zone other than public areas and parking |
 | Give access to **public areas and parking** at their site, for 1 to 365 days | Handle their own card or access, or use the settings |
 
 - **Reissue:** a lost or stolen card stops at every door the moment the new one is ordered. A damaged or renewed card keeps working until the new card is handed over. Only one card can be on its way at a time.
+- **Stop card:** a card can also be stopped without a new one, see [Stop a card](#stop-a-card).
 - **Second approver, a setting** under **Security policy → Second approver**. Both switches are on by default, and a site can have [its own settings](#sites):
   - *Card orders and reissues:* when on, someone else must approve the order before it can be printed. When off, the issuer's order is ready to print at once.
   - *Access given by an issuer:* when on, the issuer's grant waits under **Approvals** until another issuer at the same site, or an admin, approves it. When off, it applies at once.

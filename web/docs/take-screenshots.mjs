@@ -304,5 +304,11 @@ await shot(maja, "132-site-admin", { height: 1000 })
 await person(maja, "Anna Lindqvist")
 await shot(maja, "133-visitor-from-another-site", { height: 1000 })
 
+await person(sara, "Jonas Ek")
+await sara.getByRole("cell", { name: "C6TB-3MZ4" }).click()
+await dialog(sara).getByRole("button", { name: "Stop card" }).click()
+await dialog(sara).getByRole("button", { name: "Stop as lost" }).scrollIntoViewIfNeeded()
+await shot(sara, "134-stop-card", { height: 1150, target: dialog(sara) })
+
 await browser.close()
 if (errors.length) { console.error("Errors on the pages:", errors); process.exit(1) }

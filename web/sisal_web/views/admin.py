@@ -555,11 +555,12 @@ def _card_out(r, c, admin):
             "visit": _visit(r, r.last_visit(c.person_id)) if r.last_visit(c.person_id) else None,
             "report": next(({"id": x["id"], "status": x["status"]} for x in r.security_reports if x["card_id"] == c.id), None),
             "may_approve": c.status == "ordered" and admin.person_id != c.person_id
-                           and (not c.held or (not r.is_issuer(admin) and admin.person_id != c.ordered_by))
+                           and r.may_release(c, admin)
                            and (admin.person_id != c.ordered_by or (not r.needs_second_for_card(c.person_id) and not c.held)),
             "may_change_photo": c.status in ("ordered", "approved") and admin.person_id != c.person_id
                                 and r.people[c.person_id].kind != "guest",
             "may_hand_over": c.status == "produced" and admin.person_id != c.person_id,
+            "may_stop": c.status != "ended" and admin.person_id != c.person_id and r.may_release(c, admin),
             "consent": r.consent_state(c), "consent_missing": r.consent_missing(c), "consent_history": [
                 {"at": x["at"].isoformat(), "gdpr": x["gdpr"], "ssl": x["ssl"], "withdrawn": x["withdrawn"], "how": x["how"],
                  "witness": x["witness"], "version": x["version"], "by_other": x["by_other"]} for x in c.consents]}
@@ -859,6 +860,18 @@ def consent_mail(card_id: int, body: ConsentMailIn, request: Request, c: Caller 
 class HandOverIn(BaseModel):
     """The ID document that was checked."""
     id_check: str = Field(pattern="^(passport|national_id|driving_licence)$")
+
+
+class StopIn(BaseModel):
+    """lost or stolen for a card in use, cancelled for a card on its way."""
+    reason: str = Field(pattern=r"^(lost|stolen|cancelled)$")
+
+
+@router.post("/cards/{card_id}/stop")
+def stop_card(card_id: int, body: StopIn, request: Request, c: Caller = Depends(admin_caller)):
+    """Stop a card at once, without ordering a new one."""
+    r = request.app.state.repo
+    return _card_action(lambda: _card_out(r, r.stop_card(card_id, c.account, body.reason), c.account))
 
 
 @router.post("/cards/{card_id}/hand-over")

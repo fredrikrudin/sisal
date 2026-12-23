@@ -612,6 +612,30 @@ class DemoRepo(SiteRules, ScheduleRules):
         self.log(who, "card ended", f"{c.card_no} {reason}", site=self._home(c.person_id))
         return c
 
+    def may_release(self, c: Card, admin: Account) -> bool:
+        """May this admin decide about a held card? An admin who is not an issuer, and not the one who held it.
+        True for a card that is not held."""
+        return not c.held or (not self.is_issuer(admin) and admin.person_id != c.ordered_by)
+
+    def stop_card(self, card_id: int, admin: Account, reason: str) -> Card:
+        """The desk stops a card at once, without ordering a new one. A card in use is stopped as lost or stolen, and a
+        card on its way is cancelled. A held card can be cancelled only by someone who may release it. Otherwise an issuer
+        could cancel it and order the same card again without the hold. end_card() in db/ has the same rules."""
+        c = self.card(card_id)
+        if admin.person_id == c.person_id:
+            raise PermissionError("Nobody can handle their own card")
+        if not self.in_scope(admin, c.person_id):
+            raise PermissionError("The person is not at your site")
+        if c.status == "ended":
+            raise LookupError("The card has already ended")
+        if reason not in (("lost", "stolen") if c.status == "active" else ("cancelled",)):
+            raise ValueError("A card in use is stopped as lost or stolen" if c.status == "active" else "A card that is not handed over can only be cancelled")
+        if not self.may_release(c, admin):
+            raise PermissionError("The card is held: an admin other than the one who held it must decide")
+        c.status, c.end_reason = "ended", reason
+        self.log(admin.username, f"card ended ({reason})", c.card_no, site=self._home(c.person_id))
+        return c
+
     def add_request(self, person_id: int, what: str, place: str, reason: str, by: int, cost_center: str | None = None) -> Request:
         """Ask for access. by is the person who asks, who may be someone other than the receiver."""
         if what.split(":", 1)[-1].strip() not in self.zones_at(place):
@@ -1990,7 +2014,7 @@ class DemoRepo(SiteRules, ScheduleRules):
     def visit_status(self, v: Visit) -> str:
         """Before arrival: 'expected', or 'missed' when the last day has passed. After: 'waiting' (someone must
         approve), 'ready' (the card can be printed and handed over), 'on_site' (has been given a card, also if
-        the host stopped it) or 'overdue'
+        it was stopped, and no new one is on its way) or 'overdue'
         (time is up but not checked out). Then 'ended'."""
         if v.ended_at:
             return "ended"
@@ -1999,7 +2023,9 @@ class DemoRepo(SiteRules, ScheduleRules):
         if v.ends <= now():
             return "overdue"
         cards = [c for c in self.cards_of(v.person_id) if c.status != "ended"]
-        if any(c.visit_id == v.id and self.with_guest(c) for c in self.cards_of(v.person_id)):
+        mine = [c for c in self.cards_of(v.person_id) if c.visit_id == v.id]
+        lost = not cards and any(c.handed_over_by is not None for c in mine)        # lost or stolen, and no new card yet
+        if lost or any(self.with_guest(c) for c in mine):
             return "on_site"
         return "waiting" if self.guest_requests(v.person_id) or any(c.status == "ordered" for c in cards) else "ready"
 

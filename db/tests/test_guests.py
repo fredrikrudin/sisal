@@ -55,6 +55,15 @@ def test_card_stops_when_the_host_does_not_know_the_guest(world, refused):
     assert world.owner("SELECT card_returned FROM guest_visit WHERE id = %s", visit) == [(True,)]
 
 
+def test_guest_whose_card_is_lost_is_still_on_site(world):
+    visit = world.guest()
+    card = world.guest_card(visit)
+    world.admin(ISSUER_1, "SELECT end_card(%s,'lost')", card)
+    assert world.owner("SELECT visit_status(%s)", visit) == [("on_site",)]
+    world.admin(ISSUER_2, CHECK_OUT, visit, False)
+    assert world.status(card) == ("ended", "lost")
+
+
 @pytest.mark.parametrize("returned", [True, False])
 def test_overdue_guest_is_checked_out_after_the_card_expired(world, returned):
     visit = world.guest()

@@ -155,6 +155,7 @@ Read the **last** version. The first one is no longer in use.
 | `fetch_package()` | 8 | 9 sync_roles_and_priorities |
 | `order_card()` | 11 | 12 card_zones |
 | `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests, 25 card_photo, 27 sites |
+| `end_card()` | 11 | 19 security_reports |
 | `review_photo()` | 11 | 25 card_photo |
 | `work_ends()` | 11 | 21 guests |
 | `protect_card()` | 11 | 21 guests, 25 card_photo |

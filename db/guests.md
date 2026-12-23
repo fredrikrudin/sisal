@@ -36,7 +36,7 @@ desk:  register_guest() ──────────────────�
                                                                  ─► hand_over_card() ─► on_site ─► check_out_guest()
 ```
 
-`visit_status(visit)` answers `expected`, `missed`, `waiting`, `ready`, `on_site`, `overdue` or `ended`.
+`visit_status(visit)` answers `expected`, `missed`, `waiting`, `ready`, `on_site`, `overdue` or `ended`. A guest whose card is lost or stolen is still `on_site` until a new card is ordered or they check out.
 
 | Function | Who |
 |---|---|
