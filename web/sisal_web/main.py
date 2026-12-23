@@ -1,6 +1,8 @@
 """The SISAL web API. Run behind nginx: uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000 --proxy-headers"""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import os
 from datetime import timedelta
@@ -28,7 +30,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """
     s = settings or Settings.from_env()
     s.check()
-    app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None)  # no public API docs
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        """Run the hourly clean-up for as long as the app runs."""
+        job = asyncio.create_task(_clean_up(app))
+        yield
+        job.cancel()
+
+    app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)  # no public API docs
     app.state.settings = s
     app.state.sessions = SessionStore()
     app.state.limiter = RateLimiter(s.login_attempts_per_15min, 15 * 60)
@@ -77,6 +87,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _serve_static(app, static)
 
     return app
+
+
+async def _clean_up(app: FastAPI) -> None:
+    """Every hour: delete the details of guests whose time is up. An error is logged, and the next hour tries again."""
+    while True:
+        try:
+            app.state.repo.delete_old_guests()
+        except Exception:
+            log.exception("Old guest details could not be deleted")
+        await asyncio.sleep(3600)
 
 
 def _serve_static(app: FastAPI, folder: str) -> None:

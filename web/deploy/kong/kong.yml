@@ -46,7 +46,7 @@ services:
       - name: verify-v1
         hosts: [partner-api.sisal.example.com]
         paths: [/verify/v1]
-        methods: [POST]
+        methods: [GET, POST]            # GET only for /guests
         protocols: [https]
         strip_path: true
     plugins:

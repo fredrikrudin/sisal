@@ -1,6 +1,6 @@
 """Setup/settings view: places, zones, doors, access groups, card designs, identity
 providers, admin rights, sites and security policy. Admin host, passkey, and may_setup."""
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import install
@@ -91,7 +91,9 @@ def database_test(request: Request, c: Caller = Depends(settings_caller)):
 
 
 class SmtpIn(BaseModel):
-    """An empty password keeps the current one. clear_password removes it."""
+    """An empty password keeps the current one, unless the server changes. clear_password removes it. Without site, this
+    is the default server."""
+    site: str | None = Field(default=None, max_length=100)
     host: str | None = Field(default=None, max_length=253, pattern=r"^[A-Za-z0-9.-]+$")
     port: int = Field(default=587, ge=1, le=65535)
     security: str = Field(default="starttls", pattern=r"^(starttls|tls)$")      # never plain text
@@ -102,40 +104,90 @@ class SmtpIn(BaseModel):
     from_name: str | None = Field(default="SISAL", max_length=100, pattern=r"^[^<>\r\n\"]*$")
 
 
+def _smtp(r, site):
+    """The settings for JSON. For a site without a server of its own, uses_default is true and the values are the default's."""
+    return install.smtp_public(r.smtp_for(site)) | {"site": site, "uses_default": site is not None and site not in r.site_smtp}
+
+
 @router.get("/smtp")
-def smtp(request: Request, c: Caller = Depends(settings_caller)):
-    """The e-mail settings. The password is never included, only whether there is one."""
-    return install.smtp_public(request.app.state.repo.smtp)
+def smtp(request: Request, site: str | None = Query(default=None, max_length=100), c: Caller = Depends(settings_caller)):
+    """The default e-mail settings, or a site's. The password is never included, only whether there is one."""
+    return _smtp(request.app.state.repo, site)
+
+
+@router.get("/smtp/sites")
+def smtp_sites(request: Request, c: Caller = Depends(settings_caller)):
+    """Every site, and whether it has a mail server of its own."""
+    r = request.app.state.repo
+    return [{"site": l["name"], "own": l["name"] in r.site_smtp} for l in r.locations if l.get("code")]
 
 
 @router.post("/smtp")
 def set_smtp(body: SmtpIn, request: Request, c: Caller = Depends(settings_caller)):
-    """Save the e-mail settings."""
+    """Save the default e-mail settings, or a site's own."""
     if body.host and not body.from_addr:
         raise HTTPException(400, "Give the sender address")
     r = request.app.state.repo
-    r.set_smtp(c.account, body.model_dump())
-    return install.smtp_public(r.smtp)
+    try:
+        r.set_smtp(c.account, body.model_dump(exclude={"site"}), body.site)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _smtp(r, body.site)
+
+
+class SmtpSiteIn(BaseModel):
+    """The site that goes back to the default."""
+    site: str = Field(max_length=100)
+
+
+@router.post("/smtp/use-default")
+def smtp_use_default(body: SmtpSiteIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Delete a site's own mail server, so that it uses the default."""
+    r = request.app.state.repo
+    try:
+        r.use_default_smtp(c.account, body.site)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    return _smtp(r, body.site)
 
 
 class SmtpTestIn(BaseModel):
-    """Without an address, only the connection is tested."""
+    """Without an address, only the connection is tested. site: test the server that site uses."""
     to: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+    site: str | None = Field(default=None, max_length=100)
 
 
 @router.post("/smtp/test")
 def smtp_test(body: SmtpTestIn, request: Request, c: Caller = Depends(settings_caller)):
-    """Connect to the mail server, and send a test mail if there is an address. Logged."""
+    """Connect to the mail server, and send a test mail if there is an address. Logged, without the address."""
     r = request.app.state.repo
-    r.log(c.account.username, "e-mail tested", body.to or "connection only")
-    return install.smtp_test(r.smtp, r.smtp_password(), body.to)
+    r.log(c.account.username, "e-mail tested", f"{body.site or 'default'}, " + ("with a test mail" if body.to else "connection only"))
+    cfg = r.smtp_for(body.site)
+    out = install.smtp_test(cfg, r.smtp_password(body.site), body.to)
+    if body.to:
+        status = "sent" if out["status"] == install.PASS else "failed" if cfg.get("host") else "not_set_up"
+        r.log_mail("test", status, "See the test result on the page E-mail" if status == "failed" else None, body.site)
+    return out
+
+
+@router.get("/mail-log")
+def mail_log(request: Request, c: Caller = Depends(settings_caller)):
+    """Sent e-mail: what kind, when and how it went. No names, addresses or text, so nothing here is personal data."""
+    from datetime import timedelta
+    from ..repo import now
+    r = request.app.state.repo
+    week = [m for m in r.mail_log if m["at"] > now() - timedelta(days=7)]
+    return {"set_up": bool(r.smtp.get("host")) or all(l["name"] in r.site_smtp for l in r.locations if l.get("code")), "week": {k: sum(m["status"] == k for m in week) for k in ("sent", "failed", "no_address", "not_set_up")},
+            "mails": [{**m, "at": m["at"].isoformat()} for m in reversed(r.mail_log)][:200]}
 
 
 @router.get("/install-check")
 def install_check(request: Request, live: bool = False, c: Caller = Depends(settings_caller)):
     """pass / warn / fail / info for each part. live=true also connects to the database and the SMTP server."""
     r = request.app.state.repo
-    checks = install.run_checks(request.app.state.settings, r, live, r.smtp_password() if live else None)
+    checks = install.run_checks(request.app.state.settings, r, live)
     if live:
         r.log(c.account.username, "installation check run (live)")
     return {"checks": checks, "summary": {k: sum(x["status"] == k for x in checks) for k in ("pass", "warn", "fail", "info")},
@@ -194,6 +246,10 @@ class PolicyIn(BaseModel):
     second_approver_cards: bool = True      # a second person approves every card order
     second_approver_access: bool = True     # a second person approves access given by an issuer
     issuer_enrolment: bool = False          # issuers may issue enrolment codes for users at their site
+    issuer_guests: bool = True              # issuers may register guests at their site
+    second_approver_guests: bool = True     # a second person approves a guest's card and access
+    guest_max_days: int = 30                # the longest visit
+    host_preregister: bool = True           # employees may pre-register their own guests
 
 
 @router.post("/policy")
@@ -225,12 +281,13 @@ class VerifyClientIn(BaseModel):
     name: str = Field(min_length=3, max_length=60)
     reason: bool = False
     permit_clearance: bool = False          # may clear people for förarbevis levels (a training system)
+    guests: bool = False                    # may read guests with names, whom they visit and their vehicles
 
 
 @router.post("/verify-clients")
 def add_verify_client(body: VerifyClientIn, request: Request, c: Caller = Depends(settings_caller)):
     """The key is shown once. Only its hash is kept."""
-    v, key = request.app.state.repo.add_verify_client(body.name.strip(), (["reason"] if body.reason else []) + (["permit_clearance"] if body.permit_clearance else []), c.account.username)
+    v, key = request.app.state.repo.add_verify_client(body.name.strip(), (["reason"] if body.reason else []) + (["permit_clearance"] if body.permit_clearance else []) + (["guests"] if body.guests else []), c.account.username)
     return {**_client(v), "key": key}
 
 

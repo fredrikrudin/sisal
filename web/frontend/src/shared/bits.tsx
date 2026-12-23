@@ -7,6 +7,9 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 
+/** What a person's kind is called on the pages. */
+export const PERSON_KIND: Record<string, string> = { employee: "Employee", external: "External", guest: "Guest" }
+
 /** Title and description at the top of a page, with optional buttons on the right. */
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
@@ -77,6 +80,14 @@ const tones: Record<string, string> = {
   deny: "bg-destructive/10 text-destructive border-destructive/30",
   blocked: "bg-destructive/10 text-destructive border-destructive/30",
   offline: "bg-destructive/10 text-destructive border-destructive/30",
+  on_site: "bg-success/15 text-success border-success/30",
+  expected: "bg-muted text-muted-foreground",
+  missed: "bg-destructive/10 text-destructive border-destructive/30",
+  sent: "bg-success/15 text-success border-success/30",
+  failed: "bg-destructive/10 text-destructive border-destructive/30",
+  waiting: "bg-warning/15 text-warning border-warning/30",
+  ready: "bg-warning/15 text-warning border-warning/30",
+  overdue: "bg-destructive/10 text-destructive border-destructive/30",
   ended: "bg-muted text-muted-foreground",
   pass: "bg-success/15 text-success border-success/30",
   warn: "bg-warning/15 text-warning border-warning/30",

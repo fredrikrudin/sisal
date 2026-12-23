@@ -14,12 +14,67 @@ import secrets
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
 
 now = lambda: datetime.now(timezone.utc)
+LOCAL = ZoneInfo("Europe/Stockholm")      # a visit ends when the day ends here, as in the SQL
+KEEP_DAYS = (30, 60, 90, 180, 270, 365)   # how long a guest's details are kept after the visit; the first is the default
+PARKING = "Parking"                       # the zone a guest needs for a car; then the number plate goes on the card
+
+
+def day_end(day: date) -> datetime:
+    """The moment a day ends, local time."""
+    return datetime.combine(day + timedelta(days=1), time(), LOCAL).astimezone(timezone.utc)
+
+
+def last_day(v: Visit) -> date:
+    """The last day of a visit, local time."""
+    return (v.ends - timedelta(hours=12)).astimezone(LOCAL).date()
+
+
+def today() -> date:
+    """Today's date, local time."""
+    return now().astimezone(LOCAL).date()
+
+
+def clean_phone(text: str | None, whose: str) -> str:
+    """A phone number with single spaces. Raises ValueError, naming whose number it is."""
+    t = " ".join((text or "").split())
+    if not re.fullmatch(r"\+?[0-9 ()\-]+", t) or not 6 <= sum(ch.isdigit() for ch in t) <= 15:
+        raise ValueError(f"Write a phone number to {whose}: 6 to 15 digits, for example +46 70 123 45 67")
+    return t
+
+
+def clean_email(text: str | None, whose: str) -> str | None:
+    """An e-mail address, or None when it is empty. Raises ValueError, naming whose address it is."""
+    t = (text or "").strip()
+    if t and (len(t) > 254 or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}", t)):
+        raise ValueError(f"The e-mail address to {whose} is not valid")
+    return t or None
+
+
+def clean_mail_text(text: str | None, what: str) -> str:
+    """A name that goes into an e-mail. Links are refused, so SISAL cannot be used to send them to strangers."""
+    t = " ".join((text or "").split())
+    if re.search(r"[<>@]|://|www\.", t, re.I):
+        raise ValueError(f"{what} cannot contain a link or an address")
+    return t
+
+
+def clean_plate(text: str | None) -> str | None:
+    """A number plate in capitals, with single spaces. Swedish plates get their space: 'abc12d' gives 'ABC 12D'.
+    Foreign plates are accepted. Empty gives None, and anything that cannot be a plate raises ValueError."""
+    t = " ".join((text or "").upper().split())
+    if not t:
+        return None
+    short = t.replace(" ", "").replace("-", "")
+    if not re.fullmatch(r"[A-Z0-9ÅÄÖÜ]{2,10}", short) or not re.fullmatch(r"[A-Z0-9ÅÄÖÜ]+([ -][A-Z0-9ÅÄÖÜ]+)*", t):
+        raise ValueError("Write the number plate with 2 to 10 letters and digits, for example ABC 123")
+    return f"{short[:3]} {short[3:]}" if re.fullmatch(r"[A-Z]{3}\d\d[A-Z0-9]", short) else t
 
 
 # ------------------------------------------------------------------ models
@@ -69,7 +124,7 @@ class Person:
     name_enc: bytes
     pnr_enc: bytes | None
     pnr_bidx: bytes | None
-    kind: str                         # 'employee' | 'external'
+    kind: str                         # 'employee' | 'external' | 'guest'
     home_site: str
     org_id: int | None = None
     blocked: bool = False
@@ -130,6 +185,7 @@ class Card:
     held: bool = False                # held until a full admin approves (issuer's choice)
     kind: str = "id"                  # 'id' = the ID card; 'permit' = förarbevis (driving permit), never opens doors
     permit: dict | None = None        # permits: {"owner", "owner_name", "levels": [{"code", "name"}]}
+    visit_id: int | None = None       # a guest's card belongs to one visit, and is deleted with it
     # 96 random bits for the QR code (new_qr_ref() in card_scan.sql). Not the card number, which is easy to guess.
     qr_ref: str = field(default_factory=lambda: secrets.token_hex(12).upper())
     # The NFC credential's public reference (credential.public_ref), what a reader gets from the chip
@@ -161,6 +217,40 @@ class Request:
     cost_center: str | None = None
     created_at: datetime = field(default_factory=now)
     days: int = 180                   # how long the access lasts once approved
+
+
+@dataclass
+class Visit:
+    """A guest's visit: who they visit and how to reach that person. The guest is a Person of kind 'guest'.
+    Contact details and the number plate are encrypted; use visit_host(), visit_contacts() and visit_plate().
+    A host can pre-register a visit; then it has no card or access until the guest arrives (arrived_at)."""
+    id: int
+    ref: str
+    person_id: int                    # the guest
+    site: str
+    company: str | None               # where the guest comes from
+    host_name_enc: bytes
+    host_phone_enc: bytes
+    host_email_enc: bytes | None
+    guest_phone_enc: bytes
+    guest_email_enc: bytes | None
+    code: str                         # on the ticket: the desk finds the visit by it. Opens nothing
+    first_day: date
+    ends: datetime                    # end of the last day: the card and all access end here at the latest
+    zones: list[str]                  # access asked for, for the whole site
+    registered_by: int                # person id
+    host_person_id: int | None = None # when the host was picked from SISAL
+    plate_enc: bytes | None = None    # the car, when the guest needs parking
+    plate_bidx: bytes | None = None   # blind index, to find a visit by number plate
+    preregistered: bool = False       # by the host, before the guest came
+    host_answer: str | None = None    # 'confirmed' | 'denied' (does not know the guest) | None = no answer yet
+    created_at: datetime = field(default_factory=now)
+    arrived_at: datetime | None = None
+    mails: dict = field(default_factory=dict)   # 'ticket' | 'notice' | 'cancelled' -> how it went (mailer.send)
+    ended_at: datetime | None = None  # checked out
+    ended_by: int | None = None
+    card_returned: bool | None = None
+    keep_days: int = KEEP_DAYS[0]     # days after the visit until the details are deleted; the host can choose longer
 
 
 @dataclass
@@ -205,6 +295,7 @@ class DemoRepo:
         self.cards: list[Card] = []
         self.rights: list[Right] = []
         self.requests: list[Request] = []
+        self.visits: list[Visit] = []
         self.events: list[Event] = []
         self.orgs: dict[int, Org] = {}
         self.sensitive_reads: list[dict] = []
@@ -228,8 +319,10 @@ class DemoRepo:
         self.sites: list[dict] = []
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
+        self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said
         self.smtp: dict = {"host": None, "port": 587, "security": "starttls", "username": None, "password_enc": None,
                            "from_addr": None, "from_name": "SISAL"}   # password encrypted with the data key
+        self.site_smtp: dict[str, dict] = {}      # sites with a mail server of their own; the others use self.smtp
         self.dashboard_prefs: dict[int, list[str]] = {}   # account id -> security dashboard panels, in order
         self.dashboard_defaults: dict[str, list[str]] = {}  # role -> panels; empty = built-in default
         # Förarbevis: levels per site or company. owner = "site:<name>", "org:<id>" or "own"
@@ -241,6 +334,10 @@ class DemoRepo:
         self.issuer_zones = ["Common areas", "Parking"]   # what an issuer may give: public areas and parking
         self.policy = {"second_approver_cards": True, "second_approver_access": True,
                        "issuer_enrolment": False,     # issuers may issue enrolment codes for users at their site
+                       "issuer_guests": True,         # issuers may register guests at their site
+                       "second_approver_guests": True,   # guests' cards and access; replaces the two settings above
+                       "guest_max_days": 30,
+                       "host_preregister": True,      # employees may pre-register their own guests
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
                        "offline_default_hours": 24, "offline_high_security_hours": 1}
@@ -262,8 +359,10 @@ class DemoRepo:
         return p
 
     def name(self, person_id: int) -> str:
-        """The person's name, decrypted."""
-        p = self.people[person_id]
+        """The person's name, decrypted. The door log can still point at a guest whose details are deleted."""
+        p = self.people.get(person_id)
+        if not p:
+            return "Deleted guest"
         return self.keys.active.decrypt_str(p.name_enc, f"person.name_enc:{p.ref}")
 
     def find_by_pnr(self, pnr: str) -> Person | None:
@@ -467,10 +566,11 @@ class DemoRepo:
             raise PermissionError("You cannot decide on your own request, or one you made")
         if not self.may_decide(admin, r):
             raise PermissionError("An issuer may only decide on public areas and parking at their own site")
+        ends = self.access_end(r.person_id, r.days) if approve else None      # refuses a guest whose visit is over
         r.status, r.decided_by = ("approved" if approve else "denied"), admin.person_id
         if approve:
             zone = r.what.split(":", 1)[-1].strip()
-            self.rights.append(Right(self.next_id(), r.person_id, zone, r.place, now() + timedelta(days=r.days)))
+            self.rights.append(Right(self.next_id(), r.person_id, zone, r.place, ends))
         self.log(admin.username, f"request {r.status}", f"#{r.id}")
         return r
 
@@ -491,10 +591,10 @@ class DemoRepo:
             raise LookupError("No such card")
         return c
 
-    def zone_letters(self, person_id: int, site: str, min_days: int = 90) -> str:
-        """Card letters for zones the person can open at the site for at least min_days.
+    def zone_letters(self, person_id: int, site: str, min_days: int = 90, until: datetime | None = None) -> str:
+        """Card letters for zones the person can open at the site for at least min_days, or until the given time.
         High security has no card letter and is never printed."""
-        until = now() + timedelta(days=min_days)
+        until = until or now() + timedelta(days=min_days)
         places = {"Organisation"} | {l["name"] for l in self.locations if self._under(l["name"], site)}
         names = {r.zone for r in self.rights if r.person_id == person_id and r.valid_to >= until and r.place in places}
         return "".join(sorted({z["card"] for z in self.zone_list if z["name"] in names and z.get("card")}))
@@ -528,11 +628,19 @@ class DemoRepo:
         site = next(l for l in self.locations if l["name"] == p.home_site)
         valid = c.valid_to.date()
         role = self.orgs[p.org_id].name if p.org_id else (p.role or "")
-        return {"card_no": c.card_no, "name": self.name(p.id), "type": design["type"], "design": design["name"],
+        letters = self.zone_letters(p.id, p.home_site)
+        if p.kind == "guest":                    # a visit is short: print what the guest can open for the whole visit
+            v = self.last_visit(p.id)
+            role = f"Guest, {v.company}" if v and v.company else "Guest"
+            letters = self.zone_letters(p.id, p.home_site, until=c.valid_to)
+        parking = v and PARKING in {x.zone for x in self.rights_of(p.id)} | {self._zone_of(q) for q in self.guest_requests(p.id)} \
+            if p.kind == "guest" else False
+        return {"guest": p.kind == "guest", "parking": self.visit_plate(v) if parking else None,
+                "card_no": c.card_no, "name": self.name(p.id), "type": design["type"], "design": design["name"],
                 "band": design["band"], "tint": design["tint"], "label": design["label"], "role": role,
                 "site": site["name"], "site_code": site["code"],
                 "valid_to": valid.isoformat(), "valid_day": f"{valid.day} {valid.strftime('%b')}", "valid_year": str(valid.year),
-                "zones": [] if c.kind == "permit" else self.zone_tiles(self.zone_letters(p.id, p.home_site)),
+                "zones": [] if c.kind == "permit" else self.zone_tiles(letters),
                 "permit": c.permit, "band_text": design.get("band_text", "#ffffff"), "label_color": design.get("label_color"),
                 "qr": qr_path(self.scan_url(c)),
                 "photo": None if p.photo_status != "approved" else self.photo(p.id),
@@ -788,7 +896,12 @@ class DemoRepo:
                         "ended": "The card has ended"}[c.status])
         if p.blocked:
             out.append("The person is blocked")
-        if p.photo_status != "approved":
+        if p.kind == "guest":                    # no photo: the card says GUEST, and the ID is checked at hand-over
+            if self.guest_requests(p.id):        # the zones are printed, so they must be decided first
+                out.append("The guest's access must be approved first")
+            if self.host_denied(p.id):
+                out.append("The person visited does not know this guest")
+        elif p.photo_status != "approved":
             out.append("An approved photo is required")
         if c.valid_to <= now():
             out.append("The card is no longer valid")
@@ -802,10 +915,12 @@ class DemoRepo:
             raise LookupError("Only an ordered card can be approved")
         if admin.person_id == c.person_id:
             raise PermissionError("Nobody can handle their own card")
-        if admin.person_id == c.ordered_by and self.policy["second_approver_cards"]:
+        if admin.person_id == c.ordered_by and self.needs_second_for_card(c.person_id):
             raise PermissionError("The person who ordered the card, or gets it, cannot approve it")
         if not self.in_scope(admin, c.person_id):
             raise PermissionError("The person is not at your site")
+        if self.people[c.person_id].kind == "guest" and not self.open_visit(c.person_id):
+            raise PermissionError("The visit has ended")
         if c.held:
             if self.is_issuer(admin) or admin.person_id == c.ordered_by:
                 raise PermissionError("This card is held: an admin other than the one who held it must approve it")
@@ -813,6 +928,9 @@ class DemoRepo:
             self.log(admin.username, "held card released", c.card_no)
         c.status, c.approved_by = "approved", admin.person_id
         self.log(admin.username, "card approved", c.card_no)
+        for q in self.guest_requests(c.person_id):    # a guest's card and access are approved in one step
+            if admin.person_id != q.requested_by and self.may_decide(admin, q):
+                self.decide(q.id, True, admin)
         return c
 
     # ---- förarbevis (driving permit)
@@ -858,6 +976,8 @@ class DemoRepo:
         """Who can give this person a förarbevis: their home site, their partner company, the own company.
         Each level says whether the person is cleared for it."""
         p = self.people[person_id]
+        if p.kind == "guest":
+            return []
         owners = [f"site:{p.home_site}", f"org:{p.org_id}" if p.org_id else "own"]
         out = []
         for o in self.permit_owners():
@@ -949,23 +1069,59 @@ class DemoRepo:
             c.status, c.approved_by = "approved", admin.person_id
         return c
 
-    def set_smtp(self, admin: Account, values: dict) -> None:
-        """A new password replaces the old one; an empty one keeps it; clear_password removes it."""
-        cfg = dict(self.smtp)
+    def smtp_for(self, site: str | None) -> dict:
+        """The e-mail settings that apply: the site's own, else the default. None gives the default."""
+        return self.site_smtp.get(site, self.smtp) if site else self.smtp
+
+    def _known_site(self, site: str | None) -> None:
+        """Raises LookupError for a name that is not a site. None, the default, is fine."""
+        if site is not None and site not in [l["name"] for l in self.locations if l.get("code")]:
+            raise LookupError("No such site")
+
+    def set_smtp(self, admin: Account, values: dict, site: str | None = None) -> None:
+        """Save the default e-mail server, or a server of its own for a site. A new password replaces the old one; an
+        empty one keeps it; clear_password removes it. A site never borrows the default server's password."""
+        self._known_site(site)
+        cfg = dict(self.smtp if site is None else self.site_smtp.get(site) or {**self.smtp, "username": None, "password_enc": None})
+        if values.get("host") != cfg["host"]:         # another server must never be sent the old one's password
+            cfg["password_enc"] = None
         for k in ("host", "port", "security", "username", "from_addr", "from_name"):
             if k in values:
                 cfg[k] = values[k]
         if values.get("clear_password"):
             cfg["password_enc"] = None
         elif values.get("password"):
-            cfg["password_enc"] = self.keys.active.encrypt(values["password"], "smtp.password")
-        self.smtp = cfg
-        self.log(admin.username, "e-mail settings changed", f"{cfg['host']}:{cfg['port']} {cfg['security']}")
+            cfg["password_enc"] = self.keys.active.encrypt(values["password"], self._smtp_place(site))
+        if site is None:
+            self.smtp = cfg
+        else:
+            if not cfg["host"]:
+                raise ValueError("Give the server, or let the site use the default")
+            self.site_smtp[site] = cfg
+        self.log(admin.username, "e-mail settings changed", f"{site or 'default'}: {cfg['host']}:{cfg['port']} {cfg['security']}")
 
-    def smtp_password(self) -> str | None:
-        """The SMTP password, decrypted, or None. Only for connecting; never send it to a browser."""
-        e = self.smtp.get("password_enc")
-        return self.keys.active.decrypt_str(e, "smtp.password") if e else None
+    def use_default_smtp(self, admin: Account, site: str) -> None:
+        """The site goes back to the default server. Its own settings and password are deleted."""
+        self._known_site(site)
+        if self.site_smtp.pop(site, None):
+            self.log(admin.username, "e-mail settings changed", f"{site}: uses the default")
+
+    @staticmethod
+    def _smtp_place(site: str | None) -> str:
+        """Where the password is stored, which is part of its encryption."""
+        return f"smtp.password:{site}" if site else "smtp.password"
+
+    def smtp_password(self, site: str | None = None) -> str | None:
+        """The password for smtp_for(site), decrypted, or None. Only for connecting; never send it to a browser."""
+        e = self.smtp_for(site).get("password_enc")
+        return self.keys.active.decrypt_str(e, self._smtp_place(site if site in self.site_smtp else None)) if e else None
+
+    def log_mail(self, kind: str, status: str, error: str | None = None, site: str | None = None) -> None:
+        """One line on the page Sent e-mail. error is one of SISAL's own texts, never the server's, because servers
+        repeat the address in their answers. The latest 1,000 are kept."""
+        self.mail_log.append({"id": self.next_id(), "at": now(), "kind": kind, "status": status, "error": error, "site": site,
+                              "server": "own" if site in self.site_smtp else "default"})
+        del self.mail_log[:-1000]
 
     def close_security_report(self, admin: Account, report_id: int, outcome: str) -> dict:
         """Close a report with what was done. Not by the person who raised it."""
@@ -1007,6 +1163,10 @@ class DemoRepo:
             raise PermissionError("The person is not at your site")
         if self.people[c.person_id].blocked:
             raise PermissionError("The person is blocked")
+        if c.valid_to <= now():
+            raise PermissionError("The card is no longer valid")
+        if self.host_denied(c.person_id):
+            raise PermissionError("The person visited does not know this guest")
         for o in self.cards:                          # an older card of the same kind stops
             if o.person_id == c.person_id and o.status == "active" and o.id != c.id and o.kind == c.kind \
                     and (c.kind == "id" or o.permit["owner"] == c.permit["owner"]):
@@ -1081,6 +1241,13 @@ class DemoRepo:
             raise PermissionError("The person is blocked")
         if reason not in ("new", "lost", "stolen", "damaged", "renewal"):
             raise ValueError("Choose why the card is issued")
+        visit = self.open_visit(person_id)
+        if p.kind == "guest":
+            if not visit:
+                raise ValueError("The visit has ended. Register the guest again")
+            if (design or "Temporary") != "Temporary":
+                raise ValueError("A guest gets a temporary card")
+            design, days = "Temporary", 1            # the card ends with the visit, see below
         design = design or "Standard"
         if design not in self.issuable_designs(admin):
             raise PermissionError("An issuer can issue a standard or a temporary card")
@@ -1101,14 +1268,16 @@ class DemoRepo:
                 if o.person_id == person_id and o.kind == "id" and o.status == "active":
                     o.status, o.end_reason = "ended", reason
                     self.log(admin.username, f"card ended ({reason})", o.card_no)
-        if d.get("max_days"):
+        if visit:
+            valid = visit.ends
+        elif d.get("max_days"):
             valid = now() + timedelta(days=days)
         else:
             valid = now() + (timedelta(days=365 * d["valid_years"]) if d["valid_years"] else timedelta(days=1))
         if p.org_id and self.orgs[p.org_id].agreement_ends < valid:     # never beyond the partner agreement
             valid = self.orgs[p.org_id].agreement_ends
         c = Card(self.next_id(), self.new_card_no(), person_id, design, "ordered", valid, ordered_by=admin.person_id,
-                 note=note, held=hold)
+                 note=note, held=hold, visit_id=visit.id if visit else None)
         self.cards.append(c)
         self.log(admin.username, "card ordered" if reason == "new" else f"card reissued ({reason})", c.card_no)
         if hold:
@@ -1119,7 +1288,7 @@ class DemoRepo:
                    "closed_by": None, "closed_at": None, "outcome": None}
             self.security_reports.append(rep)
             self.log(admin.username, "security report raised", f"{c.card_no}, report {rep['id']}")
-        if not self.policy["second_approver_cards"] and not hold:
+        if not self.needs_second_for_card(person_id) and not hold:
             c.status, c.approved_by = "approved", admin.person_id
             self.log(admin.username, "card approved", f"{c.card_no}, no second approver (policy)")
         return c
@@ -1140,20 +1309,402 @@ class DemoRepo:
             raise PermissionError("That place is not at your site")
         if not 1 <= days <= 365:
             raise ValueError("Access can be given for 1 to 365 days")
-        if self.is_issuer(admin):                    # access from an issuer never outlasts the card
+        guest = self.people[person_id].kind == "guest"
+        ends = self.access_end(person_id, days)
+        if guest:                                    # ends with the visit, whoever gives it
+            days = min(days, (ends.astimezone(LOCAL).date() - today()).days)
+        elif self.is_issuer(admin):                  # access from an issuer never outlasts the card
             until = self.card_until(person_id)
             if not until:
                 raise ValueError("Issue a card first. Access from an issuer ends with the card")
             days = max(1, min(days, (until - now()).days))
-        if self.is_issuer(admin) and self.policy["second_approver_access"]:
+            ends = self.access_end(person_id, days)
+        if self.is_issuer(admin) and self.policy["second_approver_guests" if guest else "second_approver_access"]:
             q = Request(self.next_id(), person_id, f"Access: {zone}", place, f"Given at the desk by {admin.username}",
                         admin.person_id, days=days)
             self.requests.append(q)
             self.log(admin.username, "access asked for (second approver)", f"{zone}, {place}, {days} days")
             return {"status": "pending", "request_id": q.id, "days": days}
-        self.rights.append(Right(self.next_id(), person_id, zone, place, now() + timedelta(days=days)))
+        self.rights.append(Right(self.next_id(), person_id, zone, place, ends))
         self.log(admin.username, "access given", f"person {person_id}: {zone}, {place}, {days} days")
         return {"status": "given", "days": days}
+
+    # ---- guests: a visit, a temporary card and access that end together (guests.sql)
+    def last_visit(self, person_id: int) -> Visit | None:
+        """The guest's latest visit, also when it has ended."""
+        return next((v for v in reversed(self.visits) if v.person_id == person_id), None)
+
+    def open_visit(self, person_id: int) -> Visit | None:
+        """The visit going on now: arrived, not checked out, and not past its end."""
+        v = self.last_visit(person_id)
+        return v if v and v.arrived_at and v.ended_at is None and v.ends > now() else None
+
+    def visit(self, visit_id: int, admin: Account) -> Visit:
+        """One visit at a site this admin works with. Raises LookupError."""
+        v = next((v for v in self.visits if v.id == visit_id), None)
+        if not v or not self.place_in_scope(admin, v.site):
+            raise LookupError("No such visit")
+        return v
+
+    def visits_for(self, admin: Account) -> list[Visit]:
+        """Visits this admin may see, newest first. Issuers: their own site."""
+        return [v for v in reversed(self.visits) if self.place_in_scope(admin, v.site)]
+
+    def visit_host(self, v: Visit) -> dict:
+        """The host's name and phone number, decrypted."""
+        k = self.keys.active
+        return {"name": k.decrypt_str(v.host_name_enc, f"guest_visit.host_name_enc:{v.ref}"),
+                "phone": k.decrypt_str(v.host_phone_enc, f"guest_visit.host_phone_enc:{v.ref}")}
+
+    def visit_contacts(self, v: Visit) -> dict:
+        """The guest's phone number and e-mail, and the host's e-mail, decrypted. An address may be missing."""
+        k = self.keys.active
+        get = lambda f: k.decrypt_str(getattr(v, f + "_enc"), f"guest_visit.{f}_enc:{v.ref}") if getattr(v, f + "_enc") else None
+        return {f: get(f) for f in ("guest_phone", "guest_email", "host_email")}
+
+    def visit_plate(self, v: Visit) -> str | None:
+        """The number plate, decrypted, or None when the guest needs no parking."""
+        return self.keys.active.decrypt_str(v.plate_enc, f"guest_visit.plate_enc:{v.ref}") if v.plate_enc else None
+
+    def _set_plate(self, v: Visit, plate: str | None) -> None:
+        """Store a cleaned number plate, encrypted and with its blind index."""
+        k = self.keys.active
+        v.plate_enc = k.encrypt(plate, f"guest_visit.plate_enc:{v.ref}") if plate else None
+        v.plate_bidx = self._plate_index(plate) if plate else None
+
+    def _plate_index(self, plate: str) -> bytes:
+        """The blind index of a plate. Spaces and dashes do not matter."""
+        return self.keys.active.blind_index(plate.replace(" ", "").replace("-", ""), "guest_visit.plate")
+
+    def visit_status(self, v: Visit) -> str:
+        """Before arrival: 'expected', or 'missed' when the last day has passed. After: 'waiting' (someone must
+        approve), 'ready' (the card can be printed and handed over), 'on_site' (has a working card) or 'overdue'
+        (time is up but not checked out). Then 'ended'."""
+        if v.ended_at:
+            return "ended"
+        if not v.arrived_at:
+            return "expected" if v.ends > now() else "missed"
+        if v.ends <= now():
+            return "overdue"
+        cards = [c for c in self.cards_of(v.person_id) if c.status != "ended"]
+        if any(c.status == "active" for c in cards):
+            return "on_site"
+        return "waiting" if self.guest_requests(v.person_id) or any(c.status == "ordered" for c in cards) else "ready"
+
+    def parking_allowed(self, v: Visit) -> bool:
+        """May the guest's car be parked at the site right now?"""
+        return bool(v.plate_enc and self.visit_status(v) == "on_site" and v.host_answer != "denied"
+                    and not self.people[v.person_id].blocked and any(r.zone == PARKING for r in self.rights_of(v.person_id)))
+
+    @staticmethod
+    def _zone_of(q: Request) -> str:
+        """The zone an access request is about."""
+        return q.what.split(":", 1)[-1].strip()
+
+    def guest_requests(self, person_id: int) -> list[Request]:
+        """A guest's access that waits for a decision. Empty for anyone who is not a guest."""
+        if self.people[person_id].kind != "guest":
+            return []
+        return [q for q in self.requests if q.person_id == person_id and q.status == "pending"]
+
+    def host_denied(self, person_id: int) -> bool:
+        """Has the person visited said that they do not know this guest?"""
+        v = self.last_visit(person_id)
+        return bool(v and v.host_answer == "denied")
+
+    def needs_second_for_card(self, person_id: int) -> bool:
+        """Must someone else approve this person's card? Guests have their own setting."""
+        guest = self.people[person_id].kind == "guest"
+        return self.policy["second_approver_guests" if guest else "second_approver_cards"]
+
+    def access_end(self, person_id: int, days: int) -> datetime:
+        """When access for this many days ends. A guest's access never outlasts the visit."""
+        if self.people[person_id].kind != "guest":
+            return now() + timedelta(days=days)
+        v = self.open_visit(person_id)
+        if not v:
+            raise PermissionError("The visit has ended")
+        return min(day_end(today() + timedelta(days=days - 1)), v.ends)
+
+    def may_register_guests(self, acc: Account) -> bool:
+        """Every full admin, and issuers when the setting is on."""
+        return not self.is_issuer(acc) or self.policy["issuer_guests"]
+
+    def _add_visit(self, by: Account, site: str, host_name: str, host_phone: str, host_email: str | None,
+                   guest_phone: str, guest_email: str | None, first_day: date, last_day: date, zones: list[str],
+                   name: str | None, company: str | None, plate: str | None, host_person_id: int | None,
+                   guest: Person | None) -> Visit:
+        """Check and save a visit, for the desk and for a host. Everything is checked before anything is saved.
+        guest is someone who has been here before; without it a new person is created."""
+        if site not in [l["name"] for l in self.locations if l.get("code")]:
+            raise ValueError("Choose a site")
+        if guest:
+            if guest.blocked:
+                raise PermissionError("The person is blocked")
+            last = self.last_visit(guest.id)
+            if last and last.ended_at is None:
+                raise ValueError("The guest is already registered. The earlier visit must be ended first")
+        name, company = clean_mail_text(name, "The guest's name"), clean_mail_text(company, "The company")
+        if not guest and len(name) < 2:
+            raise ValueError("Write the guest's name")
+        host_name = clean_mail_text(host_name, "The name of the person visited")
+        guest_phone, guest_email = clean_phone(guest_phone, "the guest"), clean_email(guest_email, "the guest")
+        if len(host_name) < 2:
+            raise ValueError("Write who the guest is visiting")
+        host_phone, host_email = clean_phone(host_phone, "the person visited"), clean_email(host_email, "the person visited")
+        if not 0 <= (first_day - today()).days <= 90:
+            raise ValueError("A visit starts today, or at most 90 days from now")
+        if not 1 <= (last_day - first_day).days + 1 <= self.policy["guest_max_days"]:
+            raise ValueError(f"A visit lasts 1 to {self.policy['guest_max_days']} days")
+        plate, zones = clean_plate(plate), list(dict.fromkeys(zones))
+        if (PARKING in zones) != bool(plate):
+            raise ValueError("Parking needs the car's number plate, and a number plate needs parking")
+
+        if not guest:
+            guest = self.add_person(name, None, "guest", site)
+            guest.photo_status = None
+        guest.home_site = site
+        ref, k = str(uuid.uuid4()), self.keys.active
+        enc = lambda f, x: k.encrypt(x, f"guest_visit.{f}_enc:{ref}") if x else None
+        v = Visit(self.next_id(), ref, guest.id, site, company or None, enc("host_name", host_name), enc("host_phone", host_phone),
+                  enc("host_email", host_email), enc("guest_phone", guest_phone), enc("guest_email", guest_email),
+                  self.new_ticket_code(), first_day, day_end(last_day), zones, by.person_id, host_person_id)
+        self._set_plate(v, plate)
+        v.keep_days = next((x.keep_days for x in reversed(self.visits) if x.person_id == guest.id and x.host_person_id == host_person_id
+                            and host_person_id is not None), KEEP_DAYS[0])     # a recurring guest stays one, for the same host
+        self.visits.append(v)
+        return v
+
+    def new_ticket_code(self) -> str:
+        """A free ticket code, XXXX-XXXX, without characters that look alike."""
+        while True:
+            n = "".join(secrets.choice(self._ALPHABET[2:]) for _ in range(8))
+            n = f"{n[:4]}-{n[4:]}"
+            if not any(v.code == n for v in self.visits):
+                return n
+
+    def register_guest(self, admin: Account, site: str, host_name: str, host_phone: str, guest_phone: str, last_day: date,
+                       zones: list[str], name: str | None = None, company: str | None = None, host_person_id: int | None = None,
+                       person_id: int | None = None, plate: str | None = None,
+                       host_email: str | None = None, guest_email: str | None = None) -> tuple[Visit, Card]:
+        """At the desk: register a guest who is here now, order their temporary card and give the access, in one step.
+        The access is for the whole site. person_id is for a guest who has been here before. Without an e-mail
+        address, that person gets no mail."""
+        if not self.may_register_guests(admin):
+            raise PermissionError("Issuers cannot register guests here (setting is off)")
+        if not self.place_in_scope(admin, site):
+            raise PermissionError("That site is not yours")
+        guest = None
+        if person_id is not None:
+            guest = self.people.get(person_id)
+            if not guest or guest.kind != "guest" or not self.in_scope(admin, person_id):
+                raise LookupError("No such guest")
+        if host_person_id is not None:
+            h = self.people.get(host_person_id)
+            if not h or h.kind == "guest" or not self.in_scope(admin, host_person_id):
+                raise LookupError("No such person to visit")
+            if h.blocked:
+                raise PermissionError("The person to visit is blocked")
+            host_name = self.name(host_person_id)
+        if any(z not in self.grantable_zones(admin) for z in zones):
+            raise PermissionError("You cannot give a guest access to that zone")
+        v = self._add_visit(admin, site, host_name, host_phone, host_email, guest_phone, guest_email, today(), last_day, zones, name, company, plate, host_person_id, guest)
+        self.log(admin.username, "guest registered", f"visit {v.id}, {site}, to {last_day}")
+        return v, self._issue_for_visit(v, admin)
+
+    def _issue_for_visit(self, v: Visit, admin: Account) -> Card:
+        """The guest is at the desk: order the card and give the access.
+
+        A visit the host pre-registered already has two people behind it, the host who asked and the admin at the desk,
+        so it needs no further approval. That does not count when the admin is the host."""
+        v.arrived_at = now()
+        c = self.order_card(v.person_id, admin, "new")
+        two = v.preregistered and admin.person_id != v.host_person_id
+        if two and c.status == "ordered":
+            c.ordered_by = v.host_person_id
+            self.approve_card(c.id, admin)
+        for z in v.zones:
+            if two:
+                self.rights.append(Right(self.next_id(), v.person_id, z, v.site, v.ends))
+                self.log(admin.username, "access given", f"person {v.person_id}: {z}, {v.site}, asked for by the host")
+            else:
+                self.give_access(v.person_id, z, v.site, 365, admin)     # shortened to the visit
+        return c
+
+    def guest_arrived(self, visit_id: int, admin: Account, plate: str | None = None) -> Card:
+        """A pre-registered guest is at the desk. plate corrects the number plate, for example when they came in
+        another car."""
+        v = self.visit(visit_id, admin)
+        if not self.may_register_guests(admin):
+            raise PermissionError("Issuers cannot register guests here (setting is off)")
+        if v.arrived_at or v.ended_at:
+            raise LookupError("The guest is not waiting to arrive")
+        if self.people[v.person_id].blocked or self.people[v.host_person_id].blocked:
+            raise PermissionError("The guest or the person visited is blocked")
+        if v.first_day > today():
+            raise ValueError(f"The visit starts {v.first_day}")
+        if v.ends <= now():
+            raise ValueError("The last day of the visit has passed")
+        if any(z not in self.grantable_zones(admin) for z in v.zones):
+            raise PermissionError("You cannot give a guest access to that zone")
+        plate = clean_plate(plate)
+        if plate:
+            if PARKING not in v.zones:
+                raise ValueError("The visit was registered without parking")
+            self._set_plate(v, plate)
+        self.log(admin.username, "guest arrived", f"visit {v.id}")
+        return self._issue_for_visit(v, admin)
+
+    def end_visit(self, visit_id: int, admin: Account, card_returned: bool) -> Visit:
+        """Check a guest out, or remove one who never came. The card and all access stop at once. A card that was handed
+        over but not given back counts as lost, so it shows among lost cards."""
+        v = self.visit(visit_id, admin)
+        if v.ended_at:
+            raise LookupError("The visit has already ended")
+        had_card = False
+        for c in self.cards_of(v.person_id):
+            if c.status == "ended":
+                continue
+            had_card = had_card or c.status == "active"
+            c.end_reason = "cancelled" if c.status != "active" else "returned" if card_returned else "lost"
+            c.status = "ended"
+            self.log(admin.username, f"card ended ({c.end_reason})", c.card_no)
+        for q in self.guest_requests(v.person_id):
+            q.status, q.decided_by = "denied", admin.person_id
+        for r in self.rights_of(v.person_id):
+            r.valid_to = now()
+        v.ended_at, v.ended_by, v.card_returned = now(), admin.person_id, card_returned if had_card else None
+        self.log(admin.username, "guest checked out" if v.arrived_at else "expected guest removed", f"visit {v.id}")
+        return v
+
+    # ---- guests, for the person who is visited (the host)
+    def may_preregister(self, acc: Account) -> bool:
+        """Employees, when the setting is on."""
+        return self.policy["host_preregister"] and self.people[acc.person_id].kind == "employee"
+
+    def hosted(self, person_id: int) -> list[Visit]:
+        """The person's own guests, newest first."""
+        return [v for v in reversed(self.visits) if v.host_person_id == person_id]
+
+    def _hosted(self, acc: Account, visit_id: int) -> Visit:
+        """One visit to this person. Raises LookupError."""
+        v = next((v for v in self.hosted(acc.person_id) if v.id == visit_id), None)
+        if not v:
+            raise LookupError("No such visit")
+        return v
+
+    def preregister_guest(self, host: Account, site: str, host_phone: str, host_email: str, guest_phone: str, guest_email: str, first_day: date, last_day: date,
+                          name: str | None = None, company: str | None = None, plate: str | None = None,
+                          person_id: int | None = None, keep_days: int | None = None) -> Visit:
+        """The host registers a guest before they come. It gives public areas, and parking when there is a number plate.
+        No card and no access until the desk has met the guest. person_id is for one of the host's earlier guests."""
+        if not self.may_preregister(host):
+            raise PermissionError("You cannot pre-register guests")
+        if keep_days is not None and keep_days not in KEEP_DAYS:
+            raise ValueError(f"Choose one of {', '.join(map(str, KEEP_DAYS))} days")
+        if not (host_email or "").strip() or not (guest_email or "").strip():
+            raise ValueError("Write an e-mail address to the guest and to yourself: the ticket and the notice go there")
+        if sum(v.preregistered and v.created_at > now() - timedelta(days=1) for v in self.hosted(host.person_id)) >= 20:
+            raise PermissionError("At most 20 guests a day. Ask the desk to register more")
+        guest = None
+        if person_id is not None:
+            if person_id not in {v.person_id for v in self.hosted(host.person_id)}:
+                raise LookupError("No such guest")
+            guest = self.people[person_id]
+        zones = ["Common areas"] + ([PARKING] if clean_plate(plate) else [])
+        v = self._add_visit(host, site, self.name(host.person_id), host_phone, host_email, guest_phone, guest_email, first_day, last_day, zones, name, company, plate,
+                            host.person_id, guest)
+        v.preregistered, v.host_answer = True, "confirmed"
+        if keep_days is not None:
+            self._keep(v, keep_days)
+        self.log(host.username, "guest pre-registered", f"visit {v.id}, {site}, {first_day} to {last_day}")
+        return v
+
+    def host_answers(self, host: Account, visit_id: int, known: bool) -> Visit:
+        """The host acknowledges the card and how long it lasts, or says that they do not know the guest. A guest the
+        host does not know gets no card; one who already has a card is marked in red at the desk. Answered once."""
+        v = self._hosted(host, visit_id)
+        if v.ended_at or not v.arrived_at or v.host_answer:
+            raise ValueError("There is nothing to answer for this visit")
+        v.host_answer = "confirmed" if known else "denied"
+        self.log(host.username, "guest acknowledged by the host" if known else "guest not known to the host", f"visit {v.id}")
+        return v
+
+    def cancel_visit(self, host: Account, visit_id: int) -> Visit:
+        """The host cancels a guest who has not come yet."""
+        v = self._hosted(host, visit_id)
+        if v.ended_at or v.arrived_at:
+            raise ValueError("Only a visit that has not started can be cancelled")
+        v.ended_at, v.ended_by = now(), host.person_id
+        self.log(host.username, "expected guest cancelled", f"visit {v.id}")
+        return v
+
+    # ---- how long a guest's details are kept
+    def _keep(self, v: Visit, days: int) -> None:
+        """Set the time on every visit this guest has made to this host, so they are deleted by the same rule."""
+        for x in self.visits:
+            if x.person_id == v.person_id and x.host_person_id == v.host_person_id:
+                x.keep_days = days
+
+    def keep_guest(self, host: Account, visit_id: int, days: int) -> Visit:
+        """The host marks a recurring guest, so their details are kept longer than the default, or goes back to it.
+        It never changes how long a card or access lasts."""
+        v = self._hosted(host, visit_id)
+        if days not in KEEP_DAYS:
+            raise ValueError(f"Choose one of {', '.join(map(str, KEEP_DAYS))} days")
+        if v.host_answer == "denied" and days != KEEP_DAYS[0]:
+            raise ValueError("You have said that you do not know this guest")
+        self._keep(v, days)
+        self.log(host.username, "guest details kept", f"visit {v.id}: {days} days after the visit")
+        return v
+
+    def delete_at(self, v: Visit) -> datetime | None:
+        """When the details of a visit are deleted: keep_days after check-out, or after the last day when the guest
+        never came. None while the guest has not been checked out."""
+        over = v.ended_at or (None if v.arrived_at else v.ends)
+        return over + timedelta(days=v.keep_days) if over else None
+
+    def delete_old_guests(self) -> int:
+        """Delete visits whose time is up, and guests with no visit left: name, cards, access and requests. main.py runs
+        it every hour. A guest who is blocked, or has an open security report, is kept until that is settled. The logs stay,
+        with numbers instead of names. Returns the number of visits deleted."""
+        held = {p.id for p in self.people.values() if p.blocked} | {x["person_id"] for x in self.security_reports if x["status"] == "open"}
+        old = [v for v in self.visits if v.person_id not in held and (at := self.delete_at(v)) and at <= now()]
+        if not old:
+            return 0
+        ids = {v.id for v in old}
+        self.visits = [v for v in self.visits if v.id not in ids]
+        gone = {v.person_id for v in old} - {v.person_id for v in self.visits}
+        gone = {i for i in gone if self.people[i].kind == "guest"}
+        cards = {c.id for c in self.cards if c.visit_id in ids or c.person_id in gone}
+        self.cards = [c for c in self.cards if c.id not in cards]
+        self.rights = [x for x in self.rights if x.person_id not in gone]
+        self.requests = [q for q in self.requests if q.person_id not in gone]
+        self.security_reports = [x for x in self.security_reports if x["card_id"] not in cards and x["person_id"] not in gone]
+        self.directory_links = [x for x in self.directory_links if x["person_id"] not in gone]
+        for i in gone:
+            del self.people[i]
+        self.log("system", "old guest details deleted", f"{len(old)} visits, {len(gone)} guests")
+        return len(old)
+
+    # ---- guests and vehicles, for other systems (views/verify.py)
+    def visits_open(self, client: VerifyClient, site: str | None) -> list[Visit]:
+        """Every visit that has not ended, at one site or all of them."""
+        client.last_used, client.checks = now(), client.checks + 1
+        return [v for v in self.visits if not v.ended_at and site in (None, v.site)]
+
+    def find_vehicle(self, client: VerifyClient, plate: str, site: str | None) -> Visit | None:
+        """The open visit a car belongs to. One that may park now comes first, then one expected today."""
+        plate = clean_plate(plate)
+        if not plate:
+            raise ValueError("Send a number plate")
+        idx = self._plate_index(plate)
+        hits = [v for v in self.visits_open(client, site) if v.plate_bidx == idx]
+        return max(hits, key=lambda v: (self.parking_allowed(v), self.expected_today(v), v.id), default=None)
+
+    def expected_today(self, v: Visit) -> bool:
+        """Pre-registered, not here yet, and today is one of the days."""
+        return self.visit_status(v) == "expected" and v.first_day <= today() and not self.people[v.person_id].blocked
 
     # ---- settings view
     def confirm_admin_right(self, right_id: int, admin: Account) -> None:
@@ -1182,7 +1733,7 @@ class DemoRepo:
         Settings that are left out keep their value, except totp_allowed_for_users: left out means off.
         """
         limits = {"user_idle": (5, 60), "user_max": (1, 12), "admin_idle": (5, 30), "admin_max": (1, 4),
-                  "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24)}
+                  "offline_default_hours": (1, 168), "offline_high_security_hours": (0, 24), "guest_max_days": (1, 365)}
         new = dict(self.policy)
         for k, (lo, hi) in limits.items():
             if k in values:
@@ -1191,7 +1742,8 @@ class DemoRepo:
                     raise ValueError(f"{k} must be between {lo} and {hi}")
                 new[k] = v
         new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
-        for k in ("second_approver_cards", "second_approver_access", "issuer_enrolment"):
+        for k in ("second_approver_cards", "second_approver_access", "issuer_enrolment", "issuer_guests", "second_approver_guests",
+                  "host_preregister"):
             if k in values:
                 new[k] = bool(values[k])
         self.policy = new

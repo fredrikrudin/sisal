@@ -1092,3 +1092,365 @@ def test_forarbevis_card_clearance_and_api(app):
     assert s["kind"] == "permit" and [l["code"] for l in s["permit"]["levels"]] == ["A", "B"]
     # issuing a förarbevis does not touch the ID card
     assert any(c.person_id == jon and c.kind == "id" and c.status == "active" for c in repo.cards)
+
+
+# ------------------------------------------------------------------ guests
+def _guest(app, **kw):
+    """A valid registration for a visit until tomorrow. Keywords replace fields."""
+    from datetime import timedelta
+    from sisal_web.repo import LOCAL, now
+    return {"name": "Greta Gäst", "company": "Besök AB", "site": "Site North", "host_name": "Erik Holm", "host_phone": "+46 70 174 06 06",
+            "host_email": "erik@example.com", "guest_phone": "+46 70 174 06 10", "guest_email": "greta@example.com",
+            "last_day": (now().astimezone(LOCAL).date() + timedelta(days=1)).isoformat(), "zones": ["Common areas", "Parking"], "plate": "dem12x", **kw}
+
+
+def test_issuer_registers_a_guest_with_card_access_and_host(app):
+    """From the desk to check-out: one registration, one approval, print, hand-over, and everything stops."""
+    from sisal_web.repo import LOCAL
+    repo = app.state.repo
+    c, h = _issuer(app)
+    r = c.post("/api/admin/guests", json=_guest(app), headers=h)
+    assert r.status_code == 200, r.text
+    v = r.json()
+    assert v["host"] == {"name": "Erik Holm", "phone": "+46 70 174 06 06"} and v["status"] == "waiting"
+    assert v["zones"] == [] and v["zones_waiting"] == ["Common areas", "Parking"]
+    cid = v["card"]["id"]
+    assert c.post(f"/api/admin/cards/{cid}/approve", headers=h).status_code == 400          # not by the one who ordered it
+    assert not c.get(f"/api/admin/cards/{cid}").json()["may_print"]
+    adm, csrf = _admin(app)
+    ah = {"X-CSRF-Token": csrf}
+    card = adm.post(f"/api/admin/cards/{cid}/approve", headers=ah).json()                   # card and access in one step
+    assert card["may_print"] and card["visit"]["zones"] == ["Common areas", "Parking"] and card["visit"]["host"]["phone"]
+    l = card["layout"]
+    assert l["type"] == "temporary" and l["guest"] and l["role"] == "Guest, Besök AB" and l["photo"] is None
+    assert [z["mark"] for z in l["zones"]] == ["A", "\u2013", "\u2013", "\u2013", "E"]      # printed although the visit is short
+    assert l["valid_to"] == _guest(app)["last_day"]
+    assert l["parking"] == "DEM 12X"                                                        # car symbol and number plate
+    assert "174" not in str(l)                                                              # the host's phone is never printed
+    visit = repo.last_visit(v["person_id"])
+    assert visit.ends.astimezone(LOCAL).hour == 0
+    assert all(x.valid_to == visit.ends for x in repo.rights_of(v["person_id"]))
+    assert c.post(f"/api/admin/cards/{cid}/print", headers=h).status_code == 200
+    assert c.post(f"/api/admin/cards/{cid}/hand-over", json={"id_check": "passport"}, headers=h).status_code == 200
+    door = next(d for d in repo.doors if d["name"] == "Garage A barrier")
+    qr = repo.card(cid).qr_ref
+    assert _verify(client(app, PUBLIC), {"qr": qr, "door": door["id"]}).json()["door"]["allowed"]
+    assert next(x for x in c.get("/api/admin/guests").json()["open"] if x["id"] == v["id"])["status"] == "on_site"
+    out = c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": True}, headers=h).json()
+    assert out["status"] == "ended" and out["zones"] == [] and repo.card(cid).end_reason == "returned"
+    assert not _verify(client(app, PUBLIC), {"qr": qr, "door": door["id"]}).json()["active"]
+    assert c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": True}, headers=h).status_code == 404
+
+
+def test_guest_details_are_encrypted_and_not_logged(app):
+    c, h = _issuer(app)
+    v = c.post("/api/admin/guests", json=_guest(app), headers=h).json()
+    repo = app.state.repo
+    x = repo.last_visit(v["person_id"])
+    assert b"Erik" not in x.host_name_enc and b"174" not in x.host_phone_enc and b"12X" not in x.plate_enc
+    assert not any("Greta" in str(a) or "174 06 06" in str(a) or "12X" in str(a) or "@example.com" in str(a) for a in repo.audit)
+
+
+def test_guest_registration_is_checked_before_anything_is_saved(app):
+    from datetime import timedelta
+    from sisal_web.repo import LOCAL, now
+    repo = app.state.repo
+    c, h = _issuer(app)
+    before = (len(repo.people), len(repo.cards), len(repo.visits), len(repo.requests))
+    today = now().astimezone(LOCAL).date()
+    for kw, code in (({"name": " "}, 400), ({"host_name": ""}, 400), ({"host_phone": "call reception"}, 400), ({"host_phone": "12"}, 400), ({"guest_phone": ""}, 400), ({"guest_email": "a@b.se\nBcc: x@y.se"}, 400),
+                     ({"company": "see https://bad.example"}, 400),
+                     ({"last_day": (today - timedelta(days=1)).isoformat()}, 400), ({"last_day": (today + timedelta(days=30)).isoformat()}, 400),
+                     ({"last_day": "9999-12-31"}, 400), ({"site": "Site South"}, 403), ({"zones": ["Common areas", "Parking", "High security"]}, 403),
+                     ({"plate": None}, 400), ({"plate": "<b>"}, 400), ({"zones": ["Common areas"]}, 400),
+                     ({"host_person_id": _pid(app, "Lisa Berg")}, 404), ({"person_id": _pid(app, "Erik Holm")}, 404)):
+        r = c.post("/api/admin/guests", json=_guest(app, **kw), headers=h)
+        assert r.status_code == code, (kw, r.text)
+    assert before == (len(repo.people), len(repo.cards), len(repo.visits), len(repo.requests))
+
+
+def test_guest_rules_for_issuers_are_settings(app):
+    c, h = _issuer(app)
+    app.state.repo.policy["second_approver_guests"] = False
+    v = c.post("/api/admin/guests", json=_guest(app), headers=h).json()
+    assert v["status"] == "ready" and v["zones"] == ["Common areas", "Parking"]              # ready to print at once
+    erik = _pid(app, "Pia Nordin")                                                           # others keep the ordinary setting
+    assert c.post(f"/api/admin/people/{erik}/cards", json={"reason": "lost"}, headers=h).json()["status"] == "ordered"
+    app.state.repo.policy["issuer_guests"] = False
+    assert c.post("/api/admin/guests", json=_guest(app), headers=h).status_code == 403
+    assert c.get("/api/admin/guests").json()["may_register"] is False
+    adm, csrf = _admin(app)
+    assert adm.post("/api/admin/guests", json=_guest(app), headers={"X-CSRF-Token": csrf}).status_code == 200
+
+
+def test_guest_gets_nothing_beyond_the_visit(app):
+    from datetime import timedelta
+    from sisal_web.repo import now
+    repo = app.state.repo
+    repo.policy["second_approver_guests"] = False
+    c, h = _issuer(app)
+    v = c.post("/api/admin/guests", json=_guest(app, zones=["Common areas"], plate=None), headers=h).json()
+    pid, visit = v["person_id"], repo.last_visit(v["person_id"])
+    r = c.post(f"/api/admin/people/{pid}/access", json={"zone": "Parking", "place": "Site North", "days": 90}, headers=h).json()
+    assert r["days"] == 2 and max(x.valid_to for x in repo.rights_of(pid)) == visit.ends
+    assert c.get(f"/api/admin/people/{pid}/permit-options").json()["options"] == []          # no förarbevis
+    repo.card(v["card"]["id"]).status = "active"
+    assert c.post(f"/api/admin/people/{pid}/cards", json={"reason": "lost", "design": "Standard"}, headers=h).status_code == 400
+    new = c.post(f"/api/admin/people/{pid}/cards", json={"reason": "lost"}, headers=h).json()
+    assert new["design"] == "Temporary" and repo.card(new["id"]).valid_to == visit.ends
+    repo.card(new["id"]).status = "active"
+    visit.ends = now() - timedelta(minutes=1)
+    assert next(x for x in c.get("/api/admin/guests").json()["open"] if x["id"] == v["id"])["status"] == "overdue"
+    assert c.post(f"/api/admin/people/{pid}/access", json={"zone": "Parking", "place": "Site North", "days": 1}, headers=h).status_code == 403
+    again = _guest(app, person_id=pid, name=None)
+    assert c.post("/api/admin/guests", json=again, headers=h).status_code == 400             # check out first
+    out = c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": False}, headers=h).json()
+    assert out["card_returned"] is False and repo.card(new["id"]).end_reason == "lost"
+    assert c.post("/api/admin/guests", json=again, headers=h).json()["person_id"] == pid     # same person, new visit
+    assert len([x for x in repo.visits if x.person_id == pid]) == 2
+
+
+def test_issuer_at_another_site_does_not_see_guests(app):
+    c, h = _issuer(app)
+    adm, csrf = _admin(app)
+    v = adm.post("/api/admin/guests", json=_guest(app, site="Site South", zones=[], plate=None), headers={"X-CSRF-Token": csrf}).json()
+    assert v["id"] not in [x["id"] for x in c.get("/api/admin/guests").json()["open"]]
+    assert c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": True}, headers=h).status_code == 404
+    assert client(app, PUBLIC).get("/api/admin/guests").status_code == 404
+
+
+def _anna(app):
+    """anna signed in on the public site. Returns the client and the headers for changes."""
+    pub = client(app, PUBLIC)
+    return pub, {"X-CSRF-Token": sign_in(pub, "anna")["csrf"]}
+
+
+def _pre(**kw):
+    """A valid pre-registration for today and tomorrow. Keywords replace fields."""
+    from datetime import timedelta
+    from sisal_web.repo import today
+    return {"name": "Peder Förbokad", "company": "Besök AB", "site": "Site North", "phone": "+46 70 174 06 07", "email": "anna@example.com",
+            "guest_phone": "+46 70 174 06 11", "guest_email": "peder@example.com", "plate": "DEM-34Y",
+            "first_day": today().isoformat(), "last_day": (today() + timedelta(days=1)).isoformat(), **kw}
+
+
+def test_host_preregisters_and_the_desk_completes_it(app):
+    """The host and the desk are two people, so no third one has to approve."""
+    from datetime import timedelta
+    from sisal_web.repo import today
+    repo = app.state.repo
+    pub, ph = _anna(app)
+    v = pub.post("/api/user/guests", json=_pre(), headers=ph).json()
+    assert v["status"] == "expected" and v["plate"] == "DEM 34Y" and v["card_no"] is None
+    assert not repo.rights_of(v["person_id"]) and not repo.cards_of(v["person_id"])          # nothing before the desk has met them
+    c, h = _issuer(app)
+    seen = next(x for x in c.get("/api/admin/guests").json()["open"] if x["id"] == v["id"])
+    assert seen["host"] == {"name": "Anna Lindqvist", "phone": "+46 70 174 06 07"} and seen["preregistered"]
+    r = c.post(f"/api/admin/guests/{v['id']}/arrived", json={"plate": "dem 56z"}, headers=h).json()
+    assert r["status"] == "ready" and r["zones"] == ["Common areas", "Parking"] and r["vehicle"]["plate"] == "DEM 56Z"
+    card = repo.card(r["card"]["id"])
+    assert card.ordered_by == repo.account_by_username("anna").person_id and card.approved_by != card.ordered_by
+    assert c.post(f"/api/admin/guests/{v['id']}/arrived", json={}, headers=h).status_code == 404
+    assert pub.post(f"/api/user/guests/{v['id']}/cancel", headers=ph).status_code == 400     # too late
+    later = pub.post("/api/user/guests", json=_pre(first_day=(today() + timedelta(days=3)).isoformat(), last_day=(today() + timedelta(days=3)).isoformat()), headers=ph).json()
+    assert c.post(f"/api/admin/guests/{later['id']}/arrived", json={}, headers=h).status_code == 400   # not yet
+    assert pub.post(f"/api/user/guests/{later['id']}/cancel", headers=ph).json()["status"] == "ended"
+    for kw in ({"plate": "?"}, {"phone": ""}, {"guest_email": ""}, {"email": "x"}, {"name": ""}, {"first_day": "2020-01-01"}, {"last_day": (today() + timedelta(days=60)).isoformat()}):
+        assert pub.post("/api/user/guests", json=_pre(**kw), headers=ph).status_code == 400, kw
+    repo.policy["host_preregister"] = False
+    assert pub.post("/api/user/guests", json=_pre(), headers=ph).status_code == 403
+
+
+def test_host_who_works_at_the_desk_still_needs_a_second_person(app):
+    repo = app.state.repo
+    sara = repo.account_by_username("adm-sara")
+    from sisal_web.repo import today
+    v = repo.preregister_guest(sara, "Site North", "+46 70 174 06 07", "s@example.com", "+46 70 174 06 11", "p@example.com", today(), today(), "Peder Förbokad")
+    assert repo.guest_arrived(v.id, sara).status == "ordered" and repo.visit_status(v) == "waiting"
+
+
+def test_host_acknowledges_or_does_not_know_the_guest(app):
+    repo = app.state.repo
+    pub, ph = _anna(app)
+    c, h = _issuer(app)
+    reg = lambda: c.post("/api/admin/guests", json=_guest(app, host_person_id=_pid(app, "Anna Lindqvist")), headers=h).json()
+    a = reg()
+    mine = next(x for x in pub.get("/api/user/guests").json()["visits"] if x["id"] == a["id"])
+    assert mine["needs_answer"] and mine["card_no"] == a["card"]["card_no"] and mine["last_day"] == a["last_day"]
+    assert pub.post(f"/api/user/guests/{a['id']}/answer", json={"known": True}, headers=ph).json()["host_answer"] == "confirmed"
+    assert pub.post(f"/api/user/guests/{a['id']}/answer", json={"known": False}, headers=ph).status_code == 400
+    assert repo.card(a["card"]["id"]).status == "ordered"                                    # it does not replace the approval
+    b = reg()
+    pub.post(f"/api/user/guests/{b['id']}/answer", json={"known": False}, headers=ph)
+    repo.card(b["card"]["id"]).status = "approved"
+    assert "does not know" in " ".join(c.get(f"/api/admin/cards/{b['card']['id']}").json()["print_blockers"])
+    repo.card(b["card"]["id"]).status = "produced"
+    assert c.post(f"/api/admin/cards/{b['card']['id']}/hand-over", json={"id_check": "passport"}, headers=h).status_code == 400
+    other = c.post("/api/admin/guests", json=_guest(app), headers=h).json()                  # someone else's guest
+    assert pub.post(f"/api/user/guests/{other['id']}/answer", json={"known": True}, headers=ph).status_code == 404
+
+
+def test_guest_and_vehicle_api(app):
+    from sisal_web.seed import DEMO_GUEST_KEY, DEMO_VERIFY_KEY
+    m = TestClient(app, base_url=PUBLIC)
+    k = {"Authorization": f"Bearer {DEMO_GUEST_KEY}"}
+    assert m.get("/api/verify/v1/guests").status_code == 401
+    assert m.get("/api/verify/v1/guests", headers={"Authorization": f"Bearer {DEMO_VERIFY_KEY}"}).status_code == 403
+    assert m.post("/api/verify/v1/vehicle", json={"plate": "DEM 01A"}, headers={"Authorization": f"Bearer {DEMO_VERIFY_KEY}"}).status_code == 403
+    g = {x["guest"]: x for x in m.get("/api/verify/v1/guests", params={"site": "Site North"}, headers=k).json()["guests"]}
+    assert g["Maria Sandell"]["status"] == "on_site" and g["Maria Sandell"]["vehicle"] == {"plate": "DEM 01A", "parking_allowed": True}
+    assert g["Maria Sandell"]["host"]["name"] == "Anna Lindqvist" and g["Peter Hallberg"]["status"] == "expected"
+    assert m.get("/api/verify/v1/guests", params={"site": "Site South"}, headers=k).json()["guests"] == []
+    car = lambda p, **kw: m.post("/api/verify/v1/vehicle", json={"plate": p, **kw}, headers=k).json()
+    here = car("dem-01a")
+    assert here["known"] and here["parking_allowed"] and "Maria" not in str(here)
+    soon = car("XYZ98A")
+    assert soon["expected_today"] and not soon["parking_allowed"]
+    assert not car("NOP 111")["known"] and not car("DEM 01A", site="Site South")["known"]
+    maria = _pid(app, "Maria Sandell")
+    app.state.repo.people[maria].blocked = True
+    assert not car("DEM 01A")["parking_allowed"]
+
+
+def test_guest_ticket_and_host_notice_by_mail(app, monkeypatch):
+    """The ticket goes out at once for a pre-registered guest, and the host hears when the card is handed over."""
+    from sisal_web import mailer
+    repo, sent = app.state.repo, []
+
+    class Server:
+        """A mail server that only collects."""
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def send_message(self, m): sent.append(m)
+    monkeypatch.setattr(mailer, "connect", lambda cfg, pw: Server())
+    pub, ph = _anna(app)
+    v = pub.post("/api/user/guests", json=_pre(company="A & B"), headers=ph).json()
+    assert repo.last_visit(v["person_id"]).mails == {"ticket": "not_set_up"} and not sent       # no mail server yet
+    repo.smtp |= {"host": "mail.example.com", "from_addr": "sisal@example.com"}
+    w = pub.post("/api/user/guests", json=_pre(company="A & B"), headers=ph).json()
+    visit = repo.last_visit(w["person_id"])
+    m = sent.pop()
+    text, html = m.get_body(("plain",)).get_content(), m.get_body(("html",)).get_content()
+    assert m["To"] == "peder@example.com" and visit.code in text and "Anna Lindqvist" in text and "DEM 34Y" in text and visit.code in html
+    assert [p.get_content_type() for p in m.walk()].count("image/png") == 1
+    c, h = _issuer(app)
+    a = c.post(f"/api/admin/guests/{w['id']}/arrived", json={}, headers=h).json()
+    assert a["code"] == visit.code and not sent
+    c.post(f"/api/admin/cards/{a['card']['id']}/print", headers=h)
+    assert c.post(f"/api/admin/cards/{a['card']['id']}/hand-over", json={"id_check": "passport"}, headers=h).status_code == 200
+    assert [x["To"] for x in sent] == ["anna@example.com"] and w["last_day"] in sent[0].get_body(("plain",)).get_content()
+    sent.clear()
+    assert pub.post(f"/api/user/guests/{v['id']}/cancel", headers=ph).status_code == 200 and not sent     # never had a ticket
+    x = pub.post("/api/user/guests", json=_pre(), headers=ph).json()
+    pub.post(f"/api/user/guests/{x['id']}/cancel", headers=ph)
+    assert [m["Subject"].split()[-1] for m in sent][-1] == "cancelled"
+    import smtplib
+    def down(cfg, pw): raise smtplib.SMTPRecipientsRefused({"peder@example.com": (550, b"peder@example.com unknown")})
+    monkeypatch.setattr(mailer, "connect", down)
+    y = pub.post("/api/user/guests", json=_pre(), headers=ph)
+    assert y.status_code == 200 and repo.last_visit(y.json()["person_id"]).mails == {"ticket": "failed"}  # never stops the visit
+    adm, csrf = _admin(app)
+    r = adm.get("/api/settings/mail-log")
+    page = r.json()
+    assert page["set_up"] and page["mails"][0]["status"] == "failed" and page["mails"][0]["error"] == "The server refused the recipient"
+    assert page["week"]["sent"] == 4 and page["week"]["not_set_up"] == 1
+    assert set(page["mails"][0]) == {"id", "at", "kind", "status", "error", "site", "server"}                               # no personal data
+    assert not any(t in r.text for t in ("@", "Peder", "DEM", "174", visit.code))
+    assert c.get("/api/settings/mail-log").status_code == 403
+
+
+def test_each_site_has_its_own_mail_server_or_the_default(app, monkeypatch):
+    """A site's own server is used for its guests only, and never gets the default server's password."""
+    from sisal_web import mailer
+    repo, used = app.state.repo, []
+
+    class Server:
+        """A mail server that only notes who sent what."""
+        def __init__(self, cfg, pw): self.who = (cfg["host"], pw)
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def send_message(self, m): used.append((*self.who, m["From"]))
+    monkeypatch.setattr(mailer, "connect", Server)
+    c, csrf = _admin(app)
+    h = {"X-CSRF-Token": csrf}
+    save = lambda **kw: c.post("/api/settings/smtp", headers=h, json={"username": "u", "from_addr": "sisal@example.se", "from_name": "SISAL", **kw})
+    assert save(host="mail.example.se", password="default-pw").status_code == 200
+    r = save(site="Site South", host="south.example.se", from_addr="south@example.se").json()
+    assert not r["uses_default"] and not r["password_set"]                                    # not the default's password
+    assert save(site="Site South", host="south.example.se", from_addr="south@example.se", password="south-pw").json()["password_set"]
+    assert save(site="Nowhere", host="x.example.se").status_code == 404 and save(site="Site North", host=None).status_code == 400
+    assert c.get("/api/settings/smtp", params={"site": "Site North"}).json()["uses_default"]
+    assert [x["own"] for x in c.get("/api/settings/smtp/sites").json()] == [False, True]
+    pub, ph = _anna(app)
+    for site in ("Site North", "Site South"):
+        assert pub.post("/api/user/guests", json=_pre(site=site), headers=ph).status_code == 200
+    assert used == [("mail.example.se", "default-pw", "SISAL <sisal@example.se>"), ("south.example.se", "south-pw", "SISAL <south@example.se>")]
+    assert [m["server"] for m in c.get("/api/settings/mail-log").json()["mails"]] == ["own", "default"]
+    assert {"smtp", "smtp:Site South"} <= {x["id"] for x in c.get("/api/settings/install-check").json()["checks"]}
+    assert not save(host="new.example.se").json()["password_set"]                             # a new server never gets the old password
+    assert c.post("/api/settings/smtp/use-default", json={"site": "Site South"}, headers=h).json()["uses_default"]
+    assert "Site South" not in repo.site_smtp
+
+
+def test_guest_details_are_deleted_after_the_visit(app):
+    """30 days after check-out by default. The host can keep a recurring guest for up to 365. The logs keep no name."""
+    from datetime import timedelta
+    from sisal_web.repo import Event, now
+    repo = app.state.repo
+    pub, ph = _anna(app)
+    c, h = _issuer(app)
+    v = pub.post("/api/user/guests", json=_pre(), headers=ph).json()
+    assert v["keep_days"] == 30 and v["delete_at"]                       # would be deleted even if the guest never comes
+    pid, visit = v["person_id"], next(x for x in repo.visits if x.id == v["id"])
+    c.post(f"/api/admin/guests/{v['id']}/arrived", json={}, headers=h)
+    visit.ends = now() - timedelta(days=400)
+    assert repo.delete_at(visit) is None and repo.delete_old_guests() == 0  # not checked out: the card may still be out there
+    c.post(f"/api/admin/guests/{v['id']}/check-out", json={"card_returned": True}, headers=h)
+    repo.events.append(Event(now(), pid, "Main entrance", "allow"))
+    visit.ended_at = now() - timedelta(days=29)
+    assert repo.delete_old_guests() == 0
+
+    for bad in (0, 31, 366, 10000):
+        assert pub.post(f"/api/user/guests/{v['id']}/keep", json={"days": bad}, headers=ph).status_code == 400
+        assert pub.post("/api/user/guests", json=_pre(keep_days=bad), headers=ph).status_code == 400
+    assert pub.post(f"/api/user/guests/{v['id']}/keep", json={"days": 365}, headers=ph).json()["keep_days"] == 365
+    visit.ended_at = now() - timedelta(days=364)
+    assert repo.delete_old_guests() == 0
+    again = pub.post("/api/user/guests", json=_pre(person_id=pid), headers=ph).json()
+    assert again["keep_days"] == 365                                     # a recurring guest stays one
+    visit.ended_at = now() - timedelta(days=366)
+    assert len(repo.cards_of(pid)) == 1
+    assert repo.delete_old_guests() == 1 and pid in repo.people          # the old visit goes, the guest is still expected
+    assert not repo.cards_of(pid)                                        # the old card shows the name and number plate
+    pub.post(f"/api/user/guests/{again['id']}/cancel", headers=ph)
+    last = next(x for x in repo.visits if x.id == again["id"])
+    last.ended_at = now() - timedelta(days=366)
+    repo.people[pid].blocked = True
+    assert repo.delete_old_guests() == 0                                 # a block must not disappear with the guest
+    repo.people[pid].blocked = False
+    assert repo.delete_old_guests() == 1 and pid not in repo.people
+    assert not repo.cards_of(pid) and not any(x.person_id == pid for x in repo.rights + repo.requests)
+    assert repo.name(pid) == "Deleted guest" and repo.audit[-1]["detail"] == "1 visits, 1 guests"
+    assert c.get("/api/admin/guests").status_code == 200 and pub.get("/api/user/guests").status_code == 200
+
+
+def test_only_the_host_chooses_how_long_a_guest_is_kept(app):
+    repo = app.state.repo
+    c, h = _issuer(app)
+    other = next(a for a in repo.accounts.values() if a.kind != "admin" and a.username != "anna")
+    v = next(x for x in repo.visits if x.host_person_id == repo.account_by_username("anna").person_id)
+    import pytest as _pytest
+    with _pytest.raises(LookupError):
+        repo.keep_guest(other, v.id, 90)
+
+
+def test_old_guests_are_deleted_while_the_app_runs(app):
+    """The job in main.py starts with the app."""
+    from datetime import timedelta
+    from sisal_web.repo import now
+    v = app.state.repo.visits[0]
+    v.arrived_at, v.ended_at = v.arrived_at or now(), now() - timedelta(days=31)
+    with TestClient(app):
+        import time
+        time.sleep(0.2)
+    assert v not in app.state.repo.visits
