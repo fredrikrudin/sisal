@@ -59,7 +59,7 @@ def p_lost(r, acc):
 
 def p_consent(r, acc):
     """Cards in use whose holder has withdrawn the consent, or said no to a part of it. Someone must decide what to do.
-   """
+    An optional part that was only left without a tick is not a no, so those cards are not here."""
     c = [c for c in r.cards if c.status == "active" and r.consent_state(c)["status"] in ("withdrawn", "partly", "declined")
          and r.in_scope(acc, c.person_id)]
     return {"count": len(c), "items": [{"card_no": x.card_no, "person": r.name(x.person_id), **{k: r.consent_state(x)[k] for k in ("status", "at")}}

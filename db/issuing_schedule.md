@@ -7,7 +7,7 @@ A timetable for a day or a week when many people get their card: opening hours, 
 | Runs in | Central database, script 28 |
 | Needs | [sites](sites.md). **Set `app.actor_id` first**, or the script fails |
 | Same rules in the app | [`web/sisal_web/schedule.py`](../web/sisal_web/schedule.py) |
-| Next | None |
+| Next | [org_agreement](org_agreement.md) |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuing_schedule.sql

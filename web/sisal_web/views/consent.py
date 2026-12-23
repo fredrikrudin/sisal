@@ -21,9 +21,10 @@ class LinkIn(BaseModel):
 
 
 class AnswerIn(LinkIn):
-    """The holder's answer to each part. Both false after a yes is a withdrawal."""
+    """The holder's answer to each part. Both false after a yes is a withdrawal. read: "I have read this", with nothing ticked."""
     gdpr: bool
     ssl: bool
+    read: bool = False
     lang: str = Field(pattern="^(sv|en)$")
 
 
@@ -45,9 +46,11 @@ def _card(request: Request, link: str):
 def view(body: LinkIn, request: Request):
     """The text in both languages, and the latest answer. Reading it answers nothing."""
     r = request.app.state.repo
-    card, _, _ = _card(request, body.link)
+    card, _, doubt = _card(request, body.link)
+    if not doubt:                                        # perhaps the admin who made the link, looking at it
+        r.note_consent_shown(card)
     state = {k: v for k, v in r.consent_state(card).items() if k != "witness"}      # no staff names on a public page
-    return {"card_no": card.card_no, "design": card.design, "state": state,
+    return {"card_no": card.card_no, "design": card.design, "state": state, "required": r.consent_required(card),
             "text": {lang: r.consent_text(card, lang) for lang in consent.LANGS}}
 
 
@@ -55,4 +58,7 @@ def view(body: LinkIn, request: Request):
 def answer(body: AnswerIn, request: Request):
     """Save the answer with the card."""
     card, link, doubt = _card(request, body.link)
-    return request.app.state.repo.answer_consent(card, body.gdpr, body.ssl, body.lang, "link", link=link, by_other=doubt)
+    try:
+        return request.app.state.repo.answer_consent(card, body.gdpr, body.ssl, body.lang, "link", link=link, by_other=doubt, read=body.read)
+    except ValueError as e:
+        raise HTTPException(400, str(e))

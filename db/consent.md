@@ -7,6 +7,7 @@ The holder's consent for a card, saved with the card, and who has read the infor
 | Runs in | Central database, script 22 |
 | Needs | [guests](guests.md). **Set `app.actor_id` first**, or the script fails |
 | Next | [security_log](security_log.md) |
+| Changed later by | [org_agreement](org_agreement.md): the organisation's agreement makes `gdpr` optional, and optional parts are shown without being required |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f consent.sql
@@ -16,7 +17,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f consent.sql
 
 | Object | Purpose |
 |---|---|
-| `consent_policy` | One row: which of the two parts must be a yes before a card is handed over. Both from the start. |
+| `consent_policy` | One row: which of the two parts must be a yes before a card is handed over. Both from the start. Off: shown, but optional. |
 | `consent_text` | Exactly what people saw: version, language and text. The same text is kept once. No personal data. |
 | `card_consent` | One row for each answer: card, time, yes or no to each part, how it was given, the witness at the desk, and `by_other`: a sign that somebody else answered by link. |
 | `consent_link` | Links in e-mails and QR codes. Only the SHA-256 of the secret, and at most ten for each card. Also the admin who made it and their network address. |

@@ -154,6 +154,7 @@ def build_consent(r: DemoRepo, c: Card, to: str, url: str, ref: str | None = Non
             plain += [*text, ""]
             html.append(buttons)
         for part in (t["gdpr"], t["ssl"]):
+            part["body"].append(part["note"])          # must it be ticked before the card is handed over?
             plain += [part["heading"], "", *(line for p in part["body"] for line in (p, ""))]
             html.append(f'<h3 style="font-size:15px">{escape(part["heading"])}</h3>' + "".join(f"<p>{escape(p)}</p>" for p in part["body"]))
     m.set_content("\n".join(plain))
@@ -174,6 +175,7 @@ def send_consent(r: DemoRepo, c: Card, to: str | None, by=None, ip: str | None =
             with connect(r.smtp_for(site), r.smtp_password(site)) as srv:
                 srv.send_message(m)
             out = "sent"
+            r.note_consent_shown(c)
     except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
         out, error = "failed", reason(e)
     r.log_mail("consent", out, error, site)

@@ -1,6 +1,6 @@
 # Tests of the database scripts
 
-They run every script in [db/](../README.md) in the documented order on an empty PostgreSQL, and then check that the database enforces the rules: second approver, consent, blocks, sites, guests, the issuing schedule, doors and the security log. GitHub runs them on every change in `db/` ([database.yml](../../.github/workflows/database.yml)), on PostgreSQL 15 and 18.
+They run every script in [db/](../README.md) in the documented order on an empty PostgreSQL, and then check that the database enforces the rules: second approver, consent, agreements of organisations, blocks, sites, guests, the issuing schedule, doors and the security log. GitHub runs them on every change in `db/` ([database.yml](../../.github/workflows/database.yml)), on PostgreSQL 15 and 18.
 
 ```mermaid
 flowchart LR
@@ -33,6 +33,7 @@ They take less than ten seconds. Only databases and roles named `sisal_test_*`, 
 | [test_driver_permits.py](test_driver_permits.py) | Levels on a permit, and that it ends with the clearance |
 | [test_guests.py](test_guests.py) | Guests from registration to deletion |
 | [test_issuing_schedule.py](test_issuing_schedule.py) | Timetable: who sets the hours and who places people, times that collide, invitations, deletion |
+| [test_org_agreement.py](test_org_agreement.py) | The agreement of a whole organisation: who signs, whom it covers, and optional ticks |
 | [test_sites_and_log.py](test_sites_and_log.py) | What an admin of one site can reach, settings per site, two admins to turn off a second approver, the security log |
 
 ## Write a test

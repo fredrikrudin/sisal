@@ -172,18 +172,49 @@ Everyone who is issued a card, guests and driver permits included, is asked to c
 | By replying to the e-mail | An option, off from the start. See [Consent by replying to an e-mail](#consent-by-replying-to-an-e-mail-option) |
 | In My SISAL | **Cards**, for people with a sign-in. The start page says when an answer is needed |
 
-- **No hand-over without consent.** Security policy has a switch for each part, both on from the start.
+- **Admins choose what must be ticked**, with a switch for each part in Security policy. On, as from the start: no hand-over without a yes. Off: the text is still shown, but the tick is optional. The form says which it is.
+- **The part about personal data is also optional** for people whose [organisation has an agreement](#agreement-for-a-whole-organisation).
+- **The answer is saved as it was given.** An optional part without a tick is saved as *not ticked*: never as a yes, and not as a refusal. When nothing must be ticked, the holder can press **I have read this**, and the card is handed over once they have been shown or sent the text.
 - Nothing is ticked in advance, and each part has its own box.
 - **Withdraw** in the same place as the answer was given: the link works until the card ends. The card does not stop by itself. It shows on the security dashboard under *Consent withdrawn or refused*, and an admin decides.
 - Cards handed over before this was added have no answer, and keep working.
 - An address typed at the desk is used once and not saved.
 - **Whoever has the link can answer**, also the admin who made it or chose the address. SISAL therefore keeps who made each link, and writes to the security log when it is opened by a browser that is signed in as somebody else, or from the same network address as that admin. The desk sees a text about it by the answer. The address is a sign and no proof, since the holder may be on the same network, so the answer still counts. An admin on another network is not noticed: the strongest answer is the one given at the desk with a witness.
 
-> **Before real use:** the texts, in Swedish and English in `sisal_web/consent.py`, are a draft. Have a lawyer or your data protection officer approve them. Consent is often a weak ground under the GDPR between employer and employee, because it is hard to call it voluntary, above all when the card depends on it. They may advise another legal ground, with this text as information. Then turn off the GDPR switch.
+> **Before real use:** the texts, in Swedish and English in `sisal_web/consent.py`, are a draft. Have a lawyer or your data protection officer approve them. Consent is often a weak ground under the GDPR between employer and employee, because it is hard to call it voluntary, above all when the card depends on it. They may advise another legal ground, with this text as information. Then turn off the GDPR switch: the text is still shown.
 
 | Consent page, on a phone | At hand-over | In My SISAL |
 |---|---|---|
 | ![](docs/screenshots/100-consent-page.png) | ![](docs/screenshots/101-consent-at-hand-over.png) | ![](docs/screenshots/102-consent-my-sisal.png) |
+
+| An optional part at the desk | Saved as not ticked | What must be ticked |
+|---|---|---|
+| ![The part about personal data says that it is optional](docs/screenshots/143-consent-optional.png) | ![The card says that personal data was not ticked](docs/screenshots/144-consent-not-ticked.png) | ![Two switches in Security policy](docs/screenshots/145-policy-what-must-be-ticked.png) |
+
+### Agreement for a whole organisation
+
+A company accepts one agreement on personal data (GDPR) and security (NIS2) for all its people. It follows them: everyone who belongs to the company is covered, also those added later, and nobody who has left.
+
+| | Partner company | Own company |
+|---|---|---|
+| Who accepts | Its own account in the customer portal, under **Data and security**. Or an admin enters what was signed on paper, with a reference to it | An admin, for a named representative |
+| Where admins see it | **Settings > Organisation agreements**, only for admins of every site | The same page |
+
+- **What it changes:** the card does not wait for the tick about personal data. The holder is still shown the text, and their own answer is saved with the card.
+- **What it does not change:** security vetting (säkerhetsskyddslagen) is always each person's own answer. Guests belong to no organisation, so they answer for themselves.
+- **It is not a consent from the employees.** An employer cannot consent under the GDPR for somebody else. The company confirms its own duties: a legal basis, correct data, that its people have been informed, and that incidents are reported.
+- **Either side can end it.** Cards in use go on, and new ones wait for the holder's own consent again, if the policy asks for it.
+- **A new text** (`VERSION` in `sisal_web/orgterms.py`) asks the company again. The old agreement counts until then.
+- Every entry is kept with the date, the exact text, who entered it, and the representative's name (encrypted) and title. The card keeps which agreement applied when it was handed over.
+- Everyone sees their organisation's agreement under **What I have agreed to**, without who signed it.
+
+> **Before real use:** the text is a draft. Have a lawyer or your data protection officer approve it, and decide whether you also need a data processing agreement (article 28).
+
+| A partner reads and accepts | Accepted | All organisations, in Settings |
+|---|---|---|
+| ![The agreement with the form](docs/screenshots/140-organisation-agreement.png) | ![The accepted agreement and its history](docs/screenshots/141-organisation-agreement-accepted.png) | ![Own company and partners with status](docs/screenshots/142-settings-organisation-agreements.png) |
+
+Rules: `sisal_web/orgterms.py`, and [`db/org_agreement.sql`](../db/org_agreement.md) for the database.
 
 ### Consent by replying to an e-mail (option)
 
@@ -224,7 +255,7 @@ Then the menu has the group **You and SISAL** on both sites:
 | Page | Contents |
 |---|---|
 | **My account** | Change password, passkeys, authenticator app, and recent changes to them. Admins have no password, so they only see their passkeys |
-| **What I have agreed to** | Every consent and confirmation of their own, with date and the text they saw |
+| **What I have agreed to** | Every consent and confirmation of their own, with date and the text they saw, and the agreement of their organisation |
 | **About this system** | What SISAL does, for the people who use it. Text in `frontend/src/shared/about.tsx`: write only about what is built |
 
 A new password needs the current one, a factor proven in the last 5 minutes, and at least 12 characters. It ends all other sessions, and wrong tries count towards the lock.
@@ -251,7 +282,7 @@ One installation serves several sites. An admin works with **every site**, or on
 - **Admin rights** (Settings): choose person, role, sites, and an end date within a year. A second person must confirm a new or wider right. A narrower one counts at once. Nobody handles their own right or gives more than they have, so an admin of a site can only make admins of that site.
 - **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the issuing schedule, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more. Turning off a second approver takes [two admins](#issuer-role-guard-or-helpdesk).
 - **Places and zones:** a site can have zones of its own next to the shared ones. The letter on the card means the same at every site.
-- **The same for every site:** sign-in, sessions, log retention, consent and the mailbox for replies, company name and logo, directories and database.
+- **The same for every site:** sign-in, sessions, log retention, consent, organisation agreements and the mailbox for replies, company name and logo, directories and database.
 - **Systems and partners:** an API key and a partner agreement can be limited to some sites.
 
 Demo: sign in as `adm-maja` for Site South, and as `adm-erik` for every site.

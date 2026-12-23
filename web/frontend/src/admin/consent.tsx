@@ -9,11 +9,14 @@ import { api } from "@/lib/api"
 import { fmtTime, useApi } from "@/lib/use-api"
 import { ErrorNote, Loading } from "@/shared/bits"
 import { ConsentBadge, ConsentForm, type ConsentData, type ConsentState } from "@/shared/consent"
+import { OrgBadge, type OrgStatus } from "@/shared/org-agreement"
 
 /** The part of a card from _card_out() in views/admin.py that is about consent. */
 export type CardConsent = {
   consent: ConsentState & { witness: string | null }; consent_missing: string | null
-  consent_history: { at: string; gdpr: boolean; ssl: boolean; withdrawn: boolean; how: string; witness: string | null; version: string; by_other: "signed_in" | "address" | null }[]
+  consent_required: { gdpr: boolean; ssl: boolean }; consent_shown: string | null
+  org_agreement: { name: string; status: OrgStatus; at: string | null } | null       // null for a guest
+  consent_history: { at: string; gdpr: boolean; ssl: boolean; unticked: ("gdpr" | "ssl")[]; withdrawn: boolean; how: string; witness: string | null; version: string; by_other: "signed_in" | "address" | null }[]
 }
 const HOW: Record<string, string> = { desk: "at the desk", link: "by link", reply: "by e-mail reply", signed_in: "in My SISAL" }
 /** Why the answer by link may not be the holder's own, from link_doubt() in repo.py. */
@@ -22,6 +25,8 @@ const DOUBT: Record<string, string> = {
   signed_in: "Whoever answered was signed in to My SISAL as someone else than the holder. Ask the holder here.",
 }
 const MAIL: Record<string, string> = { sent: "Sent. The mail has the text and a link to answer.", failed: "The mail could not be sent. See Settings > Sent e-mail.", not_set_up: "E-mail is not set up, so nothing was sent.", no_address: "Write an address." }
+/** One part of an answer in words: a part that was optional and left without a tick is not called a no. */
+const said = (a: CardConsent["consent_history"][number], k: "gdpr" | "ssl") => a[k] ? "yes" : a.unticked.includes(k) ? "not ticked (optional)" : "no"
 type Qr = { size: number; d: string }
 
 export function ConsentBox({ cardId, card, onChanged }: { cardId: number; card: CardConsent; onChanged: () => Promise<unknown> }) {
@@ -45,14 +50,19 @@ export function ConsentBox({ cardId, card, onChanged }: { cardId: number; card: 
       </div>
       {last && (
         <p className="text-sm">
-          Personal data: <b>{last.gdpr ? "yes" : "no"}</b>. Security vetting: <b>{last.ssl ? "yes" : "no"}</b>. {fmtTime(last.at)}, {HOW[last.how]}{last.witness ? `, witness ${last.witness}` : ""}.
+          Personal data: <b>{said(last, "gdpr")}</b>. Security vetting: <b>{said(last, "ssl")}</b>. {fmtTime(last.at)}, {HOW[last.how]}{last.witness ? `, witness ${last.witness}` : ""}.
           {card.consent_history.length > 1 && <span className="text-muted-foreground"> {card.consent_history.length} answers in all.</span>}
         </p>
       )}
       {last?.by_other && <p className="text-warning text-sm">{DOUBT[last.by_other]}</p>}
-      {card.consent_missing && <p className="text-muted-foreground text-sm">{card.consent_missing}. It is needed before the card is handed over.</p>}
+      {card.consent_missing && <p className="text-muted-foreground text-sm">{card.consent_missing}. {card.consent_required.gdpr || card.consent_required.ssl ? "It is needed" : "Show it, or send it by e-mail,"} before the card is handed over.</p>}
+      {!last && card.consent_shown && <p className="text-muted-foreground text-sm">The text was shown or sent {fmtTime(card.consent_shown)}. No answer.</p>}
+      {card.org_agreement && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">Agreement of {card.org_agreement.name}: <OrgBadge status={card.org_agreement.status} />
+          {(card.org_agreement.status === "accepted" || card.org_agreement.status === "old") && <span className="text-muted-foreground">The tick for personal data is optional.</span>}</p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={() => setShow("desk")}><MonitorCheck /> Show on this screen</Button>
+        <Button variant="outline" size="sm" onClick={() => { setShow("desk"); if (!card.consent_shown) void run(() => api.post(`/api/admin/cards/${cardId}/consent/shown`)) }}><MonitorCheck /> Show on this screen</Button>
         <Button variant="outline" size="sm" onClick={() => void run(async () => { setQr((await api.post<{ qr: Qr }>(`/api/admin/cards/${cardId}/consent/link`)).qr); setShow("qr") })}><QrCode /> Answer on their phone</Button>
       </div>
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { setMsg(MAIL[(await api.post<{ status: string }>(`/api/admin/cards/${cardId}/consent/mail`, { to })).status]); await reload() }) }}>

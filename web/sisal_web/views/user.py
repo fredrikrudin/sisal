@@ -108,14 +108,16 @@ def consent_text(card_id: int, request: Request, c: Caller = Depends(user_caller
     """The consent text for my card in both languages, and my latest answer."""
     r = request.app.state.repo
     card = _own_card(r, c.account.person_id, card_id)
-    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card),
+    r.note_consent_shown(card)
+    return {"card_no": card.card_no, "design": card.design, "state": r.consent_state(card), "required": r.consent_required(card),
             "text": {lang: r.consent_text(card, lang) for lang in consent.LANGS}}
 
 
 class ConsentIn(BaseModel):
-    """My answer to each part. Both false after a yes is a withdrawal."""
+    """My answer to each part. Both false after a yes is a withdrawal. read: "I have read this", with nothing ticked."""
     gdpr: bool
     ssl: bool
+    read: bool = False
     lang: str = Field(pattern="^(sv|en)$")
 
 
@@ -125,7 +127,7 @@ def consent_answer(card_id: int, body: ConsentIn, request: Request, c: Caller = 
     r = request.app.state.repo
     card = _own_card(r, c.account.person_id, card_id)
     try:
-        return r.answer_consent(card, body.gdpr, body.ssl, body.lang, "signed_in")
+        return r.answer_consent(card, body.gdpr, body.ssl, body.lang, "signed_in", read=body.read)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
