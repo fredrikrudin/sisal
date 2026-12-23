@@ -426,7 +426,7 @@ The lines follow [ICAO Doc 9303 part 4](https://www.icao.int/publications/docume
 
 | Passport, match | Passport, no match | At the hand-over |
 | --- | --- | --- |
-| ![The personnummer in the passport is the person's](docs/screenshots/123-passport-match.png) | ![The passport belongs to somebody else](docs/screenshots/124-passport-other.png) | ![A match has filled in Passport](docs/screenshots/125-passport-hand-over.png) |
+| ![The personnummer in the passport is the person's](docs/screenshots/125-passport-match.png) | ![The passport belongs to somebody else](docs/screenshots/126-passport-other.png) | ![A match has filled in Passport](docs/screenshots/127-passport-hand-over.png) |
 
 | Driving licence, match | Driving licence, no match |
 | --- | --- |
