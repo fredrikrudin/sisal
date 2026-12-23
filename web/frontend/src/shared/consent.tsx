@@ -10,7 +10,7 @@ export type ConsentStatus = "none" | "given" | "partly" | "declined" | "withdraw
 /** The latest answer, from consent_state() in repo.py. */
 export type ConsentState = { status: ConsentStatus; gdpr: boolean; ssl: boolean; at: string | null; how: string | null; version: string | null }
 type Lang = "sv" | "en"
-type Part = { heading: string; body: string[]; agree: string }
+export type Part = { heading: string; body: string[]; agree: string }
 /** What every consent address answers with. */
 export type ConsentData = { card_no: string; design: string; state: ConsentState; text: Record<Lang, { title: string; gdpr: Part; ssl: Part }> }
 export type ConsentAnswer = { gdpr: boolean; ssl: boolean; lang: Lang }

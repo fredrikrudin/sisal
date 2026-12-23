@@ -4,12 +4,14 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
-import { Activity, CreditCard, DoorOpen, FileText, Home, IdCard, KeyRound, Users, Wallet } from "lucide-react"
+import { Activity, CreditCard, DoorOpen, FileText, Home, IdCard, Users, Wallet } from "lucide-react"
 import "@/index.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider, useAuth } from "@/lib/auth"
 import { BrandingProvider } from "@/lib/branding"
-import { AppShell } from "@/shared/app-shell"
+import { AboutPage } from "@/shared/about"
+import { AgreementsPage } from "@/shared/agreements"
+import { AppShell, youGroup } from "@/shared/app-shell"
 import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { NoticePage } from "@/shared/notice"
@@ -26,7 +28,6 @@ const userNav = [{ label: "My SISAL", items: [
   { to: "/user/access", label: "Access", icon: <DoorOpen /> },
   { to: "/user/guests", label: "My guests", icon: <IdCard /> },
   { to: "/user/activity", label: "Activity", icon: <Activity /> },
-  { to: "/user/security", label: "Sign-in and security", icon: <KeyRound /> },
 ] }]
 
 const customerNav = [{ label: "Your company", items: [
@@ -34,7 +35,6 @@ const customerNav = [{ label: "Your company", items: [
   { to: "/customer/staff", label: "Staff", icon: <Users /> },
   { to: "/customer/orders", label: "Orders", icon: <FileText /> },
   { to: "/customer/costs", label: "Costs", icon: <Wallet /> },
-  { to: "/customer/security", label: "Sign-in and security", icon: <KeyRound /> },
 ] }]
 
 /** The scan and consent pages come first because they need no sign-in. After that the kind of account decides the view. */
@@ -53,22 +53,26 @@ function App() {
   return (
     <Routes>
       {me.account?.kind === "user" && (
-        <Route path="/user" element={<AppShell product="My access" groups={userNav} />}>
+        <Route path="/user" element={<AppShell product="My access" groups={[...userNav, youGroup("/user")]} />}>
           <Route index element={<UserHome />} />
           <Route path="cards" element={<UserCards />} />
           <Route path="access" element={<UserAccess />} />
           <Route path="guests" element={<UserGuests />} />
           <Route path="activity" element={<UserActivity />} />
-          <Route path="security" element={<SecurityPage />} />
+          <Route path="account" element={<SecurityPage />} />
+          <Route path="agreements" element={<AgreementsPage />} />
+          <Route path="about" element={<AboutPage />} />
         </Route>
       )}
       {me.account?.kind === "customer" && (
-        <Route path="/customer" element={<AppShell product="Customer portal" groups={customerNav} />}>
+        <Route path="/customer" element={<AppShell product="Customer portal" groups={[...customerNav, youGroup("/customer")]} />}>
           <Route index element={<CustomerHome />} />
           <Route path="staff" element={<CustomerStaff />} />
           <Route path="orders" element={<CustomerOrders />} />
           <Route path="costs" element={<CustomerCosts />} />
-          <Route path="security" element={<SecurityPage />} />
+          <Route path="account" element={<SecurityPage />} />
+          <Route path="agreements" element={<AgreementsPage />} />
+          <Route path="about" element={<AboutPage />} />
         </Route>
       )}
       <Route path="*" element={<Navigate to={home} replace />} />

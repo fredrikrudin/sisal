@@ -79,7 +79,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
 | `mailer.py` | The ticket to a guest, the notice to the person they visit, and the consent for a card |
-| `consent.py` | The texts: consent for a card, and the notice that use is logged. Change `VERSION` with the text |
+| `consent.py` | The texts: consent for a card, and what everyone reads at their first sign-in. Change `VERSION` with the text |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 

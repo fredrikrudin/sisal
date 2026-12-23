@@ -1249,7 +1249,7 @@ class DemoRepo:
         """Where to write or call about personal data: the address and phone number on the back of the card."""
         return ", ".join(x for x in (self.card_text.get("return_to"), self.card_text.get("lost_phone")) if x)
 
-    # ---- the notice to everyone with a sign-in: use is logged (NIS2)
+    # ---- the notice to everyone with a sign-in: logging (NIS2), personal data and security vetting
     def notice(self, acc: Account) -> dict:
         """The notice in both languages, and when this account last confirmed it. due is true until the present version is
         confirmed. The number of months is a part of the version, so a new time means a new confirmation."""
@@ -1266,7 +1266,14 @@ class DemoRepo:
         if version != n["version"]:
             raise ValueError("The text has changed. Read it again")
         acc.notices.append({"at": now(), "version": version, "lang": lang, "text": n["text"][lang]})
-        self.log(acc.username, "logging notice read", version)
+        self.log(acc.username, "notice read", version)
+
+    def agreements(self, acc: Account) -> dict:
+        """What this person has confirmed and consented to, newest first, with dates and the text they saw. Their own only."""
+        own = lambda x: {**{k: x[k] for k in ("gdpr", "ssl", "withdrawn", "how", "version", "lang", "text")}, "at": x["at"].isoformat()}
+        return {"notices": [{"at": n["at"].isoformat(), "version": n["version"], "lang": n["lang"], "text": n["text"]} for n in reversed(acc.notices)],
+                "cards": [{"card_no": c.card_no, "design": c.design, "status": c.status, "answers": [own(x) for x in reversed(c.consents)]}
+                          for c in reversed(self.cards_of(acc.person_id)) if c.consents or c.status != "ended"]}
 
     # ---- the issuer role (guard or helpdesk): cards and everyday access, nothing else
     def is_issuer(self, acc: Account) -> bool:

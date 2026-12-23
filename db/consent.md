@@ -1,6 +1,6 @@
 # consent.sql
 
-The holder's consent for a card, saved with the card, and who has read the notice that use of SISAL is logged.
+The holder's consent for a card, saved with the card, and who has read the information at their first sign-in (logging, personal data, security vetting).
 
 | | |
 |---|---|
@@ -19,7 +19,7 @@ PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f consent.sql
 | `consent_text` | Exactly what people saw: version, language and text. The same text is kept once. No personal data. |
 | `card_consent` | One row for each answer: card, time, yes or no to each part, how it was given, and the witness at the desk. |
 | `consent_link` | Links in e-mails and QR codes. Only the SHA-256 of the secret, and at most ten for each card. |
-| `system_notice_read` | Who has read the notice about logging (NIS2), when, and which text. |
+| `system_notice_read` | Who has read the information at the first sign-in, when, and which text. |
 | `consent_to_follow_up` | View: cards in use where the holder has withdrawn, or said no to a part. |
 
 ## The two parts

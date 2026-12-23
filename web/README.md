@@ -55,7 +55,7 @@ A password alone can never add a sign-in method. Three rules close the usual gap
 2. **The code can do one thing.** It opens a session that may only register one passkey (admins) or a passkey or authenticator app (users and customers). It cannot open any view. After registering, the person is signed out and signs in with the new method. A replacement removes every older passkey and app, and ends every session on the account, for example one on a stolen phone.
 3. **Later changes need a fresh proof (step-up).** Adding or removing a passkey or the app needs a passkey or app code proven in the last 5 minutes. A stolen session cookie cannot add the thief's passkey. Removing a method signs the account out everywhere else.
 
-Every change is shown to the account holder under **Sign-in and security → Recent changes**, with who made it. The very first admin's code comes from the setup script on the server, which is the only issuer that is not a person (`issued_by = setup`).
+Every change is shown to the account holder under **My account → Recent changes**, with who made it. The very first admin's code comes from the setup script on the server, which is the only issuer that is not a person (`issued_by = setup`).
 
 | Enrolment code | Register | Replace lost methods | Step-up |
 | --- | --- | --- | --- |
@@ -110,13 +110,31 @@ Everyone who is issued a card, guests and driver permits included, is asked to c
 
 > **Before real use:** the texts, in Swedish and English in `sisal_web/consent.py`, are a draft. Have a lawyer or your data protection officer approve them. Consent is often a weak ground under the GDPR between employer and employee, because it is hard to call it voluntary, above all when the card depends on it. They may advise another legal ground, with this text as information. Then turn off the GDPR switch.
 
-### Notice about logging (NIS2)
-
-Everyone with a sign-in sees once that use of SISAL is logged, why, and for how long, and confirms that they have read it. The date and the text are saved with the account. It is information, not a consent, and can be read again under **Sign-in and security**. People are asked again when the text or the time changes. The number of months comes from the setting `log_retention_months`; until the security log is installed, the notice gives no number.
-
-| Consent page | At hand-over | Notice about logging |
+| Consent page, on a phone | At hand-over | In My SISAL |
 |---|---|---|
-| ![](docs/screenshots/100-consent-page.png) | ![](docs/screenshots/101-consent-at-hand-over.png) | ![](docs/screenshots/103-logging-notice.png) |
+| ![](docs/screenshots/100-consent-page.png) | ![](docs/screenshots/101-consent-at-hand-over.png) | ![](docs/screenshots/102-consent-my-sisal.png) |
+
+## First sign-in, My account and what I have agreed to
+
+Every user, partner and admin reads one page before their first page in SISAL. It says that use is logged, why and for how long (NIS2, cybersäkerhetslagen 2025:1506), what is kept about the account (GDPR), and what security vetting means (säkerhetsskyddslagen). They confirm that they have read it, and the date and exact text are saved with the account. This is information, not a consent. It is asked again when the text or the time changes. The number of months comes from the setting `log_retention_months`; until the security log is installed, the page gives no number.
+
+Then the menu has the group **You and SISAL** on both sites:
+
+| Page | Contents |
+|---|---|
+| **My account** | Change password, passkeys, authenticator app, and recent changes to them. Admins have no password, so they only see their passkeys |
+| **What I have agreed to** | Every consent and confirmation of their own, with date and the text they saw |
+| **About this system** | What SISAL does, for the people who use it. Text in `frontend/src/shared/about.tsx`: write only about what is built |
+
+A new password needs the current one, a factor proven in the last 5 minutes, and at least 12 characters. It ends all other sessions, and wrong tries count towards the lock.
+
+| First sign-in | About this system |
+|---|---|
+| ![](docs/screenshots/103-first-sign-in.png) | ![](docs/screenshots/104-about.png) |
+
+| My account | What I have agreed to |
+|---|---|
+| ![](docs/screenshots/105-my-account.png) | ![](docs/screenshots/106-agreed-to.png) |
 
 ## Issuer role (guard or helpdesk)
 

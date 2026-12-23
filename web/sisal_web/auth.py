@@ -153,7 +153,7 @@ def me(request: Request):
                           "may_setup": acc.may_setup and acc.admin_role == "admin", "admin_kind": acc.admin_kind,
                           "admin_role": acc.admin_role if acc.kind == "admin" else None, "scope_site": acc.scope_site,
                           "org": st.repo.orgs[acc.org_id].name if acc.org_id else None}
-        out["mfa"] = {"totp": bool(acc.totp_enc),
+        out["mfa"] = {"totp": bool(acc.totp_enc), "password": bool(acc.password_hash),
                       "passkeys": [{"id": bytes_to_base64url(p.credential_id), "name": p.name,
                                     "created_at": p.created_at.isoformat(),
                                     "last_used": p.last_used.isoformat() if p.last_used else None}
@@ -539,10 +539,51 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ notice: use is logged
+# ------------------------------------------------------------------ change password
+class PasswordIn(BaseModel):
+    """The current password as well, so a borrowed screen is not enough. The rules are checked in change_password()."""
+    current: str = Field(min_length=1, max_length=200)
+    new: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/password")
+def change_password(body: PasswordIn, request: Request, c: Caller = Depends(fresh_or_enroll)):
+    """Change my own password. Needs the current one and a factor proven in the last 5 minutes. Signs me out everywhere else.
+    Wrong tries count towards the lock, as at sign-in."""
+    st, acc = _st(request), c.account
+    if c.session.stage != "full":
+        raise HTTPException(403, "Sign in first")
+    if not acc.password_hash:
+        raise HTTPException(400, "This account has no password. It signs in with a passkey")
+    if not _usable(acc, c.session.portal):
+        raise HTTPException(403, "Too many wrong tries. Wait 15 minutes")
+    try:
+        ph.verify(acc.password_hash, body.current)
+    except (VerifyMismatchError, InvalidHashError):
+        _fail(st, acc)
+        raise HTTPException(400, "The current password is wrong")
+    if len(body.new) < 12:
+        raise HTTPException(400, "Use at least 12 characters. A few unrelated words are easy to remember")
+    if acc.username.lower() in body.new.lower() or len(set(body.new)) < 5:
+        raise HTTPException(400, "The password is too easy to guess")
+    if body.new == body.current:
+        raise HTTPException(400, "Choose a password you do not use now")
+    acc.password_hash, acc.failed = ph.hash(body.new), 0
+    st.sessions.drop_others(acc.id, c.token)
+    st.repo.factor_event(acc, "password changed")
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ notice at the first sign-in, and what I have agreed to
+@router.get("/agreements")
+def agreements(request: Request, c: Caller = Depends(any_full_caller)):
+    """What I have confirmed and consented to, with dates."""
+    return _st(request).repo.agreements(c.account)
+
+
 @router.get("/notice")
 def notice(request: Request, c: Caller = Depends(any_full_caller)):
-    """The notice about logging, and when I confirmed it."""
+    """The notice, and when I confirmed it."""
     return _st(request).repo.notice(c.account)
 
 

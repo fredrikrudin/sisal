@@ -10,8 +10,9 @@ Two separate parts, each with a yes or no of its own:
 Section 18 allows those checks only with the person's consent, and says that the consent also covers later checks for as
 long as they take part in the security-sensitive activity. The text says so, and that most cards need no check at all.
 
-notice() is about the sign-in to SISAL itself: use of the system is logged (NIS2, cybersäkerhetslagen, SFS 2025:1506). It is
-information that the person confirms having read, not a consent: the logging does not depend on a yes.
+notice() is what everyone with a sign-in reads before their first page: use is logged (NIS2, cybersäkerhetslagen, SFS
+2025:1506), and in short about personal data and security vetting. It is information that the person confirms having read,
+not a consent: the logging does not depend on a yes.
 
 THE TEXT IS A DRAFT: a lawyer or the data protection officer must approve it before real use. When it changes, change
 VERSION too. Each answer keeps the exact text the person saw, so older answers stay as they were.
@@ -72,22 +73,38 @@ def text(lang: str, company: str, contact: str, guest: bool, keep_days: int | No
 
 
 def notice(lang: str, company: str, contact: str, months: int | None) -> dict:
-    """What someone with a sign-in is told about logging. months is the setting log_retention_months. While the security
-    log is not installed it is None, and the text then promises neither a time nor an IP address."""
+    """What everyone with a sign-in reads before their first page: logging, personal data and security vetting.
+
+    months is the setting log_retention_months. While the security log is not installed it is None, and the text then
+    promises neither a time nor an IP address."""
     if lang not in LANGS:
         raise ValueError("Choose Swedish or English")
     if lang == "sv":
-        return {"title": "Din användning av SISAL loggas", "body": [
-                    f"{company} loggar in- och utloggningar, nekad åtkomst, ändringar och läsning av skyddade personuppgifter i SISAL. "
-                    + ("Loggen visar tid, konto, IP-adress och resultat." if months else "Loggen visar tid, konto och vad som gjordes."),
-                    "Syftet är att upptäcka intrång och utreda incidenter. Verksamheter som omfattas av NIS2 måste logga enligt cybersäkerhetslagen (2025:1506).",
-                    f"Säkerhetsloggen sparas i {months} månader." if months else f"{company} bestämmer hur länge loggen sparas, efter vad incidentutredningar kräver.",
-                    f"Det här är information, inte ett samtycke. Vill du veta vad som finns om dig, eller klaga, kontakta {contact}, eller Integritetsskyddsmyndigheten (imy.se)."],
+        return {"title": "Innan du börjar använda SISAL", "sections": [
+                    {"heading": "Din användning loggas (NIS2)", "body": [
+                        f"{company} loggar in- och utloggningar, nekad åtkomst, ändringar och läsning av skyddade personuppgifter i SISAL. "
+                        + ("Loggen visar tid, konto, IP-adress och resultat." if months else "Loggen visar tid, konto och vad som gjordes."),
+                        "Syftet är att upptäcka intrång och utreda incidenter. Verksamheter som omfattas av NIS2 måste logga enligt cybersäkerhetslagen (2025:1506).",
+                        f"Säkerhetsloggen sparas i {months} månader." if months else f"{company} bestämmer hur länge loggen sparas, efter vad incidentutredningar kräver."]},
+                    {"heading": "Dina personuppgifter (GDPR)", "body": [
+                        f"{company} är personuppgiftsansvarig. För ditt konto sparas namn, användarnamn och dina inloggningsmetoder. Lösenord sparas bara som en kontrollsumma som inte kan läsas.",
+                        f"Du kan begära att få se, rätta eller radera dina uppgifter. Kontakta {contact}. Du kan också klaga hos Integritetsskyddsmyndigheten (imy.se)."]},
+                    {"heading": "Säkerhetsprövning (säkerhetsskyddslagen)", "body": [
+                        "Deltar du i säkerhetskänslig verksamhet ska du säkerhetsprövas enligt säkerhetsskyddslagen (2018:585). Registerkontroll och särskild personutredning görs bara om du har samtyckt. "
+                        "Det frågar vi om för sig, när du får ett kort."]},
+                    {"heading": "Det här är information, inte ett samtycke", "body": ["Under What I have agreed to i menyn ser du allt du har bekräftat eller samtyckt till, med datum."]}],
                 "agree": "Jag har läst informationen"}
-    return {"title": "Your use of SISAL is logged", "body": [
-                f"{company} logs sign-ins and sign-outs, refused access, changes, and reading of protected personal data in SISAL. "
-                + ("The log shows time, account, IP address and result." if months else "The log shows time, account and what was done."),
-                "The purpose is to detect intrusions and investigate incidents. Organisations covered by NIS2 must keep logs under the Swedish Cybersecurity Act (cybersäkerhetslagen, 2025:1506).",
-                f"The security log is kept for {months} months." if months else f"{company} decides how long the log is kept, by what incident investigations need.",
-                f"This is information, not a consent. To find out what is held about you, or to complain, contact {contact}, or the Swedish Authority for Privacy Protection (imy.se)."],
+    return {"title": "Before you start using SISAL", "sections": [
+                {"heading": "Your use is logged (NIS2)", "body": [
+                    f"{company} logs sign-ins and sign-outs, refused access, changes, and reading of protected personal data in SISAL. "
+                    + ("The log shows time, account, IP address and result." if months else "The log shows time, account and what was done."),
+                    "The purpose is to detect intrusions and investigate incidents. Organisations covered by NIS2 must keep logs under the Swedish Cybersecurity Act (cybersäkerhetslagen, 2025:1506).",
+                    f"The security log is kept for {months} months." if months else f"{company} decides how long the log is kept, by what incident investigations need."]},
+                {"heading": "Your personal data (GDPR)", "body": [
+                    f"{company} is the data controller. For your account we keep your name, user name and sign-in methods. Passwords are kept only as a checksum that cannot be read.",
+                    f"You can ask to see, correct or erase your data. Contact {contact}. You can also complain to the Swedish Authority for Privacy Protection (imy.se)."]},
+                {"heading": "Security vetting (Swedish Protective Security Act, säkerhetsskyddslagen)", "body": [
+                    "If you take part in security-sensitive activity, you must be security vetted under the Protective Security Act (2018:585). A register check and a special personal investigation are only made if you have consented. "
+                    "We ask about that separately, when you get a card."]},
+                {"heading": "This is information, not a consent", "body": ["Under What I have agreed to in the menu you see everything you have confirmed or consented to, with dates."]}],
             "agree": "I have read this"}

@@ -1585,13 +1585,57 @@ def test_everyone_with_a_sign_in_confirms_the_logging_notice(app):
     pub, ph = _anna(app)
     assert pub.get("/api/auth/me").json()["notice_due"] is True
     n = pub.get("/api/auth/notice").json()
-    assert "2025:1506" in " ".join(n["text"]["sv"]["body"]) and "IP" not in " ".join(n["text"]["en"]["body"])      # no promise without the log
+    assert all(law in str(n["text"]["sv"]) for law in ("2025:1506", "GDPR", "2018:585"))
+    assert "2025:1506" in str(n["text"]["sv"]) and "IP" not in str(n["text"]["en"])      # no promise without the log
     body = {"version": n["version"], "lang": "sv"}
     assert pub.post("/api/auth/notice", json=body, headers=ph).status_code == 200
     acc = app.state.repo.account_by_username("anna")
     assert pub.get("/api/auth/me").json()["notice_due"] is False and acc.notices[0]["at"] and acc.notices[0]["text"]["title"]
     app.state.repo.policy["log_retention_months"] = 18
     assert pub.get("/api/auth/me").json()["notice_due"] is True
-    assert "18 months" in " ".join(pub.get("/api/auth/notice").json()["text"]["en"]["body"])
+    assert "18 months" in str(pub.get("/api/auth/notice").json()["text"]["en"])
     assert pub.post("/api/auth/notice", json=body, headers=ph).status_code == 409                                  # the old text
     assert client(app, PUBLIC).get("/api/auth/notice").status_code == 401
+
+
+def test_what_i_have_agreed_to_shows_my_own_answers_with_dates(app):
+    pub, ph = _anna(app)
+    mine = next(x for x in pub.get("/api/user/overview").json()["cards"] if x["status"] == "active")
+    pub.post(f"/api/user/cards/{mine['id']}/consent", json={"gdpr": True, "ssl": True, "lang": "sv"}, headers=ph)
+    pub.post(f"/api/user/cards/{mine['id']}/consent", json={"gdpr": False, "ssl": False, "lang": "sv"}, headers=ph)
+    pub.post("/api/auth/notice", json={"version": pub.get("/api/auth/notice").json()["version"], "lang": "en"}, headers=ph)
+    a = pub.get("/api/auth/agreements").json()
+    assert [x["card_no"] for x in a["cards"]] == [mine["card_no"]] and len(a["notices"]) == 1 and a["notices"][0]["at"]
+    assert [x["withdrawn"] for x in a["cards"][0]["answers"]] == [True, False] and a["cards"][0]["answers"][0]["text"]["ssl"]["body"]
+    c, csrf = _admin(app)
+    assert mine["card_no"] not in c.get("/api/auth/agreements").text                       # erik sees his own only
+
+
+# ------------------------------------------------------------------ change password
+def test_change_password(app):
+    """Needs a fresh factor, the current password and a good new one. Ends other sessions; admins have none to change."""
+    from datetime import timedelta
+    from sisal_web.repo import now
+    pub, ph = _anna(app)
+    other = client(app, PUBLIC)
+    acc, old, new = app.state.repo.account_by_username("anna"), DEMO["anna"][1], "kaffe molnet cykel 41"
+    post = lambda cur, nw: pub.post("/api/auth/password", json={"current": cur, "new": nw}, headers=ph)
+    assert post("wrong", new).status_code == 400 and acc.failed == 1
+    for bad in ("short", "anna-anna-anna-2", "aaaaaaaaaaaaaaa", old):
+        assert post(old, bad).status_code == 400
+    s = next(s for s in app.state.sessions._s.values() if s.account_id == acc.id)
+    s.verified_at = now() - timedelta(minutes=6)
+    assert post(old, new).status_code == 403                                               # no fresh proof
+    s.verified_at = now()
+    from sisal_web.sessions import Session
+    app.state.sessions.create(Session(acc.id, "public", "full", timedelta(hours=1), timedelta(hours=1)))
+    assert post(old, new).status_code == 200
+    assert sum(x.account_id == acc.id for x in app.state.sessions._s.values()) == 1        # only this session is left
+    login = lambda p: other.post("/api/auth/login", json={"username": "anna", "password": p}).status_code
+    assert login(old) == 401 and login(new) == 200
+    assert pub.get("/api/auth/me").json()["mfa"]["history"][0]["what"] == "password changed" and new not in repr(app.state.repo.audit)
+    for _ in range(5):
+        post("wrong", new)
+    assert post(new, "another good phrase 7").status_code == 403                           # locked, as at sign-in
+    c, csrf = _admin(app)
+    assert c.post("/api/auth/password", json={"current": "x", "new": new}, headers={"X-CSRF-Token": csrf}).status_code == 400
