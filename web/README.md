@@ -9,6 +9,12 @@ This is the web front end for SISAL (Secure Identity System Authenticated Logon)
 | `admin.sisal.example.com` | **Admin** | People search (by name or by exact personnummer), person details, showing a personnummer with a logged reason, blocks, approvals, **card printing** and the log |
 | `admin.sisal.example.com` | **Setup and settings** | Places and zones, doors (factors and offline limit), access groups, card designs, identity providers, admin rights (two-person confirmation), emergency-use review, sites and the security policy |
 
+| User | Customer |
+|:---:|:---:|
+| ![A card holder's overview](docs/screenshots/02-user-home.png) | ![A partner company's overview](docs/screenshots/06-customer-home.png) |
+| **Admin** | **Setup and settings** |
+| ![The admin overview](docs/screenshots/11-admin-dashboard.png) | ![Places and zones](docs/screenshots/14-settings-places.png) |
+
 Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on Uvicorn → **PostgreSQL** over TLS 1.3 with client certificates. Kong OSS can be added later for partner APIs (see `deploy/kong/kong.yml`).
 
 ## Run the demo
@@ -46,6 +52,16 @@ The demo keeps all data in memory, and it starts over each time the server resta
 | `adm-sara` (issuer, Site North) | admin | none | | `S4RA7-GVARD-N7KQ2-2026Q` |
 
 Admins have no password. On the admin site, choose "Use your enrolment code", register a passkey, and sign in with it. Each code works once. Demo codes last 30 days; real codes last 30 minutes.
+
+## The customer and user views
+
+| A user's access and requests | A user's card | A company's staff |
+|:---:|:---:|:---:|
+| ![Access and requests](docs/screenshots/04-user-access.png) | ![Card preview](docs/screenshots/24-user-card-preview.png) | ![Staff of a partner company](docs/screenshots/07-customer-staff.png) |
+
+A request, from a user or a company, waits under **Approvals** on the admin site until someone else decides:
+
+![Approvals](docs/screenshots/13-admin-approvals.png)
 
 ## Registering a second factor (MFA enrolment)
 
@@ -188,6 +204,8 @@ Content-Type: application/json
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
 - Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). Never expose it on the open public site without a gateway.
 - Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope.
+
+![Systems that verify cards, with their rights](docs/screenshots/56-verify-clients.png)
 
 ### Card types an issuer can issue
 
@@ -346,7 +364,9 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 - **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
 - **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
-![Installation check](docs/screenshots/86-install-check.png)
+| Installation check | Database | E-mail |
+|:---:|:---:|:---:|
+| ![Installation check](docs/screenshots/86-install-check.png) | ![Database](docs/screenshots/87-database.png) | ![E-mail](docs/screenshots/88-smtp.png) |
 
 ## Security log (NIS2)
 

@@ -4,6 +4,29 @@ SISAL issues ID cards, verifies people, and decides who may enter a place or use
 
 > **Status: prototype.** The design and the database scripts are detailed enough to discuss and prototype, but not ready for production. See [What is missing](#what-is-missing).
 
+| Card | Guests on site now | Security dashboard |
+|:---:|:---:|:---:|
+| <img src="docs/card-design/card-front-employee.png" alt="Front of an employee card with photo, QR code and zone tiles" width="190"> | <img src="web/docs/screenshots/95-guest-status.png" alt="Guest status page with guests, vehicles and who they visit" width="330"> | <img src="web/docs/screenshots/84-secdash-admin.png" alt="Security dashboard with panels for reports, held cards and denied entries" width="330"> |
+
+All names, numbers and codes in the pictures are made up.
+
+## What it does
+
+The web demo shows all of this with sample data. The real database is not connected yet.
+
+- **ID cards:** order, approve, print and hand over, with an ID check. Standard and temporary cards, and a [driver permit](web/README.md#driver-permits) as a card of its own.
+- **Card checks:** anyone can scan the QR code to see if a card is active. Other systems ask through an [API](web/README.md#card-verification-api).
+- **Guests:** pre-registration by the host, a temporary card that ends with the visit, parking, and e-mail to guest and host. [Read more](web/README.md#guests).
+- **The desk:** guards and helpdesk staff issue cards at their own site, compare the person with what SISAL holds, and can report or hold a card.
+- **Partner companies:** register their staff and order access, but never grant it.
+- **Follow-up:** approvals, security reports, a dashboard per role, and a log of every change.
+
+| Card holder | Partner company | Issuer at the desk |
+|:---:|:---:|:---:|
+| <img src="web/docs/screenshots/02-user-home.png" alt="A card holder's overview with cards and recent activity" width="280"> | <img src="web/docs/screenshots/06-customer-home.png" alt="A partner company's overview with its agreement and costs" width="280"> | <img src="web/docs/screenshots/75-identity-check-reissue.png" alt="An issuer compares the person at the desk with the card on file" width="280"> |
+
+See [web/README.md](web/README.md) for every view, and [the card design](docs/card-design/README.md) for all sides of the card.
+
 ## Design principles
 
 - **PostgreSQL holds the facts and an HSM holds the secrets.** Card keys are never stored in the database.
@@ -25,17 +48,21 @@ Every access decision answers five questions:
 
 ## Architecture
 
-```
-                 ┌────────────────────── central ──────────────────────┐
- HR, partners ──►│  APIs ──► PostgreSQL (facts, RLS) ◄── web front end │◄── browsers (nginx)
- identity (OIDC) │              │            HSM / sisal_keys.py      │
-                 └──────────────┼──────────────────────────────────────┘
-                     signed packages, blocks first
-                                ▼
-                 ┌──────── each site ────────┐
-                 │ site database + own log   │──► seal (count + hash) to central
-                 │ door controllers decide   │
-                 └───────────────────────────┘
+```mermaid
+flowchart TB
+  browsers["Browsers"] --> nginx["nginx (TLS 1.3)"] --> web["Web front end<br/>four views"]
+  partners["HR, partners,<br/>identity providers"] --> api["APIs"]
+  subgraph central["Central"]
+    web --> db[("PostgreSQL<br/>facts, row-level security")]
+    api --> db
+    keys["HSM or sisal_keys.py<br/>secrets"]
+  end
+  subgraph site["Each site"]
+    sitedb[("Site database<br/>and its own log")] --> doors["Door controllers<br/>decide locally"]
+  end
+  db -- "signed packages, blocks first" --> sitedb
+  keys -. "signs" .-> sitedb
+  sitedb -- "log seal: count and hash" --> db
 ```
 
 - **Central** issues cards, manages rights and approvals, and keeps the history. Other systems never write straight to the database. They go through APIs, and each API has its own identity and only the rights it needs.
@@ -47,7 +74,7 @@ Every access decision answers five questions:
 
 | Folder | Contents |
 |---|---|
-| [`docs/`](docs/) | [Design concept](docs/SISAL_design_concept.docx) (the full design, 14 chapters) a [shorter system description](docs/Secure_ID_and_access_system.docx), and [pictures of the ID card design](docs/card-design/README.md) |
+| [`docs/`](docs/) | [Design concept](docs/SISAL_design_concept.docx) (the full design, 14 chapters), a [shorter system description](docs/Secure_ID_and_access_system.docx), and [pictures of the ID card design](docs/card-design/README.md) |
 | [`db/`](db/README.md) | PostgreSQL scripts (15+, tested on 16). Each `.sql` has a `.md` with the same name that explains it. `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
 | [`tools/sisal_keys.py`](tools/sisal_keys.py) | Keys with certificates instead of an HSM. It signs and verifies site packages, and protects data keys |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
@@ -101,7 +128,7 @@ cd web && python -m pytest -q tests
 - One complete schema file with all the real tables, tested as a whole.
 - Final SQL for employment, assignments, clearance, verification and partners. These exist only as diagrams.
 - The web front end on the real database (`PgRepo`), and sign-in through Entra ID, BankID or Freja.
-- APIs for issuing, the guard screen, requests, transport to sites and signature checks.
+- APIs on the real database for issuing, the guard screen, requests, transport to sites and signature checks.
 - Scheduled jobs for expiry, reminders, the HR comparison, and deletion after the retention time.
 - An independent security test before launch.
 

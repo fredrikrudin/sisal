@@ -1,0 +1,204 @@
+/** Takes the screenshots that the READMEs show, from a freshly started demo.
+ *
+ *    npm install --no-save playwright          (once, if you don't have it)
+ *    SISAL_SCHEME=http SISAL_PORT=8000 SISAL_SERVE_STATIC=frontend/dist \
+ *      uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000
+ *    node docs/take-screenshots.mjs            (restart the demo before every run: it uses the one-time codes)
+ *
+ *  Run it again after a change that is visible in the menus or on these pages. It overwrites pictures in
+ *  docs/screenshots/. The cards, the scan pages, the logo and the guest pages (90 and up, except 91) are not
+ *  included; they were taken by hand.
+ *  The passwords and codes are the public demo logins from README.md. Never point this at a real installation. */
+
+import { createHmac } from "node:crypto"
+import { mkdirSync } from "node:fs"
+import { createRequire } from "node:module"
+
+const { chromium } = createRequire(import.meta.url)("playwright")
+const PUBLIC = "http://localhost:8000", ADMIN = "http://admin.localhost:8000"
+const OUT = new URL("./screenshots/", import.meta.url).pathname
+mkdirSync(OUT, { recursive: true })
+
+const browser = await chromium.launch()
+const errors = []
+const TIMEOUT = 8000
+
+/** A signed-out browser of its own, with a software passkey. */
+async function visitor(origin) {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce", baseURL: origin })
+  context.setDefaultTimeout(TIMEOUT)
+  const page = await context.newPage()
+  page.on("pageerror", (e) => errors.push(String(e)))
+  const cdp = await context.newCDPSession(page)
+  await cdp.send("WebAuthn.enable")
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
+    protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  return page
+}
+
+/** Waits until the page has its data, then saves the picture. height makes room for a long page or dialog. */
+async function shot(page, name, { height = 900, target } = {}) {
+  await page.setViewportSize({ width: 1360, height })
+  await page.waitForLoadState("networkidle")
+  await page.waitForTimeout(350)
+  await (target ?? page).screenshot({ path: `${OUT}${name}.png` })
+  console.log(name)
+}
+
+async function open(page, path, heading) {
+  await page.goto(path)
+  await page.getByRole("heading", { name: heading, level: 1 }).waitFor()
+}
+
+/** Today's code from an authenticator app (RFC 6238). */
+function totp(secret) {
+  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("")
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))
+  const step = Buffer.alloc(8)
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
+  const h = createHmac("sha1", key).update(step).digest(), o = h[19] & 15
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0")
+}
+
+async function signIn(username, password, secret) {
+  const page = await visitor(PUBLIC)
+  await page.goto("/")
+  await page.getByLabel("Username").fill(username)
+  await page.getByLabel("Password").fill(password)
+  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByText("Code from your authenticator app").waitFor()
+  await page.keyboard.type(totp(secret))
+  await page.getByRole("button", { name: "Sign out" }).waitFor()
+  return page
+}
+
+async function enrolAdmin(username, code, pictures) {
+  const page = await visitor(ADMIN)
+  await page.goto("/")
+  await page.getByText("Use your enrolment code").click()
+  await page.getByLabel("Username").fill(username)
+  await page.getByLabel("Enrolment code").fill(code)
+  if (pictures) await shot(page, "40-enrol-code", { height: 720 })
+  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByRole("button", { name: "Register passkey" }).waitFor()
+  if (pictures) await shot(page, "41-enrol-admin", { height: 720 })
+  await page.getByRole("button", { name: "Register passkey" }).click()
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  await page.getByRole("button", { name: "Sign in with passkey" }).click()
+  await page.getByRole("button", { name: "Sign out" }).waitFor()
+  return page
+}
+
+const dialog = (page) => page.getByRole("dialog").last()
+
+/** Opens the panel of a person from the list under People. */
+async function person(page, name) {
+  await open(page, "/admin/people", "People")
+  await page.getByRole("row", { name: new RegExp(name) }).click()
+  await dialog(page).getByText(name).first().waitFor()
+}
+
+/** Chooses from a drop-down inside the open dialog. */
+async function pick(page, label, option) {
+  await dialog(page).locator("div.grid", { has: page.locator(`label:text-is("${label}")`) }).last().getByRole("combobox").click()
+  await page.getByRole("option", { name: option }).first().click()
+}
+
+// Public site: sign-in, a card holder and a partner company
+const front = await visitor(PUBLIC)
+await front.goto("/")
+await front.getByLabel("Username").waitFor()
+await shot(front, "01-login-public", { height: 760 })
+
+const anna = await signIn("anna", "demo-anna-2026", "A5ISCDH3YEBPJ7XSJB5OH6Q57RVGF3B6")
+await shot(anna, "02-user-home")
+await open(anna, "/user/access", "Access")
+await shot(anna, "04-user-access")
+await open(anna, "/user/cards", "Cards")
+await anna.getByRole("button", { name: "Preview" }).first().click()
+await shot(anna, "24-user-card-preview")
+
+const partner = await signIn("partner", "demo-partner-2026", "2WDQRKUVREXN74TGXMPPHTDST7VT2KPN")
+await shot(partner, "06-customer-home", { height: 760 })
+await open(partner, "/customer/staff", "Staff")
+await shot(partner, "07-customer-staff", { height: 760 })
+
+// Admin site: an admin with the setup right
+const erik = await enrolAdmin("adm-erik", "E7RK2-ADM1N-S3T9P-2026Q", true)
+for (const [path, heading, name, height] of [
+  ["/admin", "Overview", "11-admin-dashboard", 1000],
+  ["/admin/approvals", "Approvals", "13-admin-approvals", 1000],
+  ["/admin/cards", "Card printing", "20-card-queue", 1000],
+  ["/admin/secdash", "Security dashboard", "84-secdash-admin", 1150],
+  ["/settings/places", "Places and zones", "14-settings-places", 1000],
+  ["/settings/cards", "Cards and sign-in", "56-verify-clients", 1000],
+  ["/settings/directories", "Directories", "80-directories-settings", 1000],
+  ["/settings/permits", /./, "91-permit-levels", 1000],
+  ["/settings/admins", "Admin rights", "16-settings-admins", 1000],
+  ["/settings/policy", "Security policy", "66-policy-second-approver", 1500],
+  ["/settings/database", "Database", "87-database", 1100],
+  ["/settings/smtp", /E-mail/, "88-smtp", 1100],
+  ["/settings/install", "Installation check", "86-install-check", 1400],
+]) {
+  await open(erik, path, heading)
+  await shot(erik, name, { height })
+}
+await open(erik, "/admin/secdash", "Security dashboard")
+await erik.getByRole("button", { name: "Choose panels" }).click()
+await shot(erik, "85-secdash-choose", { height: 1150 })
+await open(erik, "/admin/people", "People")
+await erik.getByPlaceholder(/YYYYMMDD/).fill("19850412-2387")
+await shot(erik, "77-pnr-invalid", { height: 1000 })
+await person(erik, "Anna Lindqvist")
+await shot(erik, "78-directory-accounts", { height: 1200 })
+await dialog(erik).getByRole("button", { name: /Replace lost methods/ }).first().click()
+await pick(erik, "ID document you checked", /Passport/)
+await dialog(erik).getByRole("button", { name: "Issue code" }).click()
+await dialog(erik).getByRole("button", { name: "Done" }).waitFor()
+await shot(erik, "44-code-issued", { height: 1000 })
+
+// Let issuers hand out enrolment codes, for the picture of an issuer doing so
+await open(erik, "/settings/policy", "Security policy")
+await erik.getByRole("switch", { name: "Issuers may issue enrolment codes for users" }).click()
+await erik.getByRole("button", { name: "Save policy" }).last().click()
+await erik.waitForLoadState("networkidle")
+
+// The desk: an issuer at one site
+const sara = await enrolAdmin("adm-sara", "S4RA7-GVARD-N7KQ2-2026Q")
+await shot(sara, "60-issuer-people", { height: 760 })
+await person(sara, "Anna Lindqvist")
+await shot(sara, "61-issuer-person")
+await dialog(sara).getByRole("button", { name: "Give access" }).click()
+await pick(sara, "Zone", "Parking")
+await pick(sara, "Place", /./)
+await shot(sara, "63-give-access")
+await person(sara, "Anna Lindqvist")
+await dialog(sara).getByRole("button", { name: "Reissue card" }).click()
+await dialog(sara).getByText("Personnummer").first().waitFor()
+await shot(sara, "75-identity-check-reissue", { height: 1150 })
+await pick(sara, "Why", /Lost/)
+await shot(sara, "62-reissue-lost", { height: 1150 })
+await person(sara, "Anna Lindqvist")
+await dialog(sara).getByRole("button", { name: /Replace lost methods|Enrolment code/ }).first().click()
+await dialog(sara).getByText("ID document you checked").waitFor()
+await shot(sara, "74-issuer-enrolment", { height: 1000 })
+await person(sara, "Jonas Ek")
+await dialog(sara).getByRole("button", { name: "Reissue card" }).click()
+await pick(sara, "Why", /Damaged/)
+await pick(sara, "Card type", /Temporary/)
+await shot(sara, "70-issue-temporary", { height: 1200 })
+await pick(sara, "Card type", /Standard/)
+await dialog(sara).getByLabel(/Notes/).fill("Photo on file does not match well. Came with a colleague who answered the questions.")
+await dialog(sara).getByText("Report security").click()
+await dialog(sara).getByText("Hold card until approval").click()
+await shot(sara, "81-issuer-report-hold", { height: 1200 })
+await dialog(sara).getByRole("button", { name: /Order card/ }).click()
+await open(sara, "/admin/secdash", "Security dashboard")
+await shot(sara, "89-secdash-issuer", { height: 760 })
+
+// Back to the admin, who now has a report to follow up
+await open(erik, "/admin/reports", "Security reports")
+await shot(erik, "82-security-reports", { height: 1000 })
+
+await browser.close()
+if (errors.length) { console.error("Errors on the pages:", errors); process.exit(1) }
