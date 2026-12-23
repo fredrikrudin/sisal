@@ -235,7 +235,7 @@ One installation serves several sites. An admin works with **every site**, or on
 
 - **Choice of site:** an admin with more than one site chooses one, or all of them, at the top of the page.
 - **Admin rights** (Settings): choose person, role, sites, and an end date within a year. A second person must confirm a new or wider right. A narrower one counts at once. Nobody handles their own right or gives more than they have, so an admin of a site can only make admins of that site.
-- **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more.
+- **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more. Turning off a second approver takes [two admins](#issuer-role-guard-or-helpdesk).
 - **Places and zones:** a site can have zones of its own next to the shared ones. The letter on the card means the same at every site.
 - **The same for every site:** sign-in, sessions, log retention, consent and the mailbox for replies, company name and logo, directories and database.
 - **Systems and partners:** an API key and a partner agreement can be limited to some sites.
@@ -269,11 +269,12 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 - **Second approver, a setting** under **Security policy → Second approver**. Both switches are on by default, and a site can have [its own settings](#sites):
   - *Card orders and reissues:* when on, someone else must approve the order before it can be printed. When off, the issuer's order is ready to print at once.
   - *Access given by an issuer:* when on, the issuer's grant waits under **Approvals** until another issuer at the same site, or an admin, approves it. When off, it applies at once.
+  - **Turning one off takes two admins.** The other settings are saved at once, but this one waits at the top of the page until another admin with the setup right confirms it, within 7 days. Until then a second person is still needed. The same goes for one site. Turning it on counts at once. With a single admin of every site, it therefore cannot be turned off for everyone.
   - Whatever the setting, nobody ever approves their own card or access, or a request they made.
 - The demo issuer is `adm-sara` (Sara Lund, guard at Site North). Enrolment code: `S4RA7-GVARD-N7KQ2-2026Q`.
 - In the database: [`db/issuer_role.sql`](../db/issuer_role.sql) adds the `issuer` role with its rights, zone limits per role (`data_role_zone`), the two settings (`approval_policy`), requests that wait for a second person (`limited_access_request`), and an `approve_card()` that follows the setting. Row-level security on `access_right` checks the zone limits too.
 
-| Issuer's view of a person | Reissue a lost card | Give parking | Second approver settings |
+| Issuer's view of a person | Reissue a lost card | Give parking | A question to turn off a second approver |
 | --- | --- | --- | --- |
 | ![](docs/screenshots/61-issuer-person.png) | ![](docs/screenshots/62-reissue-lost.png) | ![](docs/screenshots/63-give-access.png) | ![](docs/screenshots/66-policy-second-approver.png) |
 
@@ -300,7 +301,7 @@ Content-Type: application/json
  "door": {"id": 2, "name": "Server room 102", "allowed": true, "factors_needed": 2}}
 ```
 
-- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `not_handed_over`, `unknown`).
+- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `clearance` for a driver permit whose clearance has ended, `not_handed_over`, `unknown`).
 - The printed card number is never accepted as input, because it is easy to guess.
 - `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
@@ -351,6 +352,7 @@ A driver permit is **its own card**, next to the ID card. It follows the agreed 
 - **Levels per site or company:** Settings > Driver permits. The sample levels (truck and loader classes) are **examples**, marked as such, until the real ones are set.
 - **Who issues:** an admin can issue any level. An **issuer** (own site only) can issue a level only when the person is **cleared** for it. An admin clears a person in the driver permit dialog, or another system, such as a training system, clears them through the API.
 - A driver permit is never valid longer than the person's ID card, and the person must have one.
+- **A permit ends with the clearance.** It is not valid longer than the clearances for its levels. When a clearance is taken away, by an admin or by the training system, the whole permit stops at once, because the level is printed on it. A level that an admin gave without a clearance has none that can end. A renewed clearance never extends a permit: issue a new one.
 
 ```
 POST /api/verify/v1/permit-clearance

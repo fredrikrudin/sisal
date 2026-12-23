@@ -115,7 +115,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 2. Add the endpoint in `views/admin.py` with the right dependency, and a pydantic model with limits on every field.
 3. Add the page or button in `frontend/src/admin/`, and the route in `admin/main.tsx`.
 4. Test the rule and who may not use it in `tests/test_security.py`.
-5. Make the same change in `db/`, with its `.md`.
+5. Make the same change in `db/`, with its `.md` and a test in `db/tests/`.
 
 **A new setting in the security policy:** the default in `DemoRepo.__init__`, the limit in `update_policy()`, the field in `PolicyIn` (`views/settings.py`), and the switch or number in `SecurityPolicy` (`admin/settings-pages.tsx`).
 
@@ -151,6 +151,8 @@ python -m pytest -q tests                 # rules and security, on demo data
 (cd frontend && npm run lint && npm run build)
 ```
 
-`test_expiry_and_limits.py` has the rules where two parts meet: cards that expire, blocks at one site, and limits on guessing.
+`test_expiry_and_limits.py` has the rules where two parts meet: cards that expire, blocks at one site, permits that end with a clearance, and limits on guessing.
+
+The database scripts have tests of their own, in [db/tests](../../db/tests/README.md). They need a PostgreSQL. GitHub runs both kinds: `demo-image.yml` for changes in `web/`, and `database.yml` for changes in `db/`.
 
 The five tests in `test_db_tls.py` are skipped unless `SISAL_TEST_PG_DIR` points to certificates for a real PostgreSQL server. The header of that file says how to set it up. `tests/softkey.py` is a passkey in software, so passkey sign-in is tested without hardware.

@@ -29,6 +29,7 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
   const [pick, setPick] = useState<string[]>([])
   const [years, setYears] = useState(2)
   const [err, setErr] = useState<string | null>(null)
+  const [ended, setEnded] = useState<string | null>(null)      // after a clearance was removed
   useEffect(() => { if (o?.options.length && !o.options.some((x) => x.owner === owner)) setOwner(o.options[0].owner) }, [o, owner])
   const cur = o?.options.find((x) => x.owner === owner)
   const canIssue = (l: Level) => !o?.issuer || !!l.clearance
@@ -42,12 +43,16 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
   }
   async function clear(code: string, cleared: boolean) {
     setErr(null)
-    try { await api.post(`/api/admin/people/${personId}/permit-clearances`, { owner, code, cleared }); await reload() }
+    try {
+      const { permits_ended: n } = await api.post<{ permits_ended: number }>(`/api/admin/people/${personId}/permit-clearances`, { owner, code, cleared })
+      setEnded(n ? `The clearance for ${code} is removed, and the driver permit that showed it has ended. Ask for the card back.` : null)
+      await reload()
+    }
     catch (e) { setErr((e as Error).message) }
   }
   return (
     <>
-      <div><Button variant="outline" size="sm" onClick={() => { setErr(null); setPick([]); setYears(2); setOpen(true) }}><Car /> Driver permit</Button></div>
+      <div><Button variant="outline" size="sm" onClick={() => { setErr(null); setEnded(null); setPick([]); setYears(2); setOpen(true) }}><Car /> Driver permit</Button></div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
@@ -58,6 +63,7 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
           {!o ? <Loading /> : !o.options.length ? <p className="text-muted-foreground text-sm">The person's site and company have no driver permit levels set up.</p> : (
             <div className="grid gap-4">
               <ErrorNote message={err} />
+              {ended && <Alert role="status"><AlertDescription>{ended}</AlertDescription></Alert>}
               <div className="grid gap-2"><Label>Given by</Label>
                 <Select value={owner} onValueChange={(v) => { setOwner(v); setPick([]) }}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -82,7 +88,7 @@ export function PermitActions({ personId, name, onDone }: { personId: number; na
               </div>
               <div className="grid max-w-40 gap-2"><Label htmlFor="pyears">Valid (years)</Label>
                 <Input id="pyears" type="number" min={1} max={5} value={years} onChange={(e) => setYears(Number(e.target.value))} /></div>
-              <p className="text-muted-foreground text-xs">Never longer than the ID card. At most 5 levels fit on the card.</p>
+              <p className="text-muted-foreground text-xs">Never longer than the ID card or the clearances. When a clearance is removed or runs out, the permit with that level ends too. At most 5 levels fit on the card.</p>
             </div>
           )}
           <DialogFooter><Button disabled={!pick.length || pick.length > 5 || years < 1 || years > 5} onClick={() => void order()}><Car /> Order driver permit</Button></DialogFooter>

@@ -1353,7 +1353,10 @@ class DemoRepo(SiteRules):
     def set_clearance(self, person_id: int, owner: str, code: str, cleared: bool, source: str,
                       valid_to: datetime | None = None, note: str = "", sites: list[str] | None = None) -> dict:
         """source: 'admin:<username>' or 'api:<system name>'. Every change is logged with its source. sites: the ones that the
-        source works for. The person must belong to one of them, and so must the levels unless they are a company's."""
+        source works for. The person must belong to one of them, and so must the levels unless they are a company's.
+
+        A driver permit never outlasts a clearance for a level on it, see _follow_clearance(). permits_ended in the answer
+        is how many stopped now."""
         if person_id not in self.people or (sites is not None and self._home(person_id) not in sites):
             raise LookupError("No such person")
         if sites is not None and owner.startswith("site:") and owner[5:] not in sites:
@@ -1361,15 +1364,34 @@ class DemoRepo(SiteRules):
         levels = self.permit_schemes.get(owner, {}).get("levels", [])
         if not any(l["code"] == code for l in levels):
             raise ValueError(f"{self.permit_owner_name(owner)} has no level {code}")
+        changed = cleared
         for c in self.permit_clearances:
             if c["person_id"] == person_id and c["owner"] == owner and c["code"] == code and c["revoked_at"] is None:
-                c["revoked_at"], c["revoked_by"] = now(), source
+                c["revoked_at"], c["revoked_by"], changed = now(), source, True
         if cleared:
             self.permit_clearances.append({"id": self.next_id(), "person_id": person_id, "owner": owner, "code": code, "source": source,
                                            "at": now(), "valid_to": valid_to, "note": note[:200], "revoked_at": None, "revoked_by": None})
         self.log(source, "driver permit clearance " + ("given" if cleared else "removed"),
                  f"person {person_id}: {self.permit_owner_name(owner)} {code}" + (f", to {valid_to.date()}" if valid_to else ""), site=self._home(person_id))
-        return {"cleared": cleared, "clearance": self.clearance(person_id, owner, code)}
+        ended = self._follow_clearance(person_id, owner, code) if changed else 0
+        return {"cleared": cleared, "clearance": self.clearance(person_id, owner, code), "permits_ended": ended}
+
+    def _follow_clearance(self, person_id: int, owner: str, code: str) -> int:
+        """The clearance for a level has changed. Without a valid one, every permit with that level ends at once, also when an
+        admin issued it without a clearance: somebody has now said that the person may not drive. The whole permit ends, since
+        the level is printed on it. An earlier end date shortens the permits, and a later one never extends them. The same as
+        follow_clearance() in driver_permit.sql. Returns how many ended."""
+        x, n = self.clearance(person_id, owner, code), 0
+        for c in self.cards:
+            if c.person_id != person_id or c.kind != "permit" or c.status == "ended" or c.permit["owner"] != owner \
+                    or code not in [l["code"] for l in c.permit["levels"]]:
+                continue
+            if not x:
+                c.status, c.end_reason, n = "ended", "clearance", n + 1
+                self.log("system", "card ended (clearance)", f"{c.card_no}: no longer cleared for {code}", site=self._home(person_id))
+            elif x["valid_to"]:
+                c.valid_to = min(c.valid_to, datetime.fromisoformat(x["valid_to"]))
+        return n
 
     def person_by_directory(self, kind: str, value: str, system: str | None = None) -> int | None:
         """For other systems: find a person by a directory account (never by name or personnummer)."""
@@ -1420,6 +1442,8 @@ class DemoRepo(SiteRules):
             valid = min(valid, self.card_until(person_id))
         else:
             raise ValueError("The person needs an ID card first")
+        cleared = [self.clearance(person_id, owner, l["code"]) for l in chosen]     # nor than a clearance that has an end date
+        valid = min([valid, *(datetime.fromisoformat(x["valid_to"]) for x in cleared if x and x["valid_to"])])
         c = Card(self.next_id(), self.new_card_no(), person_id, "Driver permit", "ordered", valid, ordered_by=admin.person_id,
                  kind="permit", permit={"owner": owner, "owner_name": self.permit_owner_name(owner),
                                         "levels": [{"code": l["code"], "name": l["name"]} for l in chosen]})

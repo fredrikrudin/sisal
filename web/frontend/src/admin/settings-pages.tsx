@@ -270,6 +270,7 @@ function DefaultPolicy({ data, reload }: { data: All; reload: () => Promise<unkn
             <Label htmlFor="sag" className="font-normal">A guest's card and access need a second person</Label>
             <Switch id="sag" checked={p.second_approver_guests} onCheckedChange={(v) => setP({ ...p, second_approver_guests: v })} />
           </div>
+          <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>
       </Section>
       <Section title="Guests" description="A guest gets a temporary card and access that end with the visit.">

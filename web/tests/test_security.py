@@ -1976,7 +1976,7 @@ def test_other_mail_in_the_mailbox_is_left_alone(by_reply, monkeypatch):
     x = by_reply
     x.inbox.add(b"From: a@example.com\r\nSubject: Lunch?\r\n\r\nHi")
     x.inbox.add(b"From: a@example.com\r\nSubject: SISAL-projektet\r\n\r\nHi")
-    assert replies.check(x.repo) == {"saved": 0, "unclear": 0, "automatic": 0, "unknown": 0} and len(x.inbox.mails) == 2
+    assert replies.check(x.repo) == {"saved": 0, "unclear": 0, "automatic": 0, "other_sender": 0, "unknown": 0} and len(x.inbox.mails) == 2
     t = install.reply_test(x.repo.reply_mail, "pw")
     assert t["status"] == "warn" and "1 other mails" in t["detail"]
     real = replies.read_answer

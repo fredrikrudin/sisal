@@ -178,7 +178,7 @@ type PersonCards = { id: number; name: string; kind: string; blocked: boolean; c
 const reasons: Record<string, string> = {
   blocked: "The person is blocked.", expired: "The card has expired.",
   ordered: "The card is ordered but not handed over.", approved: "The card is approved but not printed.",
-  produced: "The card is printed but not handed over.",
+  produced: "The card is printed but not handed over.", clearance: "The person is no longer cleared for a level on it.",
 }
 
 /** Is the card active, who does it belong to, and what can be done with it. */

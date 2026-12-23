@@ -2,7 +2,7 @@
 
 PostgreSQL 15 or later. Each `.sql` file has an `.md` file with the same name, which explains what it does, how to use it and what to watch out for.
 
-> **Status: prototype.** The scripts depend on a base schema that is described in the design concept but is not yet a file. Every change is [tested](tests/README.md): all scripts run in the order below on PostgreSQL 15 and 18, on top of a minimal stand-in for it, and then about 30 tests check the rules.
+> **Status: prototype.** The scripts depend on a base schema that is described in the design concept but is not yet a file. Every change is [tested](tests/README.md): all scripts run in the order below on PostgreSQL 15 and 18, on top of a minimal stand-in for it, and then the tests check the rules.
 
 ## How it fits together
 
@@ -161,6 +161,7 @@ Read the **last** version. The first one is no longer in use.
 | `card_print_data()` | 12 | 15 card_scan, 25 card_photo |
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
 | `door_right` | 8 | 27 sites |
+| End reasons of `issued_card` | 11 | 20 driver_permit |
 | `add_admin_account()`, `set_admin_account()` | 10 | 27 sites |
 | `may_give_zone()`, `set_approval_policy()` | 17 | 27 sites |
 | `may_guest()`, `add_visit()`, `preregister_guest()`, `parking_allowed()`, `find_vehicle()`, `log_mail()` | 21 | 27 sites |

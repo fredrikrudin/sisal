@@ -19,7 +19,7 @@ PGHOST=127.0.0.1 PGUSER=postgres python -m pytest db/tests
 docker stop sisal-test-db
 ```
 
-They take about five seconds. Only databases and roles named `sisal_test_*`, and the roles `app_*` that the scripts make, are created.
+They take less than ten seconds. Only databases and roles named `sisal_test_*`, and the roles `app_*` that the scripts make, are created.
 
 ## Files
 
@@ -29,8 +29,10 @@ They take about five seconds. Only databases and roles named `sisal_test_*`, and
 | [conftest.py](conftest.py) | Runs the scripts, fills in the people and places, and `World`: short ways to act as an admin, an issuer, a user or a job |
 | [test_scripts.py](test_scripts.py) | Every script is in the run order and has a document. Functions with the owner's rights are safe to call |
 | [test_cards_and_access.py](test_cards_and_access.py) | Cards, access from an issuer, blocks, what the doors answer |
+| [test_consent.py](test_consent.py) | Consent by link and by reply, and signs that somebody else answered |
+| [test_driver_permits.py](test_driver_permits.py) | Levels on a permit, and that it ends with the clearance |
 | [test_guests.py](test_guests.py) | Guests from registration to deletion |
-| [test_sites_and_log.py](test_sites_and_log.py) | What an admin of one site can reach, settings per site, the security log |
+| [test_sites_and_log.py](test_sites_and_log.py) | What an admin of one site can reach, settings per site, two admins to turn off a second approver, the security log |
 
 ## Write a test
 
