@@ -4,7 +4,7 @@ Stores ID06 cards and training for reference. **Nothing here gives access to any
 
 | | |
 |---|---|
-| Runs in | Central database, script 6 of 21 |
+| Runs in | Central database, script 6 |
 | Needs | [holder_identities](holder_identities.md) |
 | Replaces | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) |
 | Next | [data_access_rights](data_access_rights.md) |

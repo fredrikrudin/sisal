@@ -4,7 +4,7 @@ A register of the keys and certificates in use. **Private keys are never stored 
 
 | | |
 |---|---|
-| Runs in | Central database, script 16 of 21 |
+| Runs in | Central database, script 16 |
 | Needs | [card_scan](card_scan.md) |
 | Data class added | `keys` |
 | Works with | [`tools/sisal_keys.py`](../tools/sisal_keys.py), which creates the keys |
