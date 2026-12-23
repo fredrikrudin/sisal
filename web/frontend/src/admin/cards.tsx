@@ -1,7 +1,7 @@
 /** Card printing: the queue, and the dialog that takes one card from order to hand-over. */
 
 import { useCallback, useState } from "react"
-import { Check, Eye, Printer, ShieldAlert, UserCheck } from "lucide-react"
+import { Ban, Check, Eye, Printer, ShieldAlert, UserCheck } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,7 +20,7 @@ import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
 /** A card from _card_out() in views/admin.py. The may_ values choose the buttons; the server checks again. */
 export type AdminCard = {
   id: number; card_no: string; status: string; person: string; person_id: number; design: string; print_count: number
-  layout: CardLayout; frozen: boolean; may_print: boolean; print_blockers: string[]; may_approve: boolean; may_hand_over: boolean
+  layout: CardLayout; frozen: boolean; may_print: boolean; print_blockers: string[]; may_approve: boolean; may_hand_over: boolean; may_stop: boolean
   visit: Visit | null                  // guests only
   photo: Photo | null; stored_photo: string | null      // stored_photo only next to a new picture, to compare with
   may_change_photo: boolean
@@ -31,11 +31,36 @@ const statusText: Record<string, string> = {
   ordered: "Ordered", approved: "Ready to print", produced: "Printed", active: "In use", ended: "Ended",
 }
 
-/** Preview, approve, print and hand over one card. Opened from the queue or from a person. */
+/** Asks before a card is stopped: lost or stolen for a card in use, cancelled for one on its way. */
+function StopCard({ card: c, onStop, onKeep }: { card: AdminCard; onStop: (reason: string) => Promise<void>; onKeep: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const inUse = c.status === "active"
+  const reasons = inUse ? { lost: "Stop as lost", stolen: "Stop as stolen" } : { cancelled: "Cancel this card" }
+  return (
+    <Alert variant="destructive"><Ban /><AlertDescription>
+      <strong>{inUse ? "Stop this card?" : "Cancel this card?"}</strong>
+      <span>
+        {inUse ? "It stops working at every door at once. " : "It can no longer be printed or handed over. "}
+        {c.status === "produced" && "Destroy the printed card. "}
+        This cannot be undone. No new card is ordered.
+      </span>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {Object.entries(reasons).map(([reason, label]) => (
+          <Button key={reason} size="sm" variant="destructive" disabled={busy}
+            onClick={() => { setBusy(true); void onStop(reason).finally(() => setBusy(false)) }}>{label}</Button>
+        ))}
+        <Button size="sm" variant="outline" className="text-foreground" disabled={busy} onClick={onKeep}>Keep the card</Button>
+      </div>
+    </AlertDescription></Alert>
+  )
+}
+
+/** Preview, approve, print, hand over and stop one card. Opened from the queue or from a person. */
 export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | null; onClose: () => void; onChanged?: () => void }) {
   const { data, reload } = useApi<AdminCard>(cardId ? `/api/admin/cards/${cardId}` : null)
   const [err, setErr] = useState<string | null>(null)
   const [printing, setPrinting] = useState<CardLayout | null>(null)
+  const [stopping, setStopping] = useState<number | null>(null)      // the id of the card, so another card never opens with the question
   const { idCheck, setIdCheck, onRead } = useIdDocument()
   const c = data && data.id === cardId ? data : null
   const finished = useCallback(() => { setPrinting(null); void reload(); onChanged?.() }, [reload, onChanged])
@@ -54,7 +79,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
 
   return (
     <>
-      <Dialog open={cardId !== null} onOpenChange={(o) => { if (!o) { setIdCheck(""); setErr(null); onClose() } }}>
+      <Dialog open={cardId !== null} onOpenChange={(o) => { if (!o) { setIdCheck(""); setErr(null); setStopping(null); onClose() } }}>
         <DialogContent className="max-h-[94vh] overflow-y-auto sm:max-w-3xl">
           {!c ? <Loading /> : (
             <>
@@ -86,7 +111,16 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
                   <IdDocumentChoice label="ID checked at hand-over" value={idCheck} onChange={setIdCheck} />
                 </div>
               )}
+              {c.may_stop && stopping === c.id && (
+                <StopCard card={c} onKeep={() => setStopping(null)} onStop={async (reason) => {
+                  await act(() => api.post(`/api/admin/cards/${c.id}/stop`, { reason }))
+                  setStopping(null)
+                }} />
+              )}
               <DialogFooter className="gap-2">
+                {c.may_stop && stopping !== c.id && (
+                  <Button variant="outline" className="text-destructive sm:mr-auto" onClick={() => setStopping(c.id)}><Ban /> {c.status === "active" ? "Stop card" : "Cancel card"}</Button>
+                )}
                 {c.may_approve && <Button variant="outline" onClick={() => void act(() => api.post(`/api/admin/cards/${c.id}/approve`, { photo_id: c.photo?.id }))}><Check /> {c.visit?.zones_waiting.length ? "Approve card and access" : c.photo?.may_review ? "Approve order and picture" : "Approve order"}</Button>}
                 {c.may_print && <Button variant={c.may_hand_over ? "outline" : "default"} onClick={() => void print()}><Printer /> {c.print_count ? "Print again" : "Print card"}</Button>}
                 {c.may_hand_over && (

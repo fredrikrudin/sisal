@@ -477,6 +477,8 @@ SECURITY DEFINER SET search_path = public, pg_temp AS $$
               WHEN v.arrived_at IS NULL THEN CASE WHEN now() < v.ends THEN 'expected' ELSE 'missed' END
               WHEN now() >= v.ends THEN 'overdue'
               WHEN EXISTS (SELECT 1 FROM issued_card c WHERE c.visit_id = v.id AND with_guest(c))         THEN 'on_site'
+              WHEN EXISTS (SELECT 1 FROM issued_card c WHERE c.visit_id = v.id AND c.handed_over_at IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM issued_card c WHERE c.visit_id = v.id AND c.status <> 'ended') THEN 'on_site'    -- lost or stolen, no new card yet
               WHEN EXISTS (SELECT 1 FROM issued_card c WHERE c.visit_id = v.id AND c.status = 'ordered') THEN 'waiting'
               ELSE 'ready' END
     FROM guest_visit v WHERE v.id = p_visit;

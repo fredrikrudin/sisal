@@ -32,7 +32,7 @@ ordered ──► approved ──► produced ──► active ──► ended �
 | Approve | `approve_card(card)` | A second person |
 | Print and encode the chip | `card_produced(card, chip_bidx, key_version)` | Right `card/update` |
 | Hand over after an ID check | `hand_over_card(card, id_check)` | Right `card/update` |
-| End | `end_card(card, reason)` | Right `card/update` |
+| Stop or cancel | `end_card(card, reason)` | Right `card/update` |
 | Destroy | `card_destroyed(card)` | Right `card/update` |
 
 **The card starts to work only at hand-over.** An older active card of the same credential type then ends as `replaced`.
@@ -40,6 +40,7 @@ ordered ──► approved ──► produced ──► active ──► ended �
 ## Rules worth knowing
 
 - **Nobody handles their own card or photo.** `need_card_right()` checks this in every step, and table constraints check it again.
+- **`end_card()` takes only reasons that fit the card.** A card in use: `lost`, `stolen`, `damaged` or `returned`. A card on its way: `cancelled`. The system sets the other reasons itself. A [held card](security_reports.md) can be cancelled only by an admin who may release it.
 - A card cannot be rewritten or extended. Issue a new one.
 - `issued_card.kind` is always copied from the design. A permit opens no doors.
 - The end date is the design's `max_months` or the end of the employment or assignment, whichever comes first. If the work ends earlier, `shorten_cards()` shortens or ends the card at once. A later end date never extends it.

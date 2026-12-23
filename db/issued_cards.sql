@@ -228,10 +228,18 @@ BEGIN
   UPDATE issued_card SET status = 'active', handed_over_by = u, handed_over_at = now(), id_check = p_id_check WHERE id = p_card;
 END $$;
 
+-- Stop a card at once. A card in use ends as lost, stolen, damaged or returned; one on its way can only be cancelled.
+-- The other end reasons are set by the system. security_reports.sql adds the rule for held cards.
 CREATE FUNCTION end_card(p_card bigint, p_reason text) RETURNS void LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE c issued_card;
 BEGIN
-  PERFORM need_card_right('card', 'update', (SELECT person_id FROM issued_card WHERE id = p_card));
+  SELECT * INTO c FROM issued_card WHERE id = p_card FOR UPDATE;
+  PERFORM need_card_right('card', 'update', c.person_id);
+  IF c.status = 'active' AND (p_reason IN ('lost','stolen','damaged','returned')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'A card in use is stopped as lost, stolen, damaged or returned'; END IF;
+  IF c.status IN ('ordered','approved','produced') AND p_reason IS DISTINCT FROM 'cancelled' THEN
+    RAISE EXCEPTION 'A card that is not handed over can only be cancelled'; END IF;
   UPDATE issued_card SET status = 'ended', ended_at = now(), end_reason = p_reason WHERE id = p_card AND status <> 'ended';
   IF NOT FOUND THEN RAISE EXCEPTION 'The card has already ended'; END IF;
 END $$;

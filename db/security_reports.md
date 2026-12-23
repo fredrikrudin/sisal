@@ -18,14 +18,15 @@ What an issuer can do when something is wrong at the desk: write a note, report 
 | `add_card_note(card, note, report, hold)` | What the person who ordered the card adds to it. Returns the report, if there is one. |
 | `card_note(card)` | The note and the hold, for staff. |
 | `is_full_admin_for(person)` | Does this admin have card rights for the person through a role other than `issuer`? |
-| `check_held_card()` | Trigger: a held card can only be ended, or released by someone else. |
+| `check_held_card()` | Trigger: a held card can only be ended, or released by someone else. Who may end it is checked in `end_card()`. |
 
-It also replaces `approve_card()` from [issuer_role](issuer_role.md), so that a held card can be released.
+It also replaces `approve_card()` from [issuer_role](issuer_role.md), so that a held card can be released, and `end_card()` from [issued_cards](issued_cards.md), so that an issuer cannot cancel a held card and order it again without the hold.
 
 ## Rules worth knowing
 
 - **Call `add_card_note()` in the same transaction as `order_card()`**, so nobody can approve the card in between. It works only for your own order, once, and while the card is `ordered`.
 - **Only a full admin who did not hold the card can release it**, by approving it. This applies whatever the second-approver setting says. `held_by` is kept afterwards.
+- **The same admin is needed to cancel a held card** with `end_card()`.
 - A report or a hold needs a note of at least 10 characters. Closing a report needs an outcome of at least 10.
 - The person who raised a report cannot close it.
 

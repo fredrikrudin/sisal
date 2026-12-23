@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (ADMIN_A, COMMON, ISSUER_1, ISSUER_2, LOBBY_DOOR, N_PARKING, NORA, NORTH, OPS, OPS_DOOR, PARKING, SECRET_DOOR, SOUTH)
+from conftest import (ADMIN_A, COMMON, ISSUER_1, ISSUER_2, LOBBY_DOOR, N_PARKING, NORA, NORTH, OPS, OPS_DOOR, PARKING, SECRET_DOOR, SITE_ADMIN, SOUTH)
 
 ASK = "SELECT request_limited_access(%s,%s,%s,%s)"
 DECIDE = "SELECT decide_limited_access(%s,%s)"
@@ -89,6 +89,45 @@ def test_issuers_access_follows_the_card(world, refused):
     with refused("(?i)card"):                                 # the card ended while the request waited
         world.admin(ISSUER_2, DECIDE, q, True)
     world.admin(ISSUER_2, DECIDE, q, False)
+
+
+# ---- stop a card at the desk
+END = "SELECT end_card(%s,%s)"
+
+
+def test_card_in_use_is_stopped_as_lost_or_stolen(world, refused):
+    card = world.card()
+    with refused("A card in use"):
+        world.admin(ISSUER_1, END, card, "cancelled")
+    with refused("A card in use"):
+        world.admin(ISSUER_1, END, card, None)
+    with refused("."):                                        # SITE_ADMIN looks after the other site
+        world.admin(SITE_ADMIN, END, card, "lost")
+    world.admin(ISSUER_1, END, card, "stolen")
+    with refused("already ended"):
+        world.admin(ISSUER_1, END, card, "lost")
+    assert world.status(card) == ("ended", "stolen")
+
+
+def test_card_on_its_way_can_only_be_cancelled(world, refused):
+    card = world.approved_card()
+    with refused("only be cancelled"):
+        world.admin(ISSUER_1, END, card, "lost")
+    world.admin(ISSUER_1, END, card, "cancelled")
+    assert world.status(card) == ("ended", "cancelled")
+
+
+def test_issuer_cannot_cancel_a_held_card(world, refused):
+    """Otherwise the hold could be avoided: cancel the card, and order it again without the hold."""
+    card = world.new_id()
+    world.admin(ISSUER_1, "SELECT add_photo(%s,gen_random_uuid(),%s,'\\x00',1::smallint,'camera')", card, NORA)
+    world.admin(ISSUER_1, "SELECT order_card(%s,%s,'C1',%s,1,%s,'\\x01',1::smallint)", card, card, NORA, card)
+    world.admin(ISSUER_1, "SELECT add_card_note(%s,'Came with the ID of someone else',false,true)", card)
+    for issuer in (ISSUER_1, ISSUER_2):
+        with refused("held"):
+            world.admin(issuer, END, card, "cancelled")
+    world.admin(ADMIN_A, END, card, "cancelled")
+    assert world.status(card) == ("ended", "cancelled")
 
 
 # ---- doors
