@@ -12,7 +12,7 @@ type Agreements = {
   notices: { at: string; version: string; lang: string; text: NoticeText }[]
   cards: { card_no: string; design: string; status: string; answers: Answer[] }[]
 }
-const HOW: Record<string, string> = { desk: "at the desk", link: "by link", signed_in: "in My SISAL" }
+const HOW: Record<string, string> = { desk: "at the desk", link: "by link", reply: "by e-mail reply", signed_in: "in My SISAL" }
 const status = (a: Answer): ConsentStatus => a.withdrawn ? "withdrawn" : a.gdpr && a.ssl ? "given" : a.gdpr || a.ssl ? "partly" : "declined"
 
 /** Folded away until someone wants to read it. */

@@ -6,8 +6,8 @@
  *    node docs/take-screenshots.mjs            (restart the demo before every run: it uses the one-time codes)
  *
  *  Run it again after a change that is visible in the menus or on these pages. It overwrites pictures in
- *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100), the security log (107 to 109)
- *  the scanner pages (110 to 117) and the camera pages (118 to 122, with a drawn face as the camera) are not
+ *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100), the security log (107 to 109),
+ *  the scanner pages (110 to 117), the camera pages (118 to 122, with a drawn face as the camera) and the consent mail (124) are not
  *  included; they were taken by hand.
  *  The passwords and codes are the public demo logins from README.md. Never point this at a real installation. */
 
@@ -175,6 +175,10 @@ for (const [path, heading, name, height] of [
   await open(erik, path, heading)
   await shot(erik, name, { height })
 }
+await open(erik, "/settings/consent-mail", "Consent by e-mail")
+for (const [label, text] of [["Address for replies", "consent@example.se"], ["Incoming mail server (IMAP)", "imap.example.se"], ["User name", "consent@example.se"]])
+  await erik.getByLabel(label).fill(text)
+await shot(erik, "123-consent-mail-settings", { height: 1000 })
 await open(erik, "/admin/secdash", "Security dashboard")
 await erik.getByRole("button", { name: "Choose panels" }).click()
 await shot(erik, "85-secdash-choose", { height: 1150 })

@@ -3,7 +3,7 @@ providers, admin rights, sites and security policy. Admin host, passkey, and may
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import install
+from .. import install, replies
 from ..deps import Caller, settings_caller
 
 router = APIRouter(prefix="/api/settings")
@@ -170,6 +170,58 @@ def smtp_test(body: SmtpTestIn, request: Request, c: Caller = Depends(settings_c
         status = "sent" if out["status"] == install.PASS else "failed" if cfg.get("host") else "not_set_up"
         r.log_mail("test", status, "See the test result on the page E-mail" if status == "failed" else None, body.site)
     return out
+
+
+class ReplyMailIn(BaseModel):
+    """Consent by replying to an e-mail. An empty password keeps the current one, unless the server or the user changes."""
+    enabled: bool = False
+    address: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+    host: str | None = Field(default=None, max_length=253, pattern=r"^[A-Za-z0-9.-]+$")
+    port: int = Field(default=993, ge=1, le=65535)
+    security: str = Field(default="tls", pattern=r"^(starttls|tls)$")             # never plain text
+    username: str | None = Field(default=None, max_length=200, pattern=r"^[^\r\n]*$")
+    password: str | None = Field(default=None, max_length=500, pattern=r"^[^\r\n]*$")      # write only
+    valid_days: int = Field(default=14, ge=1, le=60)
+
+
+def _reply_mail(r):
+    """The settings and how it has gone since SISAL started, for JSON. No names or addresses of card holders."""
+    s = r.reply_status
+    return {**install.reply_public(r.reply_mail), "status": {**s, "checked_at": s["checked_at"].isoformat() if s["checked_at"] else None}}
+
+
+@router.get("/consent-mail")
+def reply_mail(request: Request, c: Caller = Depends(settings_caller)):
+    """The address and mailbox for consent by reply. The password is never included."""
+    return _reply_mail(request.app.state.repo)
+
+
+@router.post("/consent-mail")
+def set_reply_mail(body: ReplyMailIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Save the address and mailbox, and turn the option on or off."""
+    r = request.app.state.repo
+    try:
+        r.set_reply_mail(c.account, body.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _reply_mail(r)
+
+
+@router.post("/consent-mail/test")
+def test_reply_mail(request: Request, c: Caller = Depends(settings_caller)):
+    """Connect to the saved mailbox and count its mail. Nothing is read or deleted."""
+    r = request.app.state.repo
+    r.log(c.account.username, "consent mailbox tested")
+    return install.reply_test(r.reply_mail, r.reply_password())
+
+
+@router.post("/consent-mail/check")
+def check_reply_mail(request: Request, c: Caller = Depends(settings_caller)):
+    """Read the replies now, instead of waiting for the next time."""
+    r = request.app.state.repo
+    if replies.check(r) is None:
+        raise HTTPException(400, "Turn it on first")
+    return _reply_mail(r)
 
 
 @router.get("/mail-log")

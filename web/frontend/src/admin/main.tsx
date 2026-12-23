@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine } from "lucide-react"
+  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -22,6 +22,7 @@ import { Approvals, Dashboard, People } from "./admin-pages"
 import { CardQueue } from "./cards"
 import { Guests } from "./guests"
 import { GuestStatus } from "./guest-status"
+import { ConsentMailPage } from "./consent-mail"
 import { MailLogPage } from "./mail-log"
 import { ScannerProvider, ScanPage, StaffScan } from "./scan"
 import { ScannerTest } from "./scanner-test"
@@ -81,6 +82,7 @@ function App() {
       { to: "/settings/database", label: "Database", icon: <Database /> },
       { to: "/settings/smtp", label: "E-mail", icon: <Mail /> },
       { to: "/settings/mail-log", label: "Sent e-mail", icon: <MailCheck /> },
+      { to: "/settings/consent-mail", label: "Consent by e-mail", icon: <MailQuestion /> },
       { to: "/settings/install", label: "Installation check", icon: <ClipboardCheck /> },
     ] })
   groups.push(youGroup("/admin"))
@@ -117,6 +119,7 @@ function App() {
             <Route path="/settings/database" element={<DatabasePage />} />
             <Route path="/settings/smtp" element={<SmtpPage />} />
             <Route path="/settings/mail-log" element={<MailLogPage />} />
+            <Route path="/settings/consent-mail" element={<ConsentMailPage />} />
             <Route path="/settings/install" element={<InstallCheckPage />} />
             <Route path="/settings/admins" element={<AdminRights />} />
             <Route path="/settings/sites" element={<Sites />} />
