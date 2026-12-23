@@ -49,6 +49,7 @@ The demo keeps all data in memory, and it starts over each time the server resta
 | `omar` (user, no second factor yet) | public | `demo-omar-2026` | | `0MAR5-N3WVS-R7KQ2-2026Q` |
 | `adm-erik` (admin + settings) | admin | none | | `E7RK2-ADM1N-S3T9P-2026Q` |
 | `adm-lisa` (admin only) | admin | none | | `B3RG4-ADM1N-K8W2R-2026Q` |
+| `adm-maja` (admin + settings, Site South only) | admin | none | | `M4JA8-S0VTH-W3KQ2-2026Q` |
 | `adm-sara` (issuer, Site North) | admin | none | | `S4RA7-GVARD-N7KQ2-2026Q` |
 
 Admins have no password. On the admin site, choose "Use your enrolment code", register a passkey, and sign in with it. Each code works once. Demo codes last 30 days; real codes last 30 minutes.
@@ -190,6 +191,37 @@ A new password needs the current one, a factor proven in the last 5 minutes, and
 |---|---|
 | ![](docs/screenshots/105-my-account.png) | ![](docs/screenshots/106-agreed-to.png) |
 
+## Sites
+
+One installation serves several sites. An admin works with **every site**, or only with the sites their right names. Everything follows that: people, cards, approvals, guests, reports, dashboards, the log and the settings. The server checks it on every call, and [`db/sites.sql`](../db/sites.md) has the same rules for the database.
+
+| Who decides | |
+|---|---|
+| **The person's home site** | Cards, pictures, personnummer, enrolment codes, and a block everywhere |
+| **The site of the place** | Access there, also for people from other sites. Its admins see the name and the access a visitor has there, and can shut them out of their own site |
+| **Admins of every site** | Access to the whole organisation, shared zones, new sites, and the default settings |
+
+- **Choice of site:** an admin with more than one site chooses one, or all of them, at the top of the page.
+- **Admin rights** (Settings): choose person, role, sites, and an end date within a year. A second person must confirm a new or wider right. A narrower one counts at once. Nobody handles their own right or gives more than they have, so an admin of a site can only make admins of that site.
+- **Settings per site** (Settings > Security policy): second approver, what issuers and hosts may do, scanning of guests, the longest visit and the zones an issuer may give. Each one follows the default until the site has its own. **An admin of a site can only make a rule stricter**; an admin of every site can also allow more.
+- **Places and zones:** a site can have zones of its own next to the shared ones. The letter on the card means the same at every site.
+- **The same for every site:** sign-in, sessions, log retention, consent, company name and logo, directories and database.
+- **Systems and partners:** an API key and a partner agreement can be limited to some sites.
+
+Demo: sign in as `adm-maja` for Site South, and as `adm-erik` for every site.
+
+| Choice of site | An admin of one site |
+|---|---|
+| ![Choice of site](docs/screenshots/128-site-choice.png) | ![Overview for Site South only](docs/screenshots/129-site-admin.png) |
+
+| Give an admin right | Settings for one site |
+|---|---|
+| ![Give an admin right](docs/screenshots/125-give-admin-right.png) | ![Security policy for one site](docs/screenshots/126-site-policy.png) |
+
+| A zone for one site | A visitor from another site |
+|---|---|
+| ![Add a zone](docs/screenshots/127-add-zone.png) | ![Only the access at this site is shown](docs/screenshots/130-visitor-from-another-site.png) |
+
 ## Issuer role (guard or helpdesk)
 
 An **issuer** is an admin account with a narrower role, for a guard or the helpdesk at one site. It signs in with a passkey like every admin.
@@ -202,7 +234,7 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 | Give access to **public areas and parking** at their site, for 1 to 365 days | Handle their own card or access, or use the settings |
 
 - **Reissue:** a lost or stolen card stops at every door the moment the new one is ordered. A damaged or renewed card keeps working until the new card is handed over. Only one card can be on its way at a time.
-- **Second approver, a setting** under **Security policy → Second approver**. Both switches are on by default:
+- **Second approver, a setting** under **Security policy → Second approver**. Both switches are on by default, and a site can have [its own settings](#sites):
   - *Card orders and reissues:* when on, someone else must approve the order before it can be printed. When off, the issuer's order is ready to print at once.
   - *Access given by an issuer:* when on, the issuer's grant waits under **Approvals** until another issuer at the same site, or an admin, approves it. When off, it applies at once.
   - Whatever the setting, nobody ever approves their own card or access, or a request they made.
@@ -241,7 +273,8 @@ Content-Type: application/json
 - `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
 - Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). Never expose it on the open public site without a gateway.
-- Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope.
+- A key can be limited to some sites. It then knows only the doors, guests and people of those sites. Whether a card is active is the same everywhere, except that someone who is blocked at all of the key's sites gets `"active": false`.
+- Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope and works for Site North.
 
 ![Systems that verify cards, with their rights](docs/screenshots/56-verify-clients.png)
 
@@ -470,7 +503,7 @@ Administration > Security log shows who did what, from where, when and how it we
 - **Protection:** SISAL has no function to change an entry. Each entry holds the hash of the one before, so a changed or missing entry shows. The chain is checked every hour and when the page opens.
 - **Copy:** every entry is sent at once to another server over TLS (`SISAL_LOG_HOST`). Someone who takes over the SISAL server cannot change that copy.
 - **Retention:** 12 months from the start. An admin with the setup right can choose 6 to 120 under Security policy. A shorter time deletes nothing extra for 30 days.
-- **Who:** full admins read it, those with the setup right export it, and issuers cannot see it. Opening and exporting it is logged.
+- **Who:** full admins read it, those with the setup right export it, and issuers cannot see it. An admin of one site sees the entries of that site. Opening and exporting it is logged.
 
 ![Security log](docs/screenshots/107-security-log.png)
 
@@ -552,7 +585,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # security, rule, card, picture, guest, scan, enrolment, logo, verification, issuer and security log tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, picture, guest, scan, enrolment, logo, verification, issuer, site and security log tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 

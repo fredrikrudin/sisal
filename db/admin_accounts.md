@@ -8,6 +8,7 @@ Separate accounts for administration. After this script, ordinary people have no
 | Needs | [sync_roles_and_priorities](sync_roles_and_priorities.md). `data_grant` must be **empty** |
 | Creates role | `app_admin` (`NOLOGIN`, member of `app_user`) |
 | Next | [issued_cards](issued_cards.md) |
+| Changed later by | [sites](sites.md): admins of a site can create and pause accounts there |
 
 ## What it creates
 

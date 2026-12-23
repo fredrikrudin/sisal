@@ -6,7 +6,7 @@ Pictures taken with a camera or imported at the desk, and the choice between the
 |---|---|
 | Runs in | Central database, script 25 |
 | Needs | [guest_scan](guest_scan.md). **Set `app.actor_id` first**, or the script fails |
-| Next | None |
+| Next | [sites](sites.md), which reads the setting `card_order` of the card's site |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f card_photo.sql
