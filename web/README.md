@@ -391,9 +391,11 @@ Rules: `sisal_web/schedule.py`, and [`db/issuing_schedule.sql`](../db/issuing_sc
 
 ## Driver permits
 
-A driver permit is **its own card**, next to the ID card. It follows the agreed card layout, but the access zone area shows the **levels given** (up to five) and the back lists what each level means. It opens no doors, and a door check with it always says no. The design (yellow band, DRIVER PERMIT label) is a **proposal**.
+A driver permit is **its own card**, next to the ID card. It follows the agreed card layout, but the access zone area shows the **levels given** (up to five), each with the symbol of a vehicle, and the back lists what each level means. It opens no doors, and a door check with it always says no. The design (yellow band, DRIVER PERMIT label) is a **proposal**.
 
 - **Levels per site or company:** Settings > Driver permits. The sample levels (truck and loader classes) are **examples**, marked as such, until the real ones are set.
+- **Vehicle symbols:** each level can have one of twelve: car, van, lorry, bus, tractor, forklift truck, pallet truck, wheel loader, excavator, mobile crane, telehandler or lift platform. Choose it in the same place. The symbol is on the front, on the back and on the page that a scan opens. Two levels can share a symbol, and a level without one shows a larger letter. A card that is already issued keeps what is printed on it. The symbols are drawn for SISAL in `frontend/src/shared/vehicles.tsx`, which says where a new one must be added.
+- With four or five levels the back is set tighter, and a level name longer than about 25 characters is cut there.
 - **Who issues:** an admin can issue any level. An **issuer** (own site only) can issue a level only when the person is **cleared** for it. An admin clears a person in the driver permit dialog, or another system, such as a training system, clears them through the API.
 - A driver permit is never valid longer than the person's ID card, and the person must have one.
 - **A permit ends with the clearance.** It is not valid longer than the clearances for its levels. When a clearance is taken away, by an admin or by the training system, the whole permit stops at once, because the level is printed on it. A level that an admin gave without a clearance has none that can end. A renewed clearance never extends a permit: issue a new one.
@@ -407,7 +409,9 @@ Authorization: Bearer svk_...            (a key with the driver permit scope, Se
 
 The person is found only through a linked directory account, never by name or personnummer. Every clearance is logged with its source (`admin:<name>` or `api:<system>`). Demo training key: `svk_demo-training-system-2026`. Database: `db/driver_permit.sql`.
 
-![Driver permit next to the ID card](docs/screenshots/92-driver-permit-card.png)
+![Driver permit, front and back](docs/screenshots/92-driver-permit-card.png)
+![The twelve vehicle symbols](docs/screenshots/139-vehicle-symbols.png)
+![Levels and symbols in Settings](docs/screenshots/91-permit-levels.png)
 ![Issuer issuing a cleared level](docs/screenshots/90-permit-issuer.png)
 
 ## Guests

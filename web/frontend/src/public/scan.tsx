@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useParams } from "react-router"
 import { api } from "@/lib/api"
+import { VehicleSymbol } from "@/shared/vehicles"
 import { permitTiles, ZoneTiles, type Permit, type ZoneTile } from "@/shared/id-card"
 
 /* What anyone sees after scanning the QR code on a card ("ScanActive" and "ScanInactive" in the
@@ -48,7 +49,8 @@ export function ScanPage() {
             <div className="flex flex-col gap-2.5">
               <div className="text-[17px] leading-6 font-semibold">Driver permit, {scan.permit.owner_name}</div>
               <ZoneTiles zones={permitTiles({ owner: "", ...scan.permit })} height={76} size={46} />
-              <ul className="text-[15px] leading-6">{scan.permit.levels.map((x) => <li key={x.code}><b style={{ fontFamily: cond }}>{x.code}</b> {x.name}</li>)}</ul>
+              <ul className="text-[15px] leading-6">{scan.permit.levels.map((x) => (
+                <li key={x.code} className="flex items-center gap-2"><b className="min-w-4" style={{ fontFamily: cond }}>{x.code}</b><VehicleSymbol vehicle={x.vehicle} width={30} /> {x.name}</li>))}</ul>
             </div>
             <div className="text-[17px] leading-[25px] font-medium">Valid only together with the person's ID card. It opens no doors.</div>
             {scan.staff_url && (
