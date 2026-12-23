@@ -1,6 +1,6 @@
-# forarbevis.sql
+# driver_permit.sql
 
-Förarbevis (driving permits): which levels a site or company has, who is cleared for them, and the permit card.
+Driver permits: which levels a site or company has, who is cleared for them, and the permit card.
 
 | | |
 |---|---|
@@ -19,7 +19,7 @@ Förarbevis (driving permits): which levels a site or company has, who is cleare
 
 ## Rules worth knowing
 
-- A förarbevis is **its own card**, next to the ID card. It shows levels where the ID card shows zones.
+- A driver permit is **its own card**, next to the ID card. It shows levels where the ID card shows zones.
 - **It opens no doors.** `issued_card.kind` is copied from the card design and can never be changed, and `prepare_site()` sends only cards of kind `id` to the sites. Set `kind = 'permit'` on the permit design in [issued_cards](issued_cards.md).
 - The same code cannot be used twice at one owner while both are in use. Set `retired_at` instead of deleting a level.
 - A person has at most one live clearance per level. Revoke the old one before adding a new one.

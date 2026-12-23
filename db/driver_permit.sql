@@ -1,7 +1,7 @@
--- Documentation: forarbevis.md
--- Förarbevis (driving permit): levels per site or company, clearances, and the permit card (PostgreSQL 13+).
+-- Documentation: driver_permit.md
+-- Driver permit: levels per site or company, clearances, and the permit card (PostgreSQL 13+).
 -- Run after security_reports.sql.
--- A förarbevis is its own issued_card (kind 'permit'). It shows the levels given where the ID card shows zones,
+-- A driver permit is its own issued_card (kind 'permit'). It shows the levels given where the ID card shows zones,
 -- and never opens a door: the kind comes from the card design, and prepare_site() leaves permits out. Admins issue any level. An issuer issues a level only when the person holds an active
 -- clearance for it, given by an admin or by another system through the API (source 'api:<system>').
 BEGIN;
@@ -31,7 +31,7 @@ CREATE TABLE permit_clearance (
 );
 CREATE UNIQUE INDEX ux_clearance_live ON permit_clearance (person_id, level_id) WHERE revoked_at IS NULL;
 
-CREATE TABLE issued_card_level (                          -- the levels printed on a förarbevis (1 to 5)
+CREATE TABLE issued_card_level (                          -- the levels printed on a driver permit (1 to 5)
   card_id   bigint NOT NULL REFERENCES issued_card(id),
   level_id  int    NOT NULL REFERENCES permit_level(id),
   position  smallint NOT NULL CHECK (position BETWEEN 1 AND 5),
@@ -42,7 +42,7 @@ CREATE TABLE issued_card_level (                          -- the levels printed 
 CREATE FUNCTION check_card_level() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF (SELECT kind FROM issued_card WHERE id = NEW.card_id) <> 'permit' THEN
-    RAISE EXCEPTION 'Only a förarbevis carries levels';
+    RAISE EXCEPTION 'Only a driver permit carries levels';
   END IF;
   RETURN NEW;
 END $$;
