@@ -33,6 +33,7 @@ SITE_POLICY = {
     "issuer_guests": lambda a, b: a and b,
     "host_preregister": lambda a, b: a and b,
     "guest_scan": lambda a, b: a and b,
+    "issuing_schedule": lambda a, b: a and b,
     "guest_max_days": min,
     "issuer_zones": lambda a, b: [z for z in a if z in b],
 }
@@ -493,7 +494,8 @@ class SiteRules:
         return [e for e in self.audit if self.everywhere(acc) or (e["site"] and self.place_in_scope(acc, e["site"]))]
 
     def site_of_request(self, params: dict) -> str | None:
-        """The site of the person, card or visit in an address like /people/{pid}, for entries written by EdgeMiddleware."""
+        """The site of the person, card, visit or schedule in an address like /people/{pid}, for entries written by EdgeMiddleware."""
         find = {"pid": lambda i: self._home(i), "card_id": lambda i: next((self._home(c.person_id) for c in self.cards if c.id == i), None),
-                "vid": lambda i: next((v.site for v in self.visits if v.id == i), None)}
+                "vid": lambda i: next((v.site for v in self.visits if v.id == i), None),
+                "schedule_id": lambda i: next((s.site for s in self.schedules if s.id == i), None)}
         return next((find[k](int(v)) for k, v in params.items() if k in find and str(v).isdigit()), None)

@@ -72,6 +72,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `auth.py` | Sign-in, second factors, passkeys, enrolment, step-up |
 | `repo.py` | `DemoRepo`: data model and business rules |
 | `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
+| `schedule.py` | `ScheduleRules`, part of `DemoRepo`: the issuing schedule, its bookings and when an invitation may be sent |
 | `seed.py` | Sample data and the demo accounts |
 | `crypto.py` | Field encryption and blind index, compatible with `tools/sisal_keys.py` |
 | `personnummer.py` | Checks personnummer and samordningsnummer |
@@ -82,7 +83,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `seclog.py` | The security log: entries, hash chain, retention, and the copy to a log server |
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
-| `mailer.py` | The ticket to a guest, the notice to the person they visit, and the consent for a card |
+| `mailer.py` | The ticket to a guest, the notice to the person they visit, the consent for a card, and the invitation to get a card with its calendar entry |
 | `consent.py` | The texts: consent for a card, and what everyone reads at their first sign-in. Change `VERSION` with the text |
 | `replies.py` | Consent by replying to an e-mail: reads the mailbox, and decides which replies count |
 | `db.py` | PostgreSQL connections (production) |
@@ -100,6 +101,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Issuers** are admins with a narrower role. A new admin function for full admins uses `full_admin_caller`.
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
 - **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
+- **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
@@ -148,6 +150,7 @@ python -m pytest -q tests                 # rules and security, on demo data
 (cd frontend && npm run test:pnr)         # the personnummer rules in the browser code
 (cd frontend && npm run test:scanner)     # reading scans, and the scanner test
 (cd frontend && npm run test:camera)      # framing the picture, and what is said when a camera fails
+(cd frontend && npm run test:timetable)   # free times, breaks and days in the issuing schedule
 (cd frontend && npm run lint && npm run build)
 ```
 

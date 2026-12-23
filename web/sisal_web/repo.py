@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 from . import consent, passport, photos
 from .crypto import KeyRing, normalise_pnr
 from .personnummer import parse as parse_pnr
+from .schedule import WEEK_STARTS, ScheduleRules
 from .seclog import RETENTION, SecurityLog
 from .sites import ROOT, SECOND, SITE_POLICY, SiteRules
 
@@ -328,7 +329,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteRules):
+class DemoRepo(SiteRules, ScheduleRules):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -369,6 +370,7 @@ class DemoRepo(SiteRules):
         self.admin_rights: list[dict] = []
         self.sites: list[dict] = []         # the site servers and their sync; who works where is in sites.py
         self.init_sites()
+        self.init_schedules()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said
@@ -396,6 +398,8 @@ class DemoRepo(SiteRules):
                        "guest_max_days": 30,
                        "host_preregister": True,      # employees may pre-register their own guests
                        "guest_scan": False,           # check guests in by scanning the ticket, and out by the card
+                       "issuing_schedule": True,      # the desk may plan times for issuing (schedule.py)
+                       "week_start": "monday",        # the first day of the week, which also decides the week numbers
                        "consent_gdpr": True,          # a card is handed over only with consent under the GDPR
                        "consent_ssl": True,           # ... and to security vetting (säkerhetsskyddslagen)
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
@@ -1567,6 +1571,7 @@ class DemoRepo(SiteRules):
                 o.status, o.end_reason = "ended", "replaced"
         c.status, c.handed_over_by, c.id_check = "active", admin.person_id, id_check
         self.log(admin.username, "card handed over", f"{c.card_no}, {id_check}", site=self._home(c.person_id))
+        self._card_received(c.person_id)
         return c
 
     # ---- consent from the holder, saved with the card (card_consent.sql)
@@ -2356,9 +2361,13 @@ class DemoRepo(SiteRules):
             zones = [z for z in shared if z in zones]
         new["totp_allowed_for_users"] = bool(values.get("totp_allowed_for_users"))
         for k in ("second_approver_cards", "second_approver_access", "issuer_enrolment", "issuer_guests", "second_approver_guests",
-                  "host_preregister", "guest_scan", "consent_gdpr", "consent_ssl"):
+                  "host_preregister", "guest_scan", "issuing_schedule", "consent_gdpr", "consent_ssl"):
             if k in values:
                 new[k] = bool(values[k])
+        if values.get("week_start") is not None:
+            if values["week_start"] not in WEEK_STARTS:
+                raise ValueError("The week can start on Monday, Saturday or Sunday")
+            new["week_start"] = values["week_start"]
         if not self.everywhere(admin):
             raise PermissionError("Only an admin of every site can change the default")
         for k in SECOND:

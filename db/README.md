@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 27")]
+  central[("Central database<br/>scripts 1 to 28")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -73,10 +73,11 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 25 | [card_photo](card_photo.md) | Pictures from a camera or a file, stored or new at reissue |
 | 26 | [consent_reply](consent_reply.md) | Consent by replying to an e-mail, a setting |
 | 27 | [sites](sites.md) | Settings, zones, blocks, log, e-mail and admins per site |
+| 28 | [issuing_schedule](issuing_schedule.md) | Timetable for larger issuings, and invitations, a setting |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql` and `sites.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql` and `issuing_schedule.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql
@@ -168,6 +169,7 @@ Read the **last** version. The first one is no longer in use.
 | `security_event_hash()`, `log_security_event()` | 23 | 27 sites |
 | `scan_guest_ticket()`, `visit_to_check_out()` | 24 | 27 sites |
 | `may_review_photo()` | 25 | 27 sites |
+| `site_rules()`, `save_site_policy()`, `set_site_policy()` | 27 | 28 issuing_schedule |
 | Row rules for `admin_account`, `admin_right`, `smtp_server`, `mail_log` and `security_event` | 10, 21, 23 | 27 sites |
 
 ## Known gaps

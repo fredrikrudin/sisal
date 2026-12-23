@@ -1367,7 +1367,8 @@ def test_guest_ticket_and_host_notice_by_mail(app, monkeypatch):
     assert page["set_up"] and page["mails"][0]["status"] == "failed" and page["mails"][0]["error"] == "The server refused the recipient"
     assert page["week"]["sent"] == 5 and page["week"]["not_set_up"] == 1
     assert set(page["mails"][0]) == {"id", "at", "kind", "status", "error", "site", "server"}                               # no personal data
-    assert not any(t in r.text for t in ("@", "Peder", "DEM", "174", visit.code))
+    shown = str([{k: v for k, v in m.items() if k != "at"} for m in page["mails"]])                                        # the digits of a time can be any
+    assert not any(t in shown for t in ("@", "Peder", "DEM", "174", visit.code))
     assert c.get("/api/settings/mail-log").status_code == 403
 
 

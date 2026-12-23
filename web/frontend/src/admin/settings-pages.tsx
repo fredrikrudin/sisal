@@ -23,7 +23,7 @@ export type Zone = { name: string; color: string; min_factors: number; card: str
 type Door = { id: number; name: string; kind: string; zone: string; place: string; min_factors: number; max_offline_hours: number; status: string }
 type Policy = { user_idle: number; user_max: number; admin_idle: number; admin_max: number; offline_default_hours: number; offline_high_security_hours: number; totp_allowed_for_users: boolean
   second_approver_cards: boolean; second_approver_access: boolean; issuer_enrolment: boolean
-  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean; guest_scan: boolean; consent_gdpr: boolean; consent_ssl: boolean; log_retention_months: number; issuer_zones: string[] }
+  issuer_guests: boolean; second_approver_guests: boolean; guest_max_days: number; host_preregister: boolean; guest_scan: boolean; issuing_schedule: boolean; week_start: string; consent_gdpr: boolean; consent_ssl: boolean; log_retention_months: number; issuer_zones: string[] }
 /** An admin right. sites is null for every site. may_change and may_confirm only decide which buttons are shown. */
 export type Right = { id: number; account: string; person: string | null; role: "admin" | "issuer"; setup: boolean; sites: string[] | null; valid_to: string
   given_by: string; confirmed_by: string | null; status: "waiting" | "active" | "ended"; account_status: string; may_change: boolean; may_confirm: boolean }
@@ -294,6 +294,23 @@ function DefaultPolicy({ data, reload }: { data: All; reload: () => Promise<unkn
               <span className="text-muted-foreground w-8 text-sm">days</span>
             </div>
           </div>
+          <div><Button onClick={() => void save()}>Save policy</Button></div>
+        </div>
+      </Section>
+      <Section title="Issuing schedule" description="A timetable for days when many people get their card. An admin sets the hours, and the desk places people in the times. Cards can always be issued without a time.">
+        <div className="grid max-w-2xl gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="isc" className="font-normal">Use the issuing schedule</Label>
+            <Switch id="isc" checked={p.issuing_schedule} onCheckedChange={(v) => setP({ ...p, issuing_schedule: v })} />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="wst" className="font-normal">The week starts on</Label>
+            <Select value={p.week_start} onValueChange={(v) => setP({ ...p, week_start: v })}>
+              <SelectTrigger id="wst" className="w-36"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="monday">Monday</SelectItem><SelectItem value="saturday">Saturday</SelectItem><SelectItem value="sunday">Sunday</SelectItem></SelectContent>
+            </Select>
+          </div>
+          <p className="text-muted-foreground text-xs">Week 1 is the first week with at least four days in the new year. From Monday, these are the Swedish week numbers. The same for every site.</p>
           <div><Button onClick={() => void save()}>Save policy</Button></div>
         </div>
       </Section>

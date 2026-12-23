@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test:pnr": "node scripts/check-pnr.mjs",
     "test:camera": "node scripts/check-camera.mjs",
+    "test:timetable": "node scripts/check-timetable.mjs",
     "test:scanner": "node scripts/check-scanner.mjs"
   },
   "dependencies": {

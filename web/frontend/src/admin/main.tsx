@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion } from "lucide-react"
+  Building2, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -27,6 +27,7 @@ import { MailLogPage } from "./mail-log"
 import { ScannerProvider, ScanPage, StaffScan } from "./scan"
 import { ScannerTest } from "./scanner-test"
 import { PermitLevelsPage } from "./permits"
+import { SchedulePage, Schedules } from "./schedule"
 import { SecurityDashboard } from "./secdash"
 import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
 import { SecurityLog } from "./security-log"
@@ -58,6 +59,7 @@ function App() {
       { to: "/admin/guest-status", label: "Guest status", icon: <MonitorCheck /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/schedule", label: "Issuing schedule", icon: <CalendarClock /> },
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
     ] },
   ] : [
@@ -69,6 +71,7 @@ function App() {
       { to: "/admin/guest-status", label: "Guest status", icon: <MonitorCheck /> },
       { to: "/admin/approvals", label: "Approvals", icon: <CheckCheck /> },
       { to: "/admin/cards", label: "Card printing", icon: <Printer /> },
+      { to: "/admin/schedule", label: "Issuing schedule", icon: <CalendarClock /> },
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
       { to: "/admin/reports", label: "Security reports", icon: <ShieldAlert /> },
       { to: "/admin/log", label: "Security log", icon: <ScrollText /> },
@@ -105,6 +108,8 @@ function App() {
         <Route path="/admin/guest-status" element={<GuestStatus />} />
         <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/cards" element={<CardQueue />} />
+        <Route path="/admin/schedule" element={<Schedules />} />
+        <Route path="/admin/schedule/:id" element={<SchedulePage />} />
         <Route path="/admin/scan" element={<ScanPage />} />
         <Route path="/admin/scan/:ref" element={<StaffScan />} />
         <Route path="/admin/scanner-test" element={<ScannerTest />} />

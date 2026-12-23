@@ -52,7 +52,7 @@ READS = {
     "/api/admin/people": "people listed", SEARCH: "people searched", "/api/admin/people/{pid}": "person opened", "/api/admin/cards/{card_id}": "card opened", "/api/admin/cards/{card_id}/consent": "consent opened",
     "/api/admin/people/{pid}/photos": "pictures opened", "/api/admin/photos": "pictures to review opened",
     "/api/admin/cards": "card queue opened", "/api/admin/requests": "access requests opened",
-    "/api/admin/guests": "guests opened", "/api/admin/security-reports": "security reports opened", "/api/admin/log": "log opened",
+    "/api/admin/guests": "guests opened", "/api/admin/schedules/{schedule_id}": "issuing schedule opened", "/api/admin/security-reports": "security reports opened", "/api/admin/log": "log opened",
     "/api/verify/v1/guests": "guests read by a system", "/api/verify/v1/vehicle": "vehicle looked up by a system",
 }
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}

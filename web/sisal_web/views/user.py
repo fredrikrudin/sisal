@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from .. import consent, mailer
 from ..deps import Caller, user_caller
 from ..repo import KEEP_DAYS, last_day, today
+from ..schedule import week_number
 
 router = APIRouter(prefix="/api/user")
 
@@ -18,6 +19,12 @@ def _card(r, c):
             "consent": r.consent_state(c)}
 
 
+def _card_time(r, pid):
+    """The person's coming time to get a card, if the desk has booked one."""
+    at = r.next_booking(pid)
+    return {"day": at[1].day.isoformat(), "week": week_number(at[1].day, r.policy["week_start"]), "time": f"{at[1].start:%H:%M}", "place": at[0].place, "site": at[0].site} if at else None
+
+
 @router.get("/overview")
 def overview(request: Request, c: Caller = Depends(user_caller)):
     """Everything the user pages show, for the signed-in person only."""
@@ -26,6 +33,7 @@ def overview(request: Request, c: Caller = Depends(user_caller)):
             "cards": [_card(r, x) for x in r.cards_of(pid)],
             "rights": [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat(), "mfa": x.min_factors > 1}
                        for x in r.rights_of(pid)],
+            "card_time": _card_time(r, pid),
             "requests": [{"id": x.id, "what": x.what, "place": x.place, "status": x.status,
                           "created_at": x.created_at.isoformat()} for x in r.requests_of(pid)],
             "events": [{"at": e.at.isoformat(), "door": e.door, "result": e.result} for e in r.events_of(pid, 20)]}
