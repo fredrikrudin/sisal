@@ -163,6 +163,30 @@ await partner.getByRole("button", { name: "Godkänn avtalet" }).click()
 await partner.getByRole("button", { name: "End the agreement" }).waitFor()
 await shot(partner, "141-organisation-agreement-accepted", { height: 1000 })
 
+// Several users in one browser: Anna locks her session, the partner signs in, and Anna comes back with her own second factor
+await open(anna, "/user/account", "My account")
+await anna.getByRole("button", { name: "Add passkey" }).click()
+await dialog(anna).getByLabel("Name").fill("Phone")
+await dialog(anna).getByRole("button", { name: "Continue" }).click()
+await anna.getByRole("cell", { name: "Phone", exact: true }).waitFor()
+await anna.getByRole("button", { name: "Switch user" }).click()
+await anna.getByRole("button", { name: "Sign in as somebody else" }).click()
+await anna.getByLabel("Username").fill("partner")
+await anna.getByLabel("Password").fill("demo-partner-2026")
+await anna.getByRole("button", { name: "Continue" }).click()
+await anna.getByText("Code from your authenticator app").waitFor()
+await anna.waitForTimeout(31000)                                // a code works once, and the partner has just used one
+await anna.keyboard.type(totp("2WDQRKUVREXN74TGXMPPHTDST7VT2KPN"))
+await anna.getByLabel("1 more signed in").waitFor()
+await shot(anna, "148-more-signed-in", { height: 420 })
+await anna.getByRole("button", { name: "Switch user" }).click()
+await anna.getByRole("button", { name: "Sign out everyone" }).waitFor()
+await shot(anna, "146-switch-user", { height: 720 })
+await anna.getByRole("button", { name: /Anna Lindqvist/ }).click()
+await shot(anna, "147-switch-user-confirm", { height: 760 })
+await anna.getByRole("button", { name: "Use your passkey" }).click()
+await anna.getByRole("heading", { name: /Anna/, level: 1 }).waitFor()
+
 // Admin site: an admin with the setup right
 const erik = await enrolAdmin("adm-erik", "E7RK2-ADM1N-S3T9P-2026Q", true)
 for (const [path, heading, name, height] of [

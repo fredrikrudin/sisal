@@ -3,12 +3,19 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import { api, onUnauthorised, setCsrf } from "./api"
 
+/** The second factors that an account can use. */
+export type Methods = { totp: boolean; passkey: boolean }
+/** Somebody who is signed in in this browser, but locked until they prove their own second factor. */
+export type Other = { ref: string; username: string; name: string; methods: Methods }
+
 /** The answer from GET /api/auth/me. Which parts are present depends on the stage. */
 export type Me = {
   stage: "anon" | "mfa" | "enroll" | "full"
   portal: "public" | "admin"
   csrf?: string
-  methods?: { totp: boolean; passkey: boolean }
+  methods?: Methods
+  others?: Other[]                                   // on the sign-in page: who else is signed in in this browser
+  others_count?: number                              // the same number, at every stage
   account?: {
     username: string
     kind: "user" | "customer" | "admin"
@@ -32,10 +39,14 @@ export type Me = {
   expires_in?: number
 }
 
-type Ctx = { me: Me | null; refresh: () => Promise<Me>; logout: () => Promise<void> }
+type Ctx = { me: Me | null; refresh: () => Promise<Me>; logout: () => Promise<void>; switchUser: () => Promise<void>; tellTabs: () => void }
 const AuthContext = createContext<Ctx | null>(null)
 
-/** Loads /me at the start, and again when a call finds that the session has ended. */
+/** Tells the other tabs of this site that somebody else may be signed in now. They share the cookie, so without this they would go
+ *  on showing what the last person had open. */
+const tabs = new BroadcastChannel("sisal-user")
+
+/** Loads /me at the start, and again when a call finds that the session has ended or another tab has changed user. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const refresh = useCallback(async () => {
@@ -44,19 +55,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMe(m)
     return m
   }, [])
+  const tellTabs = useCallback(() => tabs.postMessage("changed"), [])
   const logout = useCallback(async () => {
     await api.post("/api/auth/logout").catch(() => undefined)
     setCsrf(null)
+    tellTabs()
     await refresh()
-  }, [refresh])
+  }, [refresh, tellTabs])
+  const switchUser = useCallback(async () => {
+    await api.post("/api/auth/switch")
+    tellTabs()
+    window.location.replace("/")                     // a new page, so that nothing of this person's is left in memory
+  }, [tellTabs])
   useEffect(() => {
     refresh()
-    return onUnauthorised(() => void refresh())
+    const changed = () => void refresh()
+    tabs.addEventListener("message", changed)
+    const stop = onUnauthorised(changed)
+    return () => { tabs.removeEventListener("message", changed); stop() }
   }, [refresh])
-  return <AuthContext.Provider value={{ me, refresh, logout }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ me, refresh, logout, switchUser, tellTabs }}>{children}</AuthContext.Provider>
 }
 
-/** me (null until loaded), refresh() after a sign-in step or a change, and logout(). */
+/** me (null until loaded), refresh() after a sign-in step or a change, logout(), and switchUser(), which locks the session
+ *  and shows the sign-in page. tellTabs() after a sign-in makes the other tabs follow. */
 export function useAuth() {
   const c = useContext(AuthContext)
   if (!c) throw new Error("useAuth outside AuthProvider")

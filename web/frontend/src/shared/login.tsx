@@ -2,16 +2,18 @@
  *  The server decides the stage (me.stage); this file only shows the page for it. */
 
 import { useState, type FormEvent } from "react"
-import { Fingerprint, KeyRound, Loader2, ShieldCheck, Smartphone } from "lucide-react"
+import { Fingerprint, KeyRound, Loader2, LogOut, QrCode, ShieldCheck, Smartphone, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp"
 import { Label } from "@/components/ui/label"
 import { api, setCsrf } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
+import { useAuth, type Other } from "@/lib/auth"
 import { CompanyLogo } from "@/lib/branding"
-import { registerPasskey, signInWithPasskey } from "@/lib/webauthn"
+import { registerPasskey, resumeWithPasskey, signInWithPasskey } from "@/lib/webauthn"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { initials } from "./app-shell"
 import { ErrorNote } from "./bits"
 
 /** A cancelled or timed-out passkey prompt gets a plain message; other errors keep their own. */
@@ -54,8 +56,10 @@ function Frame({ title, description, children, footer }: {
   )
 }
 
-/** Second step with a six-digit code from an authenticator app. */
-function OtpStep({ onDone }: { onDone: () => void }) {
+/** Second step with a six-digit code from an authenticator app. send is given when somebody continues their locked session. */
+function OtpStep({ onDone, send = (code) => api.post("/api/auth/totp", { code }) }: {
+  onDone: () => void; send?: (code: string) => Promise<unknown>
+}) {
   const [code, setCode] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -63,7 +67,7 @@ function OtpStep({ onDone }: { onDone: () => void }) {
     setBusy(true)
     setError(null)
     try {
-      await api.post("/api/auth/totp", { code: value })
+      await send(value)
       onDone()
     } catch (e) {
       setError((e as Error).message)
@@ -131,29 +135,33 @@ function PasswordForm({ onDone, withReason }: { onDone: () => void; withReason?:
   )
 }
 
-/** Sign in with a passkey, either after the password or on its own. */
-function PasskeyButton({ label, onDone, reason, variant = "outline" }: {
-  label: string; onDone: () => void; reason?: string; variant?: "outline" | "default"
+/** Sign in with a passkey, either after the password or on its own: one on this computer or a security key, or one on a phone, with
+ *  a QR code on the screen. prove is given when somebody continues their locked session. */
+function PasskeyButtons({ label, onDone, variant = "outline", prove }: {
+  label: string; onDone: () => void; variant?: "outline" | "default"; prove: (byQr: boolean) => Promise<unknown>
 }) {
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  async function go() {
-    setBusy(true)
+  const [busy, setBusy] = useState<"here" | "phone" | null>(null)
+  async function go(how: "here" | "phone") {
+    setBusy(how)
     setError(null)
     try {
-      await signInWithPasskey(reason)
+      await prove(how === "phone")
       onDone()
     } catch (e) {
       setError(passkeyError(e))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
   return (
     <div className="grid gap-3">
       <ErrorNote message={error} />
-      <Button variant={variant} onClick={() => void go()} disabled={busy}>
-        {busy ? <Loader2 className="animate-spin" /> : <Fingerprint />} {label}
+      <Button variant={variant} onClick={() => void go("here")} disabled={!!busy}>
+        {busy === "here" ? <Loader2 className="animate-spin" /> : <Fingerprint />} {label}
+      </Button>
+      <Button variant="outline" onClick={() => void go("phone")} disabled={!!busy}>
+        {busy === "phone" ? <Loader2 className="animate-spin" /> : <QrCode />} Scan a QR code with your phone
       </Button>
     </div>
   )
@@ -251,6 +259,7 @@ function Enroll({ onDone }: { onDone: () => void }) {
           <Input id="pkname" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         </div>
         <Button onClick={() => void go(() => registerPasskey(name), "Passkey")}><KeyRound /> Register passkey</Button>
+        <Button variant="outline" onClick={() => void go(() => registerPasskey(name, true), "Passkey")}><QrCode /> Register on your phone with a QR code</Button>
         {me?.enrol?.totp_allowed && (
           <>
             <Divider text="or" />
@@ -264,30 +273,79 @@ function Enroll({ onDone }: { onDone: () => void }) {
   )
 }
 
-/** Picks the step from me.stage: enrolment, second factor, enrolment code form, or the first step of the site. */
+/** Those who are signed in in this browser. All are locked: whoever is chosen proves their own second factor. */
+function ChooseUser({ others, onChoose, onNew }: { others: Other[]; onChoose: (o: Other) => void; onNew: () => void }) {
+  const { refresh, tellTabs } = useAuth()
+  const everybodyOut = () => void api.post("/api/auth/logout-all").catch(() => undefined).then(() => { tellTabs(); return refresh() })
+  return (
+    <Frame title="Switch user" description="Signed in on this computer, and locked. Choose your name and confirm it's you."
+      footer={<Button variant="link" size="sm" onClick={everybodyOut}><LogOut /> Sign out everyone</Button>}>
+      <div className="grid gap-2">
+        {others.map((o) => (
+          <Button key={o.ref} variant="outline" className="h-auto justify-start gap-3 py-2.5" onClick={() => onChoose(o)}>
+            <Avatar className="size-8 rounded-lg"><AvatarFallback className="rounded-lg">{initials(o.name)}</AvatarFallback></Avatar>
+            <span className="grid min-w-0 text-left leading-tight">
+              <span className="truncate">{o.name}</span>
+              <span className="text-muted-foreground truncate text-xs font-normal">{o.username}</span>
+            </span>
+          </Button>
+        ))}
+        <Button variant="ghost" className="mt-1" onClick={onNew}><UserPlus /> Sign in as somebody else</Button>
+      </div>
+    </Frame>
+  )
+}
+
+/** Picks the step from me.stage: the list of signed-in users, enrolment, second factor, enrolment code form, or the first step of
+ *  the site. */
 export function LoginPage({ portal }: { portal: "public" | "admin" }) {
-  const { me, refresh } = useAuth()
+  const { me, refresh, tellTabs } = useAuth()
   const [withCode, setWithCode] = useState(false)
   const [reason, setReason] = useState("")
-  const done = () => void refresh()
+  const [chosen, setChosen] = useState<string | null>(null)         // the ref of the person who continues
+  const [someoneNew, setSomeoneNew] = useState(false)
+  const done = () => void refresh().then((m) => { if (m.stage === "full") tellTabs() })
+  const others = me?.others ?? []
+  const other = others.find((o) => o.ref === chosen)
+  const back = (
+    <Button variant="link" size="sm" onClick={() => { setChosen(null); setSomeoneNew(false); void refresh() }}>Back to the list</Button>
+  )
   const codeLink = (
-    <Button variant="link" size="sm" onClick={() => setWithCode((b) => !b)}>
-      {withCode ? "Back to sign-in" : "New here, or lost your sign-in method? Use your enrolment code"}
-    </Button>
+    <div className="grid justify-items-center">
+      <Button variant="link" size="sm" onClick={() => setWithCode((b) => !b)}>
+        {withCode ? "Back to sign-in" : "New here, or lost your sign-in method? Use your enrolment code"}
+      </Button>
+      {others.length > 0 && !withCode && back}
+    </div>
   )
 
   if (me?.stage === "enroll") return <Enroll onDone={() => { setWithCode(false); void refresh() }} />
 
   if (me?.stage === "mfa")
     return (
-      <Frame title="Confirm it's you" description="Use your second factor to finish signing in.">
+      <Frame title="Confirm it's you" description="Use your second factor to finish signing in."
+        footer={<Button variant="link" size="sm" onClick={() => void api.post("/api/auth/logout").catch(() => undefined).then(refresh)}>Start again</Button>}>
         <div className="grid gap-5">
-          {me.methods?.passkey && <PasskeyButton label="Use your passkey" onDone={done} variant="default" />}
+          {me.methods?.passkey && <PasskeyButtons label="Use your passkey" onDone={done} variant="default" prove={(byQr) => signInWithPasskey(undefined, byQr)} />}
           {me.methods?.passkey && me.methods?.totp && <Divider text="or" />}
           {me.methods?.totp && <OtpStep onDone={done} />}
         </div>
       </Frame>
     )
+
+  if (other)
+    return (
+      <Frame title="Confirm it's you" description={`Continue as ${other.name}, with your own second factor.`} footer={back}>
+        <div className="grid gap-5">
+          {other.methods.passkey && <PasskeyButtons label="Use your passkey" onDone={done} variant="default" prove={(byQr) => resumeWithPasskey(other.ref, byQr)} />}
+          {other.methods.passkey && other.methods.totp && <Divider text="or" />}
+          {other.methods.totp && <OtpStep onDone={done} send={(code) => api.post("/api/auth/resume/totp", { ref: other.ref, code })} />}
+        </div>
+      </Frame>
+    )
+
+  if (others.length > 0 && !someoneNew)
+    return <ChooseUser others={others} onChoose={(o) => setChosen(o.ref)} onNew={() => setSomeoneNew(true)} />
 
   if (withCode)
     return (
@@ -300,7 +358,7 @@ export function LoginPage({ portal }: { portal: "public" | "admin" }) {
     return (
       <Frame title="Administration" description="Sign in with your passkey." footer={codeLink}>
         <div className="grid gap-4">
-          <PasskeyButton label="Sign in with passkey" onDone={done} variant="default" reason={reason || undefined} />
+          <PasskeyButtons label="Sign in with passkey" onDone={done} variant="default" prove={(byQr) => signInWithPasskey(reason || undefined, byQr)} />
           <div className="grid gap-2">
             <Label htmlFor="ereason" className="text-muted-foreground text-xs">Reason (emergency accounts only)</Label>
             <Input id="ereason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
@@ -312,7 +370,7 @@ export function LoginPage({ portal }: { portal: "public" | "admin" }) {
   return (
     <Frame title="Welcome back" description="Sign in to see your cards and access." footer={codeLink}>
       <div className="grid gap-5">
-        <PasskeyButton label="Sign in with a passkey" onDone={done} />
+        <PasskeyButtons label="Sign in with a passkey" onDone={done} prove={(byQr) => signInWithPasskey(undefined, byQr)} />
         <Divider text="or use your password" />
         <PasswordForm onDone={done} />
       </div>
