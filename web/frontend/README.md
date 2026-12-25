@@ -38,15 +38,15 @@ Never import anything from `src/admin/` in `src/public/`. That is what keeps adm
 |:---:|:---:|
 | <img src="../docs/screenshots/02-user-home.png" alt="The user view on the public site" width="420"> | <img src="../docs/screenshots/11-admin-dashboard.png" alt="The overview on the admin site" width="420"> |
 
-After a change that shows in a menu or on a page, retake the pictures in the READMEs with [`docs/take-screenshots.mjs`](../docs/take-screenshots.mjs). Its header says how.
+After a change that shows in a menu or on a page, retake the pictures in the READMEs with [`docs/take-screenshots.mjs`](../docs/take-screenshots.mjs). Its header says how. The quick login screen has [a script of its own](../docs/take-quick-login-screenshots.mjs), which also tests the whole flow in a browser.
 
 ## Folders
 
 | Folder | Contents |
 |---|---|
 | `src/public/` | `user.tsx`, `guests.tsx` (the host's guests), `customer.tsx`, `scan.tsx`, `consent.tsx` (the page behind the consent link) |
-| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people and approvals; `security-log.tsx` has the log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests; `schedule.tsx` has the issuing schedule; `photo.tsx` has the picture for the card; `sites.tsx` has the choice of site, places and settings per site; `admin-rights.tsx` has who is an admin where |
-| `src/shared/` | Used by both sites: sign-in, page frame, sign-in methods, My account, consent, the agreement of an organisation, what I have agreed to, About this system, the ID card, small building blocks |
+| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people and approvals; `security-log.tsx` has the log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests; `schedule.tsx` has the issuing schedule; `photo.tsx` has the picture for the card; `sites.tsx` has the choice of site, places and settings per site; `quick-login.tsx` has the quick login screen and the page on the phone; `quick-screens.tsx` has its settings; `admin-rights.tsx` has who is an admin where |
+| `src/shared/` | Used by both sites: sign-in and switching user, page frame, sign-in methods, My account, consent, the agreement of an organisation, what I have agreed to, About this system, the ID card, small building blocks |
 | `src/lib/` | API calls, who is signed in, passkeys, branding, personnummer, USB scanners, cameras, the rows of the issuing schedule |
 | `src/components/ui/` | Components from shadcn/ui. Their documentation is at ui.shadcn.com; keep local changes few, so they can be updated |
 | `scripts/` | `check-pnr.mjs`, `check-scanner.mjs`, `check-camera.mjs` and `check-timetable.mjs`, run by `npm run test:pnr`, `test:scanner`, `test:camera` and `test:timetable` |

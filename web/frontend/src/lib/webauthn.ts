@@ -42,3 +42,9 @@ export async function confirmWithPasskey(byQr?: boolean) {
   const credential = await startAuthentication({ optionsJSON: parse(options, byQr) })
   return api.post<{ ok: boolean }>("/api/auth/passkey/verify", { credential })
 }
+
+/** On the phone, after the scan of a code on a quick login screen. options came with the name of the person. */
+export async function approveQuick(code: string, options: string) {
+  const credential = await startAuthentication({ optionsJSON: parse(options) })
+  return api.post<{ ok: boolean }>("/api/auth/quick/approve", { code, credential })
+}

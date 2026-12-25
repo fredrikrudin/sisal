@@ -15,6 +15,7 @@ export type Me = {
   csrf?: string
   methods?: Methods
   others?: Other[]                                   // on the sign-in page: who else is signed in in this browser
+  quick?: boolean                                    // this computer is connected as a quick login screen
   others_count?: number                              // the same number, at every stage
   account?: {
     username: string

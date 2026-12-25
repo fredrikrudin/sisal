@@ -7,7 +7,7 @@ The agreement of a whole organisation on personal data (GDPR) and security (NIS2
 | Runs in | Central database, script 29 |
 | Needs | [consent](consent.md), [sites](sites.md) and what they need. |
 | Same rules in the app | [`web/sisal_web/orgterms.py`](../web/sisal_web/orgterms.py), and the consent functions in `repo.py` |
-| Next | None |
+| Next | [quick_login](quick_login.md) |
 
 ```bash
 psql -v ON_ERROR_STOP=1 -d sisal -f org_agreement.sql

@@ -18,6 +18,11 @@ DEMO = {
     "adm-lisa": ("admin",    None,                 None),
     "adm-sara": ("admin",    None,                 None),     # issuer: guard at Site North
     "adm-maja": ("admin",    None,                 None),     # full admin with the setup right, Site South only
+    "adm-nils": ("admin",    None,                 None),     # five more issuers at Site North, for the quick login screen
+    "adm-elin": ("admin",    None,                 None),
+    "adm-amir": ("admin",    None,                 None),
+    "adm-tove": ("admin",    None,                 None),
+    "adm-karl": ("admin",    None,                 None),
 }
 # One-time enrolment codes, as the service desk would hand over after an ID check. In production a
 # code lives 30 minutes; the demo ones last 30 days. adm-erik's comes from the setup script.
@@ -27,6 +32,11 @@ DEMO_ENROL = {
     "omar":     "0MAR5-N3WVS-R7KQ2-2026Q",
     "adm-sara": "S4RA7-GVARD-N7KQ2-2026Q",
     "adm-maja": "M4JA8-S0VTH-W3KQ2-2026Q",
+    "adm-nils": "N1RS6-GVARD-K2WQ7-2026Q",
+    "adm-elin": "E3RN5-GVARD-P8KQ2-2026Q",
+    "adm-amir": "AM1R7-GVARD-T4KQ9-2026Q",
+    "adm-tove": "T0VE2-GVARD-H6KQ3-2026Q",
+    "adm-karl": "KAR12-GVARD-W5KQ8-2026Q",
 }
 # Demo key for the card verification API (demo only; real keys are random and shown once)
 DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
@@ -258,3 +268,13 @@ def seed(repo: DemoRepo) -> None:
     repo.emergency_sessions = [
         {"id": 1, "account": "adm-emergency-1", "at": t - timedelta(days=2), "reason": "Main admin locked out during door controller outage", "reviewed_by": None},
     ]
+    # The desk at Site North: six issuers on a quick login screen. No computer is connected to it yet
+    for username, name, role in (("adm-nils", "Nils Åberg", "Security guard"), ("adm-elin", "Elin Sandberg", "Security guard"), ("adm-amir", "Amir Rahimi", "Helpdesk"),
+                                 ("adm-tove", "Tove Lindgren", "Helpdesk"), ("adm-karl", "Karl Nyström", "Security guard")):
+        p = repo.add_person(name, None, "employee", "Site North")
+        p.role = role
+        a = acct(username, p, admin_kind="personal", admin_role="issuer", scope_sites=["Site North"], until=120)
+        repo.issue_enrolment(a, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL[username])
+        repo.admin_rights.append({"id": len(repo.admin_rights) + 1, "account": username, "role": "issuer", "setup": False, "sites": ["Site North"],
+                                  "valid_to": until(username), "given_by": "adm-erik", "confirmed_by": "adm-lisa", "status": "active"})
+    repo.save_quick_screen(erik_adm, None, "Reception", "Site North", ["adm-sara", "adm-nils", "adm-elin", "adm-amir", "adm-tove", "adm-karl"])

@@ -43,6 +43,8 @@ JSON back                     repo errors become HTTP codes in the view
 | Address | Host | Dependency | Who |
 |---|---|---|---|
 | `/api/auth/…` | both | `current`, `any_full_caller`, `fresh_or_enroll` | Depends on the stage of the session |
+| `/api/auth/quick/codes`, `/poll` | admin | the cookie of a connected computer | A quick login screen, before anyone has signed in |
+| `/api/auth/quick/open`, `/approve` | admin | the code | A phone that scanned a code |
 | `/api/user/…` | public | `user_caller` | Card holders, own data only |
 | `/api/customer/…` | public | `customer_caller` | Partner companies, own company only |
 | `/api/scan/…` | public | none | Anyone with the QR code |
@@ -58,6 +60,8 @@ JSON back                     repo errors become HTTP codes in the view
 
 `anon` → `mfa` (password accepted) → `full` (second factor accepted). An enrolment code gives `enroll` instead, which can only register one sign-in method. Only `full` opens a view. The token is replaced at every step.
 
+**Several users in one browser:** `POST /api/auth/switch` parks the session (`SessionStore.park()`) and puts an `anon` one in its place, in the same `group`. A parked session has no token. `/api/auth/resume/…` gives it a new one after its owner's second factor. Calls that a page makes by itself use `current(request, touch=False)`, so they do not count as activity.
+
 Changing sign-in methods also needs a factor proven in the last 5 minutes (`Session.fresh()`).
 
 ## Map of the Python code (`web/sisal_web/`)
@@ -69,7 +73,8 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `security.py` | Edge checks, security headers, CSRF comparison, rate limiter |
 | `sessions.py` | Sessions in memory, stored under the hash of the token |
 | `deps.py` | The `…_caller` dependencies: who is calling, and may they |
-| `auth.py` | Sign-in, second factors, passkeys, enrolment, step-up |
+| `auth.py` | Sign-in, second factors, passkeys, enrolment, step-up, switching user |
+| `quick.py` | `QuickRules`, part of `DemoRepo`: the quick login screens and who is on them. `QuickCodes`: the QR codes, in memory |
 | `repo.py` | `DemoRepo`: data model and business rules |
 | `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
 | `schedule.py` | `ScheduleRules`, part of `DemoRepo`: the issuing schedule, its bookings and when an invitation may be sent |
@@ -103,6 +108,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Guests** are people of kind `guest`. Their card and access follow the visit: use `open_visit()` and `access_end()`, never a number of days on its own.
 - **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. `consent_required()` says which parts must be ticked. An optional part without a tick is saved as `unticked`: never show or count it as a yes, nor as a refusal. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
 - **The organisation's agreement** is looked up live with `org_agreement(org_of(person_id))`. Never copy it to a person, and never let it stand for their consent.
+- **Quick login screens:** ask `quick_people()` every time, never the stored list, so that a right that ends counts at once. The code never signs anyone in without `proven_by_passkey()`.
 - **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.

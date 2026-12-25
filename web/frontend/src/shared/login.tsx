@@ -17,7 +17,7 @@ import { initials } from "./app-shell"
 import { ErrorNote } from "./bits"
 
 /** A cancelled or timed-out passkey prompt gets a plain message; other errors keep their own. */
-function passkeyError(e: unknown) {
+export function passkeyError(e: unknown) {
   const err = e as Error
   if (err.name === "NotAllowedError") return "The passkey request was cancelled or timed out."
   return err.message

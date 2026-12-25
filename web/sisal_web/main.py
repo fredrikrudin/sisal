@@ -18,10 +18,11 @@ from . import auth, replies
 from .config import Settings
 from .crypto import KeyRing
 from .repo import DemoRepo
+from .quick import QuickCodes
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, branding, consent, customer, scan, schedule, settings as settings_view, user, verify
+from .views import admin, branding, consent, customer, quick, scan, schedule, settings as settings_view, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)  # no public API docs
     app.state.settings = s
     app.state.sessions = SessionStore()
+    app.state.quick = QuickCodes()
     app.state.limiter = RateLimiter(s.login_attempts_per_15min, 15 * 60)
     app.state.scan_limiter = RateLimiter(30, 60)        # card checks per IP and minute
     app.state.verify_limiter = RateLimiter(600, 60)     # per verification client and minute
@@ -73,7 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
