@@ -51,6 +51,11 @@ The demo keeps all data in memory, and it starts over each time the server resta
 | `adm-lisa` (admin only) | admin | none | | `B3RG4-ADM1N-K8W2R-2026Q` |
 | `adm-maja` (admin + settings, Site South only) | admin | none | | `M4JA8-S0VTH-W3KQ2-2026Q` |
 | `adm-sara` (issuer, Site North) | admin | none | | `S4RA7-GVARD-N7KQ2-2026Q` |
+| `adm-nils` (issuer, Site North) | admin | none | | `N1RS6-GVARD-K2WQ7-2026Q` |
+| `adm-elin` (issuer, Site North) | admin | none | | `E3RN5-GVARD-P8KQ2-2026Q` |
+| `adm-amir` (issuer, Site North) | admin | none | | `AM1R7-GVARD-T4KQ9-2026Q` |
+| `adm-tove` (issuer, Site North) | admin | none | | `T0VE2-GVARD-H6KQ3-2026Q` |
+| `adm-karl` (issuer, Site North) | admin | none | | `KAR12-GVARD-W5KQ8-2026Q` |
 
 Admins have no password. On the admin site, choose "Use your enrolment code", register a passkey, and sign in with it. Each code works once. Demo codes last 30 days; real codes last 30 minutes.
 
@@ -77,6 +82,60 @@ Every change is shown to the account holder under **My account → Recent change
 | Enrolment code | Register | Replace lost methods | Step-up |
 | --- | --- | --- | --- |
 | ![](docs/screenshots/40-enrol-code.png) | ![](docs/screenshots/41-enrol-admin.png) | ![](docs/screenshots/44-code-issued.png) | ![](docs/screenshots/46-step-up.png) |
+
+## Switching user, and quick login
+
+Several people can be signed in in the same browser, for example at a desk. One of them uses it, and the others are **locked**.
+
+1. **Switch user**, in the header of every page, locks the open session and shows who is signed in. The page is loaded again, so nothing of the first person's is left on the screen, also not in other tabs.
+2. Whoever is next chooses their name and proves **their own** second factor: passkey, QR code or app code. Their session goes on, without a password. Somebody new signs in as usual and joins the list.
+3. Nobody gets back in without a second factor, not even the person who just left.
+
+| Who is signed in | Confirm it's you | One more is signed in |
+|---|---|---|
+| ![The list of signed-in users](docs/screenshots/146-switch-user.png) | ![Passkey, QR code or app code](docs/screenshots/147-switch-user-confirm.png) | ![Switch user in the header](docs/screenshots/148-more-signed-in.png) |
+
+- **Sign out** ends the session of whoever uses the browser, and the others stay in the list. **Sign out everyone** ends all.
+- **Time limits:** a locked session does not end from inactivity, but it always ends at the absolute limit, counted from the sign-in. When nobody uses the browser for as long as the inactivity limit, everybody in it is signed out.
+- The public site and the admin site have a list each.
+- Locking, unlocking and wrong tries are in the security log.
+
+### Second factor by QR code
+
+**Scan a QR code with your phone** is on the sign-in page, when switching user, when a method is confirmed again, and when a passkey is registered. The browser itself shows the code (the passkey standard's *hybrid* transport), and the phone approves with fingerprint, face or PIN. So it is as safe against false sign-in pages as every other passkey: the phone proves over Bluetooth that it is near, and the passkey only answers the real site.
+
+- The phone needs a passkey for the site first: choose **Register on your phone with a QR code** when you use your enrolment code, or **On your phone, with a QR code** under My account.
+- **Bluetooth and internet** must be on, on both the computer and the phone. The computer must reach `cable.ua5v.com` (Android) and `cable.auth.com` (iPhone), see [Microsoft's list](https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-enable-authenticator-passkey).
+- The button is a hint to the browser. Some browsers and Windows show their ordinary choice first, where the phone is one of the lines.
+
+### Quick login screen for issuers
+
+A computer at a desk can show up to **six issuers in a grid**, each with a QR code beside their name. The issuer scans their own code, approves on the phone, and the computer opens. **Switch user** on that computer leads to the same screen, where everyone who is signed in there has a green mark.
+
+| Log in | Switch user |
+|---|---|
+| ![Six names with QR codes](docs/screenshots/150-quick-login.png) | ![Two of them are signed in](docs/screenshots/153-quick-login-switch.png) |
+| **After the scan** | **On the phone** |
+| ![Approve on your phone](docs/screenshots/152-quick-login-scanned.png) | <img src="docs/screenshots/151-quick-login-phone.png" alt="Approve on the phone" width="260"> |
+
+The grid has three columns and two rows on an ordinary screen, and two columns on a narrow or upright one.
+
+**Set it up** under **Settings > Quick login screens**, as an admin with the setup right at the site:
+
+1. Add a screen: name, site, and one to six issuers in the order of the grid.
+2. Sign in on the computer at the desk, open the same page there, and choose **Use this computer**.
+3. Sign out. The computer shows the screen from now on, also after a restart.
+
+![Settings for the quick login screens](docs/screenshots/149-quick-login-settings.png)
+
+- **What the phone needs:** a passkey for the admin site, and a way to reach the admin site. **In the production set-up nginx lets only devices with a client certificate reach it**, so the phone needs one too, for example from your device management, and the internal network or VPN. Without that, use **Other ways to sign in** and the browser's QR code: the phone then never opens the site.
+- **Only issuers** can be on a screen, never full admins. Someone whose right ends or who is blocked disappears at once.
+- **Only a connected computer** shows the names and gets codes. **Disconnect** it if it is moved or stolen. The connection signs nobody in.
+- **A code** works once, for one person, on the screen that shows it. It is replaced every minute, and lasts at most 90 seconds, or two minutes after the scan. The passkey is the proof: the code alone opens nothing.
+- **What it cannot do:** unlike the browser's own QR code, it does not prove that the phone is near the screen. Someone at the desk could send a picture of a code to an issuer and ask them to approve. The phone therefore shows which screen it is and says to approve only when standing in front of it. Tell the issuers.
+- A screen that nobody uses signs everybody out after the inactivity limit, as usual.
+
+Rules: `sisal_web/quick.py`, and [`db/quick_login.sql`](../db/quick_login.md) for the database. Demo: "Reception" at Site North has six issuers. Each needs a passkey first, with their enrolment code. A real phone cannot reach a demo on `localhost`, so this has been tested with a simulated phone, **not yet with a real one**. The same goes for the browser's QR code.
 
 ## ID card preview and printing
 
@@ -710,6 +769,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 **Sessions**
 - The session cookie is a random token named `__Host-sisal`, with `HttpOnly`, `Secure`, `SameSite=Strict` and no `Domain`. The server stores only its hash. The token is replaced at every step up, and on logout it is dropped on the server.
 - Inactivity limits: 15 minutes on the public site, 10 minutes on the admin site. Absolute limits: 8 hours and 4 hours (1 hour for emergency accounts). Blocking a person signs them out everywhere at once.
+- Several people can be signed in in one browser, but only one session is open. No token opens a locked one: it takes its owner's second factor, and gets a new token. See [Switching user](#switching-user-and-quick-login).
 - CSRF protection: an `Origin` and `Sec-Fetch-Site` check, a per-session token in a header, and JSON-only requests.
 
 **Separation**
@@ -727,14 +787,14 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # security, rule, card, schedule, picture, guest, scan, enrolment, logo, verification, issuer, site and security log tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, schedule, picture, guest, scan, enrolment, logo, verification, issuer, site, user switching, quick login and security log tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
 ## Not done yet (before production)
 
 1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
-2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
+2. **Shared session store.** Sessions, and the codes on the quick login screens, are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
 4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
 5. **OAuth for the consent mailbox**, so that Microsoft 365 can be used, and consent by SMS.

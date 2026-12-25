@@ -13,6 +13,11 @@ Registering a second factor (enrolment) is never possible with a password alone:
 - Adding or removing a factor later needs a fresh proof (step-up) with an existing factor
   within the last 5 minutes, so a stolen session cannot add the thief's passkey.
 - Every change is logged and shown to the account holder.
+
+Several people can be signed in in the same browser. "Switch user" locks the open session and shows the sign-in page, with those
+who are signed in as a list. Someone in the list continues with their second factor, and someone new signs in as usual. Nobody
+gets back in without a second factor, not even the person who just left.
+
 In production the full admin session is opened in the database with open_admin_session(),
 which itself refuses fewer than two factors.
 """
@@ -68,14 +73,15 @@ def _limits(st, portal: str, kind: str | None = None) -> tuple[timedelta, timede
     return timedelta(minutes=p["user_idle"]), timedelta(hours=p["user_max"])
 
 
-def _new_session(request: Request, response: Response, account: Account | None, stage: str) -> tuple[str, Session]:
+def new_session(request: Request, response: Response, account: Account | None, stage: str) -> tuple[str, Session]:
     """Drop any earlier session and start a new one at this stage. Returns the token and the session."""
     st = _st(request)
-    old, _ = current(request)
-    st.sessions.drop(old)                       # never reuse a token across a change of privilege
+    old, was = current(request)
     idle, max_age = _limits(st, request.state.portal, account.admin_kind if account else None)
     s = Session(account.id if account else None, request.state.portal, stage, idle, max_age)
+    s.group = was.group if was else None        # others who are signed in in this browser still are
     token = st.sessions.create(s)
+    st.sessions.drop(old)                       # never reuse a token across a change of privilege
     _cookie(response, token, s)
     return token, s
 
@@ -88,31 +94,62 @@ def _step_up(request: Request, response: Response, token: str, s: Session, stage
     _cookie(response, new, s)
 
 
+def _end(st, s: Session) -> None:
+    """End a session, also in the database, and log it if the person was signed in."""
+    acc = st.repo.accounts.get(s.account_id)
+    if s.db_admin_token and st.db is not None:
+        try:
+            st.db.end_admin_session(acc.actor_id, s.db_admin_token)
+        except Exception:
+            pass
+    if s.stage == "full":
+        st.repo.log(acc.username, "signed out", s.portal, category="signin")
+    st.sessions.end(s)
+
+
+def _leave(request: Request, response: Response) -> None:
+    """The open session has ended or is about to. If others are signed in in this browser, the sign-in page keeps the list of
+    them. Otherwise the cookie goes. The caller ends the session itself after this."""
+    _, s = current(request)
+    if s and _st(request).sessions.parked(s.group):
+        new_session(request, response, None, "anon")
+    else:
+        response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+
+
 def _origin(request: Request) -> str:
     """The origin WebAuthn answers must come from."""
     st = _st(request)
     return st.settings.origin(request.headers["host"].split(":")[0])
 
 
-def _complete(request: Request, response: Response, token: str, s: Session, acc: Account, method: str) -> dict:
-    """MFA done. Admins get their database session here."""
+def _start_again(s: Session) -> None:
+    """Forget who was signing in. The session itself stays, since others may be signed in in the same browser."""
+    s.account_id, s.stage, s.factors, s.method, s.reason = None, "anon", set(), None, None
+
+
+def _complete(request: Request, response: Response, token: str, s: Session, acc: Account, method: str, where: str = "") -> dict:
+    """MFA done. where is for the log. Admins get their database session here."""
     st = _st(request)
     s.method = method
     if s.portal == "admin" and method != "passkey":
-        st.sessions.drop(token)
+        _start_again(s)
         raise HTTPException(403, "Admins sign in with a passkey")
     if s.portal == "admin" and st.db is not None:
         try:
             s.db_admin_token = st.db.open_admin_session(acc.actor_id, acc.id, "passkey",
                                                         sorted(FACTOR[f] for f in s.factors), s.reason)
         except Exception:
-            st.sessions.drop(token)
+            _start_again(s)
             raise HTTPException(403, "The database refused the admin session")
     _step_up(request, response, token, s, "full")
     s.verified_at = now()
+    for other in st.sessions.parked(s.group):
+        if other.account_id == acc.id:          # signed in from the start again instead of choosing the name in the list
+            _end(st, other)
     if not (method == "passkey" and _locked(acc)):       # a passkey does not give someone who guesses the password new tries
         acc.failed, acc.locked_until = 0, None
-    st.repo.log(acc.username, "signed in", f"{s.portal} via {method}" + (f", emergency: {s.reason}" if acc.admin_kind == "emergency" else ""),
+    st.repo.log(acc.username, "signed in", f"{s.portal} via {method}" + (f", {where}" if where else "") + (f", emergency: {s.reason}" if acc.admin_kind == "emergency" else ""),
                 category="signin")
     return {"stage": "full"}
 
@@ -146,7 +183,7 @@ def _locked(acc: Account) -> bool:
     return bool(acc.locked_until and acc.locked_until > now())
 
 
-def _check_csrf(s: Session, request: Request) -> None:
+def check_csrf(s: Session, request: Request) -> None:
     """For endpoints that do not go through a *_caller, because the person is not fully signed in yet."""
     from .security import csrf_ok
     if not csrf_ok(s.csrf, request.headers.get("x-csrf-token")):
@@ -160,10 +197,16 @@ def me(request: Request):
     sign-in methods and its latest changes. The frontend asks for this on every page change."""
     st = _st(request)
     _, s = current(request)
+    quick = request.state.portal == "admin" and bool(st.repo.quick_screen_of(request.cookies.get("__Host-sisal-screen")))
     if not s:
-        return {"stage": "anon", "portal": request.state.portal}
+        return {"stage": "anon", "portal": request.state.portal, **({"quick": True} if quick else {})}
+    others = st.sessions.parked(s.group)
     acc = st.repo.accounts.get(s.account_id) if s.account_id else None
-    out = {"stage": s.stage, "portal": s.portal, "csrf": s.csrf}
+    out = {"stage": s.stage, "portal": s.portal, "csrf": s.csrf, "others_count": len(others)}
+    if s.stage == "anon":
+        out["quick"] = quick                    # this computer shows the quick login screen
+        out["others"] = [{"ref": o.ref, "username": a.username, "name": st.repo.name(a.person_id), "methods": _methods(st, a, o.portal)}
+                         for o in others if (a := st.repo.accounts.get(o.account_id))]
     if acc and s.stage in ("full", "enroll"):
         out["account"] = {"username": acc.username, "kind": acc.kind, "name": st.repo.name(acc.person_id),
                           "may_setup": acc.may_setup and acc.admin_role == "admin", "admin_kind": acc.admin_kind,
@@ -224,17 +267,20 @@ def login(body: LoginIn, request: Request, response: Response):
         raise HTTPException(400, "Emergency accounts must state a reason of at least 10 characters")
     if portal == "admin" and acc.passkeys:
         raise HTTPException(400, "Admins sign in with their passkey")
-    _, s = _new_session(request, response, acc, "mfa")
+    _, s = new_session(request, response, acc, "mfa")
     s.factors, s.reason = {"know"}, body.reason
     return me_after(request, s, acc)
 
 
 def me_after(request: Request, s: Session, acc: Account) -> dict:
     """The answer after the password: which second factors this account can use now."""
-    st = _st(request)
-    return {"stage": "mfa", "csrf": s.csrf, "methods": {
-        "totp": bool(acc.totp_enc) and (s.portal == "admin" or st.repo.policy["totp_allowed_for_users"]),
-        "passkey": bool(acc.passkeys)}}
+    return {"stage": "mfa", "csrf": s.csrf, "methods": _methods(_st(request), acc, s.portal)}
+
+
+def _methods(st, acc: Account, portal: str) -> dict:
+    """The second factors that this account can use on this site."""
+    return {"totp": bool(acc.totp_enc) and portal == "public" and st.repo.policy["totp_allowed_for_users"],
+            "passkey": bool(acc.passkeys)}
 
 
 # --------------------------------------------------------------- enrolment
@@ -257,7 +303,7 @@ def enrol(body: EnrolIn, request: Request, response: Response):
     if not e:
         _refused(st, acc, "wrong or expired enrolment code")
         raise HTTPException(401, "Wrong username or code, or the code has expired. Ask the service desk for a new one.")
-    _, s = _new_session(request, response, acc, "enroll")
+    _, s = new_session(request, response, acc, "enroll")
     s.enrolment_id = e.id
     return {"stage": "enroll", "csrf": s.csrf}
 
@@ -271,10 +317,10 @@ def _finish_enrol(request: Request, response: Response, c: Caller, keep: bytes |
     e = next(e for e in st.repo.enrolments if e.id == c.session.enrolment_id)
     st.repo.factor_event(c.account, what + " (enrolment code, ID checked by " + e.issued_by + ")")
     st.repo.finish_enrolment(c.account, e, keep)
+    _leave(request, response)               # sign in again with the new factor
+    st.sessions.drop(c.token)
     if e.purpose == "recovery":
         st.sessions.drop_account(c.account.id)
-    st.sessions.drop(c.token)               # sign in again with the new factor
-    response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     return {"ok": True, "signed_out": True}
 
 
@@ -312,7 +358,7 @@ def totp_verify(body: CodeIn, request: Request, response: Response):
     token, s = current(request)
     if not s or s.stage != "mfa":
         raise HTTPException(401, "Sign in with your password first")
-    _check_csrf(s, request)
+    check_csrf(s, request)
     acc = st.repo.accounts[s.account_id]
     if not st.limiter.hit(f"totp:{acc.id}"):
         raise HTTPException(429, "Too many attempts. Wait 15 minutes.")
@@ -391,7 +437,7 @@ def totp_remove(request: Request, c: Caller = Depends(fresh_or_enroll)):
 
 
 # ----------------------------------------------------------------- passkeys
-def _rp(request: Request) -> tuple[str, str]:
+def rp(request: Request) -> tuple[str, str]:
     """Each site is its own relying party, so an admin passkey only ever works on the admin host."""
     st = _st(request)
     host = st.settings.admin_host if request.state.portal == "admin" else st.settings.public_host
@@ -407,13 +453,13 @@ def passkey_options(request: Request, response: Response):
     token, s = current(request)
     allow, kind = None, "auth"
     if s and s.stage in ("mfa", "full"):          # full: step-up before a change to the factors
-        _check_csrf(s, request)
+        check_csrf(s, request)
         acc = st.repo.accounts[s.account_id]
         allow = [PublicKeyCredentialDescriptor(id=p.credential_id) for p in acc.passkeys]
         kind = "auth" if s.stage == "mfa" else "reauth"
     else:
-        token, s = _new_session(request, response, None, "anon")
-    rp_id, _ = _rp(request)
+        token, s = new_session(request, response, None, "anon")
+    rp_id, _ = rp(request)
     opts = generate_authentication_options(rp_id=rp_id, allow_credentials=allow,
                                            user_verification=UserVerificationRequirement.REQUIRED)
     s.challenge, s.challenge_kind = opts.challenge, kind
@@ -427,36 +473,33 @@ class CredIn(BaseModel):
     reason: str | None = Field(default=None, max_length=200)
 
 
-@router.post("/passkey/verify")
-def passkey_verify(body: CredIn, request: Request, response: Response):
-    """Finish a passkey sign-in, or a step-up when the person was already signed in.
+def proven_by_passkey(request: Request, s, credential: dict, account_id: int | None) -> Account:
+    """Check the answer to the challenge in s, a session or a quick login code, and return the account it belongs to. With account_id
+    it must be that one. The caller has checked the CSRF token, if there is a session.
 
     The challenge works once. A signature counter that does not go up may mean a copied key, so it is refused.
     """
     st = _st(request)
-    token, s = current(request)
-    if not s or s.challenge_kind not in ("auth", "reauth") or not s.challenge:
+    if not s.challenge:
         raise HTTPException(400, "Start the sign-in again")
-    reauth = s.challenge_kind == "reauth"
-    _check_csrf(s, request)
     challenge, s.challenge, s.challenge_kind = s.challenge, None, None     # one try per challenge
     try:
-        found = st.repo.account_by_credential(base64url_to_bytes(body.credential.get("rawId", "")))
+        found = st.repo.account_by_credential(base64url_to_bytes(credential.get("rawId", "")))
     except Exception:
         found = None
     if not found:
         _refused(st, None, "unknown passkey")
         raise HTTPException(401, "Unknown passkey")
     acc, pk = found
-    if s.account_id is not None and s.account_id != acc.id:
+    if account_id is not None and account_id != acc.id:
         _refused(st, acc, "passkey of another account than the one signing in")
         raise HTTPException(401, "That passkey belongs to another account")
     if not _usable(acc, s.portal, passkey=True):
         _refused(st, acc, "passkey, but the account is closed or for the other site")
         raise HTTPException(401, "This account cannot sign in here")
-    rp_id, origin = _rp(request)
+    rp_id, origin = rp(request)
     try:
-        v = verify_authentication_response(credential=body.credential, expected_challenge=challenge,
+        v = verify_authentication_response(credential=credential, expected_challenge=challenge,
                                            expected_rp_id=rp_id, expected_origin=origin,
                                            credential_public_key=pk.public_key,
                                            credential_current_sign_count=pk.sign_count,
@@ -468,6 +511,19 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
         st.repo.log(acc.username, "passkey counter went backwards", "possible clone; refused", category="signin", result="denied")
         raise HTTPException(401, "The passkey could not be verified")
     pk.sign_count, pk.last_used = v.new_sign_count, now()
+    return acc
+
+
+@router.post("/passkey/verify")
+def passkey_verify(body: CredIn, request: Request, response: Response):
+    """Finish a passkey sign-in, or a step-up when the person was already signed in."""
+    st = _st(request)
+    token, s = current(request)
+    if not s or s.challenge_kind not in ("auth", "reauth"):
+        raise HTTPException(400, "Start the sign-in again")
+    check_csrf(s, request)
+    reauth = s.challenge_kind == "reauth"
+    acc = proven_by_passkey(request, s, body.credential, s.account_id)
     if reauth:
         if s.account_id != acc.id:
             raise HTTPException(401, "That passkey belongs to another account")
@@ -475,18 +531,35 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
         return {"ok": True, "stage": s.stage}
     if acc.admin_kind == "emergency" and len((body.reason or s.reason or "").strip()) < 10:
         raise HTTPException(400, "Emergency accounts must state a reason of at least 10 characters")
-    if s.account_id is None:              # passwordless: start a fresh session for this account
-        token, s2 = _new_session(request, response, acc, "mfa")
-        s = s2
+    if s.account_id is None:              # passwordless
+        _belongs_to(st, s, acc)
     s.reason = body.reason or s.reason
     s.factors |= {"have", "are"}          # device + user verification (PIN or biometrics)
     return _complete(request, response, token, s, acc, "passkey")
 
 
+def sign_in_with_passkey(request: Request, response: Response, token: str, s: Session, acc: Account, where: str) -> dict:
+    """Sign in somebody whose passkey was checked on their phone, for the quick login screen. If they are already signed in in this
+    browser, their locked session goes on."""
+    st = _st(request)
+    parked = next((p for p in st.sessions.parked(s.group) if p.account_id == acc.id), None)
+    if parked:
+        return _resume(request, response, token, parked, acc, "passkey", where)
+    _belongs_to(st, s, acc)
+    s.factors |= {"have", "are"}
+    return _complete(request, response, token, s, acc, "passkey", where)
+
+
+def _belongs_to(st, s: Session, acc: Account) -> None:
+    """The session of a browser where nobody was signed in becomes this account's. _complete() gives it a new token."""
+    s.account_id, s.created = acc.id, now()
+    s.idle, s.max_age = _limits(st, s.portal, acc.admin_kind)
+
+
 @router.post("/passkey/register/options")
 def register_options(request: Request, c: Caller = Depends(fresh_or_enroll)):
     """Start registering a passkey. Needs an enrolment session or a recent proof."""
-    rp_id, _ = _rp(request)
+    rp_id, _ = rp(request)
     st = _st(request)
     opts = generate_registration_options(
         rp_id=rp_id, rp_name=st.settings.rp_name, user_name=c.account.username,
@@ -506,7 +579,7 @@ def register_verify(body: CredIn, request: Request, response: Response, c: Calle
     if s.challenge_kind != "register" or not s.challenge:
         raise HTTPException(400, "Start again")
     challenge, s.challenge, s.challenge_kind = s.challenge, None, None
-    rp_id, origin = _rp(request)
+    rp_id, origin = rp(request)
     try:
         v = verify_registration_response(credential=body.credential, expected_challenge=challenge,
                                          expected_rp_id=rp_id, expected_origin=origin,
@@ -549,20 +622,120 @@ def passkey_remove(body: IdIn, request: Request, c: Caller = Depends(fresh_or_en
 # ------------------------------------------------------------------ logout
 @router.post("/logout")
 def logout(request: Request, response: Response):
-    """Drop the session on the server, close the admin session in the database, and delete the cookie."""
+    """Sign out the person who uses the browser now. Others who are signed in in it stay locked in the list."""
+    st = _st(request)
+    _, s = current(request)
+    if s:
+        check_csrf(s, request)
+    _leave(request, response)
+    if s:
+        _end(st, s)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ several users in one browser
+@router.post("/switch")
+def switch(request: Request, response: Response, c: Caller = Depends(any_full_caller)):
+    """Lock my session and show the sign-in page, so that somebody else can use the browser. I stay signed in."""
+    st = _st(request)
+    idle, max_age = _limits(st, c.session.portal)
+    s = Session(None, c.session.portal, "anon", idle, max_age)
+    token = st.sessions.park(c.token, s)
+    if not token:
+        raise HTTPException(401, "Sign in first")
+    _cookie(response, token, s)
+    st.repo.log(c.account.username, "session locked", f"{s.portal}, to switch user", category="signin")
+    return {"ok": True}
+
+
+class ResumeIn(BaseModel):
+    """ref is the person chosen in the list, from /me."""
+    ref: str = Field(min_length=1, max_length=40)
+
+
+class ResumeCodeIn(ResumeIn, CodeIn):
+    """With the code from that person's app."""
+
+
+def _chosen(request: Request, ref: str) -> tuple[str, Session, Session, Account]:
+    """The open session and its token, and the locked session with its account. Only from the sign-in page of the same browser."""
     st = _st(request)
     token, s = current(request)
+    if not s or s.stage != "anon":
+        raise HTTPException(401, "Sign in first")
+    check_csrf(s, request)
+    parked = next((p for p in st.sessions.parked(s.group) if p.ref == ref), None)
+    if not parked:
+        raise HTTPException(410, "That session has ended. Sign in again")
+    return token, s, parked, st.repo.accounts[parked.account_id]
+
+
+def _resume(request: Request, response: Response, token: str, parked: Session, acc: Account, method: str, where: str = "") -> dict:
+    """The second factor was right: this person now uses the browser."""
+    st = _st(request)
+    new = st.sessions.resume(token, parked)
+    if not new:
+        raise HTTPException(410, "That session has ended. Sign in again")
+    parked.verified_at = now()
+    _cookie(response, new, parked)
+    st.repo.log(acc.username, "session unlocked", f"{parked.portal} via {method}, switched user" + (f", {where}" if where else ""), category="signin")
+    return {"stage": "full"}
+
+
+@router.post("/resume/totp")
+def resume_totp(body: ResumeCodeIn, request: Request, response: Response):
+    """Continue as a person in the list, with a code from their app."""
+    st = _st(request)
+    token, _, parked, acc = _chosen(request, body.ref)
+    if not st.limiter.hit(f"totp:{acc.id}"):
+        raise HTTPException(429, "Too many attempts. Wait 15 minutes.")
+    if not _methods(st, acc, parked.portal)["totp"]:
+        raise HTTPException(400, "Use your passkey")
+    if not _usable(acc, parked.portal):
+        _refused(st, acc, "app code when switching user, but the account is locked or closed")
+        raise HTTPException(401, "This account cannot sign in now. Wait 15 minutes, or ask the service desk")
+    if not _check_code(st, acc, body.code):
+        _fail(st, acc, "wrong app code when switching user")
+        raise HTTPException(401, "Wrong code")
+    acc.failed = 0
+    return _resume(request, response, token, parked, acc, "totp")
+
+
+@router.post("/resume/options")
+def resume_options(body: ResumeIn, request: Request):
+    """Continue as a person in the list, with one of their passkeys. No other passkey is accepted."""
+    st = _st(request)
+    if not st.scan_limiter.hit(f"resume:{request.state.ip}"):      # wider than for a sign-in: people at a desk switch often
+        raise HTTPException(429, "Too many attempts. Wait a minute.")
+    _, s, _, acc = _chosen(request, body.ref)
+    if not acc.passkeys:
+        raise HTTPException(400, "This account has no passkey")
+    opts = generate_authentication_options(rp_id=rp(request)[0], user_verification=UserVerificationRequirement.REQUIRED,
+                                           allow_credentials=[PublicKeyCredentialDescriptor(id=p.credential_id) for p in acc.passkeys])
+    s.challenge, s.challenge_kind, s.resuming = opts.challenge, "resume", body.ref
+    return {"options": options_to_json(opts)}
+
+
+@router.post("/resume/verify")
+def resume_verify(body: CredIn, request: Request, response: Response):
+    """Finish what resume_options() started."""
+    _, s = current(request)
+    if not s or s.challenge_kind != "resume" or not s.resuming:
+        raise HTTPException(400, "Start the sign-in again")
+    token, s, parked, acc = _chosen(request, s.resuming)      # also checks the CSRF token
+    proven_by_passkey(request, s, body.credential, acc.id)
+    return _resume(request, response, token, parked, acc, "passkey")
+
+
+@router.post("/logout-all")
+def logout_all(request: Request, response: Response):
+    """Sign out everybody in this browser. Needs no second factor: ending a session gives nobody anything."""
+    st = _st(request)
+    _, s = current(request)
     if s:
-        _check_csrf(s, request)
-        if s.db_admin_token and st.db is not None:
-            acc = st.repo.accounts.get(s.account_id)
-            try:
-                st.db.end_admin_session(acc.actor_id, s.db_admin_token)
-            except Exception:
-                pass
-        if s.stage == "full":
-            st.repo.log(st.repo.accounts[s.account_id].username, "signed out", s.portal, category="signin")
-        st.sessions.drop(token)
+        check_csrf(s, request)
+        for other in [*st.sessions.parked(s.group), s]:
+            _end(st, other)
     response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     return {"ok": True}
 

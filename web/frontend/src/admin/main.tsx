@@ -3,9 +3,9 @@
 
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { BrowserRouter, Navigate, Route, Routes } from "react-router"
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import {
-  Building2, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake } from "lucide-react"
+  Building2, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -28,6 +28,8 @@ import { ScannerProvider, ScanPage, StaffScan } from "./scan"
 import { ScannerTest } from "./scanner-test"
 import { OrgAgreementsPage } from "./org-agreements"
 import { PermitLevelsPage } from "./permits"
+import { QuickLogin, QuickPhone } from "./quick-login"
+import { QuickScreens } from "./quick-screens"
 import { SchedulePage, Schedules } from "./schedule"
 import { SecurityDashboard } from "./secdash"
 import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
@@ -46,7 +48,10 @@ const EVERY_SITE_ONLY = ["/settings/branding", "/settings/consent-mail", "/setti
 function App() {
   const { me } = useAuth()
   const choice = useSiteChoice()
+  // What a phone opens when it scans a code on a quick login screen. The phone itself is not signed in
+  if (useLocation().pathname === "/quick") return <QuickPhone />
   if (!me) return <Loading />
+  if (me.stage === "anon" && me.quick) return <QuickLogin />
   if (me.stage !== "full") return <LoginPage portal="admin" />
   if (me.notice_due) return <NoticePage />
   const setup = !!me.account?.may_setup
@@ -88,6 +93,7 @@ function App() {
       { to: "/settings/directories", label: "Directories", icon: <Network /> },
       { to: "/settings/permits", label: "Driver permits", icon: <Car /> },
       { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
+      { to: "/settings/quick-screens", label: "Quick login screens", icon: <QrCode /> },
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
       { to: "/settings/database", label: "Database", icon: <Database /> },
@@ -137,6 +143,7 @@ function App() {
             <Route path="/settings/org-agreements" element={<OrgAgreementsPage />} />
             <Route path="/settings/install" element={<InstallCheckPage />} />
             <Route path="/settings/admins" element={<AdminRights />} />
+            <Route path="/settings/quick-screens" element={<QuickScreens />} />
             <Route path="/settings/sites" element={<Sites />} />
             <Route path="/settings/policy" element={<SecurityPolicy />} />
           </>

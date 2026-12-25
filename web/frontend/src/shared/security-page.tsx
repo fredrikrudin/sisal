@@ -1,7 +1,7 @@
 /** My account, the same page on both sites: password, passkeys, authenticator app and recent changes. */
 
 import { useState } from "react"
-import { Fingerprint, KeyRound, Plus, Smartphone, Trash2 } from "lucide-react"
+import { Fingerprint, KeyRound, Plus, QrCode, Smartphone, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -130,7 +130,10 @@ export function SecurityPage() {
           <div className="grid gap-4">
             <ErrorNote message={error} />
             {!!me?.mfa?.passkeys.length && (
-              <Button onClick={() => void confirmed(confirmWithPasskey)}><Fingerprint /> Use your passkey</Button>
+              <>
+                <Button onClick={() => void confirmed(() => confirmWithPasskey())}><Fingerprint /> Use your passkey</Button>
+                <Button variant="outline" onClick={() => void confirmed(() => confirmWithPasskey(true))}><QrCode /> Scan a QR code with your phone</Button>
+              </>
             )}
             {!isAdmin && me?.mfa?.totp && (
               <div className="grid justify-items-center gap-2">
@@ -177,6 +180,9 @@ export function SecurityPage() {
             <Input id="pk" placeholder="e.g. YubiKey, work laptop" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
           </div>
           <DialogFooter>
+            <Button variant="outline" onClick={() => void run(async () => { await registerPasskey(name || "Phone", true); setAdding(false) })}>
+              <QrCode /> On your phone, with a QR code
+            </Button>
             <Button onClick={() => void run(async () => { await registerPasskey(name || "Passkey"); setAdding(false) })}>
               <Fingerprint /> Continue
             </Button>

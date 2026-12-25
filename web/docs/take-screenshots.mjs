@@ -9,118 +9,11 @@
  *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100), the vehicle symbols (139), the security log (107 to 109),
  *  the scanner pages (110 to 117, 125 to 127), the camera pages (118 to 122, with a drawn face as the camera) and the consent mail (124) are not
  *  included; they were taken by hand.
+ *  The quick login screen (149 to 153) has a script of its own, take-quick-login-screenshots.mjs, since one address may only sign in
+ *  ten times in 15 minutes.
  *  The passwords and codes are the public demo logins from README.md. Never point this at a real installation. */
 
-import { createHmac } from "node:crypto"
-import { mkdirSync } from "node:fs"
-import { createRequire } from "node:module"
-
-const { chromium } = createRequire(import.meta.url)("playwright")
-const PUBLIC = "http://localhost:8000", ADMIN = "http://admin.localhost:8000"
-const OUT = new URL("./screenshots/", import.meta.url).pathname
-mkdirSync(OUT, { recursive: true })
-
-const browser = await chromium.launch()
-const errors = []
-const TIMEOUT = 8000
-
-/** A signed-out browser of its own, with a software passkey. */
-async function visitor(origin) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce", baseURL: origin })
-  context.setDefaultTimeout(TIMEOUT)
-  const page = await context.newPage()
-  page.on("pageerror", (e) => errors.push(String(e)))
-  const cdp = await context.newCDPSession(page)
-  await cdp.send("WebAuthn.enable")
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
-    protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
-  return page
-}
-
-/** Waits until the page has its data, then saves the picture. height makes room for a long page or dialog. */
-async function shot(page, name, { height = 900, target } = {}) {
-  await page.setViewportSize({ width: 1360, height })
-  await page.waitForLoadState("networkidle")
-  await page.waitForTimeout(350)
-  await (target ?? page).screenshot({ path: `${OUT}${name}.png` })
-  console.log(name)
-}
-
-async function open(page, path, heading) {
-  await page.goto(path)
-  await page.getByRole("heading", { name: heading, level: 1 }).waitFor()
-}
-
-/** Today's code from an authenticator app (RFC 6238). */
-function totp(secret) {
-  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("")
-  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))
-  const step = Buffer.alloc(8)
-  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
-  const h = createHmac("sha1", key).update(step).digest(), o = h[19] & 15
-  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0")
-}
-
-/** The first sign-in shows the information about logging and personal data. Confirms it and goes on to the menu. */
-async function readNotice(page, picture) {
-  const read = page.getByRole("button", { name: "Jag har läst informationen" })
-  await read.waitFor()
-  if (picture) await shot(page, picture)
-  await read.click()
-  await page.getByRole("button", { name: "Sign out" }).waitFor()
-}
-
-async function signIn(username, password, secret, noticePicture) {
-  const page = await visitor(PUBLIC)
-  await page.goto("/")
-  await page.getByLabel("Username").fill(username)
-  await page.getByLabel("Password").fill(password)
-  await page.getByRole("button", { name: "Continue" }).click()
-  await page.getByText("Code from your authenticator app").waitFor()
-  await page.keyboard.type(totp(secret))
-  await readNotice(page, noticePicture)
-  return page
-}
-
-async function enrolAdmin(username, code, pictures) {
-  const page = await visitor(ADMIN)
-  await page.goto("/")
-  await page.getByText("Use your enrolment code").click()
-  await page.getByLabel("Username").fill(username)
-  await page.getByLabel("Enrolment code").fill(code)
-  if (pictures) await shot(page, "40-enrol-code", { height: 720 })
-  await page.getByRole("button", { name: "Continue" }).click()
-  await page.getByRole("button", { name: "Register passkey" }).waitFor()
-  if (pictures) await shot(page, "41-enrol-admin", { height: 720 })
-  await page.getByRole("button", { name: "Register passkey" }).click()
-  await page.getByRole("button", { name: "Sign in", exact: true }).click()
-  await page.getByRole("button", { name: "Sign in with passkey" }).click()
-  await readNotice(page)
-  return page
-}
-
-const dialog = (page) => page.getByRole("dialog").last()
-
-/** Opens the panel of a person from the list under People. */
-async function person(page, name) {
-  await open(page, "/admin/people", "People")
-  await page.getByRole("row", { name: new RegExp(name) }).click()
-  await dialog(page).getByText(name).first().waitFor()
-}
-
-/** Chooses from a drop-down inside the open dialog. */
-async function pick(page, label, option) {
-  await dialog(page).locator("div.grid", { has: page.locator(`label:text-is("${label}")`) }).last().getByRole("combobox").click()
-  await page.getByRole("option", { name: option }).first().click()
-}
-
-/** Says yes to both consents on the consent page or in the consent dialog, and waits until the answer is saved. */
-async function giveConsent(page) {
-  await page.getByRole("checkbox").first().check()
-  await page.getByRole("checkbox").nth(1).check()
-  await page.getByRole("button", { name: "Jag samtycker", exact: true }).click()
-  await page.getByText("Ditt svar är sparat").waitFor()
-}
+import { PUBLIC, browser, dialog, enrolAdmin, errors, giveConsent, open, person, pick, shot, signIn, totp, visitor } from "./screenshot-tools.mjs"
 
 // Public site: sign-in, a card holder and a partner company
 const front = await visitor(PUBLIC)
@@ -162,6 +55,30 @@ await shot(partner, "140-organisation-agreement", { height: 1320 })
 await partner.getByRole("button", { name: "Godkänn avtalet" }).click()
 await partner.getByRole("button", { name: "End the agreement" }).waitFor()
 await shot(partner, "141-organisation-agreement-accepted", { height: 1000 })
+
+// Several users in one browser: Anna locks her session, the partner signs in, and Anna comes back with her own second factor
+await open(anna, "/user/account", "My account")
+await anna.getByRole("button", { name: "Add passkey" }).click()
+await dialog(anna).getByLabel("Name").fill("Phone")
+await dialog(anna).getByRole("button", { name: "Continue" }).click()
+await anna.getByRole("cell", { name: "Phone", exact: true }).waitFor()
+await anna.getByRole("button", { name: "Switch user" }).click()
+await anna.getByRole("button", { name: "Sign in as somebody else" }).click()
+await anna.getByLabel("Username").fill("partner")
+await anna.getByLabel("Password").fill("demo-partner-2026")
+await anna.getByRole("button", { name: "Continue" }).click()
+await anna.getByText("Code from your authenticator app").waitFor()
+await anna.waitForTimeout(31000)                                // a code works once, and the partner has just used one
+await anna.keyboard.type(totp("2WDQRKUVREXN74TGXMPPHTDST7VT2KPN"))
+await anna.getByLabel("1 more signed in").waitFor()
+await shot(anna, "148-more-signed-in", { height: 420 })
+await anna.getByRole("button", { name: "Switch user" }).click()
+await anna.getByRole("button", { name: "Sign out everyone" }).waitFor()
+await shot(anna, "146-switch-user", { height: 720 })
+await anna.getByRole("button", { name: /Anna Lindqvist/ }).click()
+await shot(anna, "147-switch-user-confirm", { height: 760 })
+await anna.getByRole("button", { name: "Use your passkey" }).click()
+await anna.getByRole("heading", { name: /Anna/, level: 1 }).waitFor()
 
 // Admin site: an admin with the setup right
 const erik = await enrolAdmin("adm-erik", "E7RK2-ADM1N-S3T9P-2026Q", true)
