@@ -43,7 +43,8 @@ HISTORY = {"events", "scans", "sensitive_reads", "mail_log", "factor_events", "e
 OWN = {"backup"}                          # the settings for backups. A restore in the running system leaves them
 # Not in a backup: they belong to this run of the server. The security log and the ids are saved in their own way
 NOT_SAVED = {"keys", "seclog", "scan_base", "staff_base", "reply_skip", "reply_status", "backup_dir", "backup_key_waiting", "backup_request",
-             "backup_errors"}
+             "backup_errors",
+             "releases", "release_checks"}     # a restore must never replace the signed releases; alarms are in the security log
 # Lists that other data points into, and what tells their rows apart. What was added after the backup stays
 STRUCTURE = {"locations": "id", "doors": "id", "groups": "id", "designs": "id", "providers": "id", "sites": "id", "zone_list": "name", "card_zones": "letter"}
 

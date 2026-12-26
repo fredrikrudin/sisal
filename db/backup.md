@@ -6,7 +6,7 @@ When the full backup of the database is made, how long it is kept, and how each 
 |---|---|
 | Runs in | Central database, script 31 |
 | Needs | [admin_accounts](admin_accounts.md), [security_log](security_log.md) and [sites](sites.md). **Set `app.actor_id` first**, or the script fails |
-| Next | – |
+| Next | [release_integrity](release_integrity.md) |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f backup.sql

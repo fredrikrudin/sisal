@@ -20,6 +20,7 @@ export type Me = {
     sites: string[] | null                           // admins: the sites they work with
     org: string | null
   }
+  tampered?: boolean                                 // admins: the pages or the code do not match the signed release
   mfa?: {
     totp: boolean
     password: boolean                                // false for admins, who only use passkeys
