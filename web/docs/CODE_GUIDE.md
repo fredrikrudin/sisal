@@ -44,7 +44,7 @@ JSON back                     repo errors become HTTP codes in the view
 |---|---|---|---|
 | `/api/auth/…` | both | `current`, `any_full_caller`, `fresh_or_enroll` | Depends on the stage of the session |
 | `/api/auth/quick/codes`, `/poll` | admin | the cookie of a connected computer | A quick login screen, before anyone has signed in |
-| `/api/auth/quick/open`, `/approve` | admin | the code | A phone that scanned a code |
+| `/api/auth/quick/open`, `/approve` | phone, or admin without `SISAL_PHONE_HOST` | the code | A phone that scanned a code |
 | `/api/user/…` | public | `user_caller` | Card holders, own data only |
 | `/api/customer/…` | public | `customer_caller` | Partner companies, own company only |
 | `/api/scan/…` | public | none | Anyone with the QR code |
@@ -114,6 +114,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. `consent_required()` says which parts must be ticked. An optional part without a tick is saved as `unticked`: never show or count it as a yes, nor as a refusal. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
 - **The organisation's agreement** is looked up live with `org_agreement(org_of(person_id))`. Never copy it to a person, and never let it stand for their consent.
 - **Quick login screens:** ask `quick_people()` every time, never the stored list, so that a right that ends counts at once. The code never signs anyone in without `proven_by_passkey()`.
+- **The host for phones** has no client certificate, so it has only what is listed in `PHONE_API` in `security.py`, and the same in `deploy/nginx/sisal.conf`. A test fails if any other address answers there. Never add something that needs or gives a session.
 - **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.

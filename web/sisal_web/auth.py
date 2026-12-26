@@ -440,9 +440,10 @@ def totp_remove(request: Request, c: Caller = Depends(fresh_or_enroll)):
 
 # ----------------------------------------------------------------- passkeys
 def rp(request: Request) -> tuple[str, str]:
-    """Each site is its own relying party, so an admin passkey only ever works on the admin host."""
+    """Each site is its own relying party, so an admin passkey only ever works on the admin host, and on the host for phones, which
+    is a name under it. The origin is the host that was asked, so an answer made on one of them does not count on the other."""
     st = _st(request)
-    host = st.settings.admin_host if request.state.portal == "admin" else st.settings.public_host
+    host = st.settings.public_host if request.state.portal == "public" else st.settings.admin_host
     return host, _origin(request)
 
 

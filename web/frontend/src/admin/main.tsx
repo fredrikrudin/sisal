@@ -28,7 +28,8 @@ import { ScannerProvider, ScanPage, StaffScan } from "./scan"
 import { ScannerTest } from "./scanner-test"
 import { OrgAgreementsPage } from "./org-agreements"
 import { PermitLevelsPage } from "./permits"
-import { QuickLogin, QuickPhone } from "./quick-login"
+import { QuickPhone } from "@/phone/approve"
+import { QuickLogin } from "./quick-login"
 import { QuickScreens } from "./quick-screens"
 import { SchedulePage, Schedules } from "./schedule"
 import { SecurityDashboard } from "./secdash"
@@ -49,7 +50,7 @@ const EVERY_SITE_ONLY = ["/settings/branding", "/settings/consent-mail", "/setti
 function App() {
   const { me } = useAuth()
   const choice = useSiteChoice()
-  // What a phone opens when it scans a code on a quick login screen. The phone itself is not signed in
+  // What a phone opens when it scans a code on a quick login screen, when it has no host of its own. The phone is not signed in
   if (useLocation().pathname === "/quick") return <QuickPhone />
   if (!me) return <Loading />
   if (me.stage === "anon" && me.quick) return <QuickLogin />

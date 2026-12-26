@@ -130,12 +130,31 @@ The grid has three columns and two rows on an ordinary screen, and two columns o
 
 ![Settings for the quick login screens](docs/screenshots/149-quick-login-settings.png)
 
-- **What the phone needs:** a passkey for the admin site, and a way to reach the admin site. **In the production set-up nginx lets only devices with a client certificate reach it**, so the phone needs one too, for example from your device management, and the internal network or VPN. Without that, use **Other ways to sign in** and the browser's QR code: the phone then never opens the site.
+- **What the phone needs:** a passkey for the admin site, and the internal network or VPN. It needs no client certificate, see [below](#what-phones-can-reach). A phone that is not on the network can use **Other ways to sign in** and the browser's QR code: it then never opens the site.
 - **Only issuers** can be on a screen, never full admins. Someone whose right ends or who is blocked disappears at once.
 - **Only a connected computer** shows the names and gets codes. **Disconnect** it if it is moved or stolen. The connection signs nobody in.
 - **A code** works once, for one person, on the screen that shows it. It is replaced every minute, and lasts at most 90 seconds, or two minutes after the scan. The passkey is the proof: the code alone opens nothing.
 - **What it cannot do:** unlike the browser's own QR code, it does not prove that the phone is near the screen. Someone at the desk could send a picture of a code to an issuer and ask them to approve. The phone therefore shows which screen it is and says to approve only when standing in front of it. Tell the issuers.
 - A screen that nobody uses signs everybody out after the inactivity limit, as usual.
+
+#### What phones can reach
+
+The admin host lets in only devices with a client certificate. The approval page therefore has **a host name of its own**, such as `phone.admin.sisal.example.com`, and the admin host stays as closed as before.
+
+```mermaid
+flowchart LR
+  phone["Phone on the internal network,<br/>no client certificate"] -- "scan, approve" --> p["phone.admin…<br/>only the approval page"]
+  phone -. refused .-> a["admin…<br/>everything else"]
+  pc["Computer with a<br/>client certificate"] --> a
+  p --> app["SISAL"]
+  a --> app
+```
+
+- **Only this is there:** the page `/quick`, its files, the company logo, and the two calls that read a code and approve it. Everything else answers 404, in nginx and once more in the app. Nobody can sign in there, and it gives no cookie.
+- **The passkey is the same one**, since the name is under the admin host. An answer made on one of the two hosts does not count on the other.
+- **Set it up:** a DNS name under the admin host, a server certificate from a CA that the phones trust, the last server in [`sisal.conf`](deploy/nginx/sisal.conf), and `SISAL_PHONE_HOST` in the [app's environment](deploy/postgresql.md). Open it only to the network that the phones use.
+- **What it costs:** any device on that network can now reach this page. Without a code that is on a screen right now it learns only the company's name and logo. With one it learns the name of the issuer, the screen and the site.
+- **Leave it closed** by not setting `SISAL_PHONE_HOST`: the phones then use the admin host, and each needs a client certificate.
 
 Rules: `sisal_web/quick.py`, and [`db/quick_login.sql`](../db/quick_login.md) for the database. Demo: "Reception" at Site North has six issuers. Each needs a passkey first, with their enrolment code. A real phone cannot reach a demo on `localhost`, so this has been tested with a simulated phone, **not yet with a real one**. The same goes for the browser's QR code.
 
@@ -849,6 +868,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 
 **Separation**
 - The admin site gets its own host name, open only to the internal network, with a client certificate checked by nginx. The admin and settings API returns 404 on the public host, and the other way round.
+- Phones reach one page without a client certificate, on a host of its own: the approval of a quick login ([what phones can reach](#what-phones-can-reach)).
 - The admin code is in a separate JavaScript bundle that the public site never serves.
 - Admin accounts are separate from ordinary logins, as `admin_accounts.sql` requires. Nobody approves their own request, blocks themselves, confirms a right they gave or received, or reviews their own emergency use.
 
@@ -886,8 +906,8 @@ The [code guide](docs/CODE_GUIDE.md) explains how the parts work together and wh
 
 ```
 sisal_web/          FastAPI app: config, security, sessions, auth (MFA), crypto, db, repo, views/
-frontend/           React + shadcn/ui; index.html = public bundle, admin.html = admin bundle
-deploy/nginx/       nginx config for both hosts, headers and proxy snippets
+frontend/           React + shadcn/ui; index.html = public bundle, admin.html = admin bundle, phone.html = the page for phones
+deploy/nginx/       nginx config for the public, admin and phone hosts, headers and proxy snippets
 deploy/kong/        Kong OSS config, ready for a future partner API
 deploy/systemd/     hardened service unit, and the backup of the database with its timer
 deploy/postgresql.md TLS and pg_hba setup
