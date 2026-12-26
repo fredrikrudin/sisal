@@ -162,10 +162,10 @@ Details: [Signed releases](web/docs/RELEASES.md) and [release_integrity](db/rele
 | Backups are encrypted to a recovery key that is shown once and that the server does not keep. The server can make backups, but not read them | App, Database |
 | Each file is signed. A changed or foreign file is refused | App, Database |
 | A new recovery key and every restore take two admins, each with a fresh passkey | App |
-| A restore on the web page does not start stopped cards again or lift blocks, and does not turn the security log back | App |
+| A restore on the web page does not start stopped cards again, lift blocks or connect a quick login screen again, and does not turn the security log back | App |
 | The full backup of the database is made by a program with a login of its own, never by the web app | Database, Set-up |
 
-**Limits:** if the recovery key is lost, so are the backups. Copies on another server must be arranged separately. A restore of the database from the command line, or a start of a new server from a backup, needs the recovery key but not two admins, and brings back old cards and blocks as they were: check them against the log server first. Backups also hold details of people who have been deleted since, until the backup itself is deleted.
+**Limits:** if the recovery key is lost, so are the backups. Copies on another server must be arranged separately. A restore of the database from the command line, or a start of a new server from a backup, needs the recovery key but not two admins, and brings back old cards and blocks as they were: check them against the log server first. The signed container has no folder for backups yet. Backups also hold details of people who have been deleted since, until the backup itself is deleted.
 
 Details: [Backup and restore](web/README.md#backup-and-restore) and [backup](db/backup.md).
 
