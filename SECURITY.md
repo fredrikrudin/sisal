@@ -84,8 +84,11 @@ Details: [Switching user, and quick login](web/README.md#switching-user-and-quic
 | An admin of one site sees and changes only what belongs to that site, and may make its settings stricter but not looser | App, Database |
 | Turning off a second approver takes two admins | App, Database |
 | Emergency accounts must give a reason, and somebody else reviews the use afterwards | App, Database |
+| The emergency account opens only with both security keys of a pair, kept in two places. A second admin confirms each pair, and the account cannot change its own keys | App, Database |
 
-Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-guard-or-helpdesk) and [admin_accounts](db/admin_accounts.md).
+**An emergency account that nobody has tested may not work when it is needed.** SISAL reminds the admins after 90 days. It has not been tested with real security keys yet.
+
+Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-guard-or-helpdesk), [Emergency account](web/README.md#emergency-account-break-the-glass), [admin_accounts](db/admin_accounts.md) and [emergency_account](db/emergency_account.md).
 
 ## Cards and doors
 
