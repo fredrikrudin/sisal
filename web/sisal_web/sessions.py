@@ -119,6 +119,13 @@ class SessionStore:
                 del self._s[k]
             return len(gone)
 
+    def drop_all(self) -> int:
+        """Sign everybody out, after a restore. Returns how many sessions ended."""
+        with self._lock:
+            n = len(self._s)
+            self._s.clear()
+            return n
+
     def drop_others(self, account_id: int, keep: str | None) -> int:
         """Sign the account out everywhere else, e.g. after a second factor is removed."""
         with self._lock:

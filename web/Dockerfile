@@ -43,6 +43,9 @@ ENV SISAL_MODE=demo \
     SISAL_PUBLIC_HOST=localhost \
     SISAL_ADMIN_HOST=admin.localhost \
     SISAL_SERVE_STATIC=/opt/sisal-web/frontend/dist
+# Encrypted backups. compose.demo.yml puts a volume here; without one the folder is read-only and the page says so
+RUN install -d -m 700 -o 10001 -g 10001 /backups
+ENV SISAL_BACKUP_DIR=/backups
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
