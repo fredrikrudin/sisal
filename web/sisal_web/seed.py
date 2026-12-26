@@ -92,11 +92,9 @@ def seed(repo: DemoRepo) -> None:
         {"id": 3, "name": "Plant room", "kind": "door", "zone": "Technical", "place": "Plant room", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
         {"id": 4, "name": "Garage A barrier", "kind": "barrier", "zone": "Parking", "place": "Garage A", "min_factors": 1, "max_offline_hours": 72, "status": "offline"},
         {"id": 5, "name": "B1 turnstile", "kind": "turnstile", "zone": "Office", "place": "Building B1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
-        {"id": 6, "name": "A1 reception", "kind": "door", "zone": "Common areas", "place": "Building A1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
-        {"id": 7, "name": "B1 reception", "kind": "door", "zone": "Common areas", "place": "Building B1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
     ]
     repo.groups = [
-        {"id": 1, "name": "Building A1, not server room", "include": ["Building A1"], "exclude": ["Server room 102"], "doors": 3, "site": "Site North"},
+        {"id": 1, "name": "Building A1, not server room", "include": ["Building A1"], "exclude": ["Server room 102"], "doors": 2, "site": "Site North"},
         {"id": 2, "name": "Blue parking", "include": ["type: parking", "label: blue"], "exclude": [], "doors": 1, "site": "Site North"},
         {"id": 3, "name": "Server room", "include": ["Building A1", "zone: High security"], "exclude": [], "doors": 1, "site": "Site North"},
     ]
@@ -299,3 +297,6 @@ def seed(repo: DemoRepo) -> None:
         repo.admin_rights.append({"id": len(repo.admin_rights) + 1, "account": username, "role": "issuer", "setup": False, "sites": ["Site North"],
                                   "valid_to": until(username), "given_by": "adm-erik", "confirmed_by": "adm-lisa", "status": "active"})
     repo.save_quick_screen(erik_adm, None, "Reception", "Site North", ["adm-sara", "adm-nils", "adm-elin", "adm-amir", "adm-tove", "adm-karl"])
+    # The doors to the common areas, which every guest may open. Last, so that the made-up history above has only the others
+    repo.doors += [{"id": i, "name": f"{b} reception", "kind": "door", "zone": "Common areas", "place": f"Building {b}", "min_factors": 1, "max_offline_hours": 24, "status": "online"}
+                   for i, b in ((6, "A1"), (7, "B1"))]
