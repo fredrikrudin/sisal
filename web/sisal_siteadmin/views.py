@@ -22,15 +22,12 @@ def status(request: Request, me: Caller = Depends(staff_caller)):
     """The connection to central, when doors stop without it, and how much the site knows."""
     with db(request) as c:
         r = c.execute("""SELECT site_connection() AS connection, (SELECT site_name FROM site_link) AS site,
-                                (SELECT sync_wanted FROM site_link) AS sync_wanted,
+                                COALESCE((SELECT sync_wanted IS NOT NULL FROM site_link), false) AS sync_waiting,
                                 (SELECT count(*) FROM local_card WHERE clock_timestamp() < valid_to) AS cards,
                                 (SELECT count(*) FROM local_door) AS doors,
                                 (SELECT count(*) FROM local_card_block) + (SELECT count(*) FROM local_block) AS stops""").fetchone()
         # A long log takes a while to check, so only for those who can do something about it
         r["logs"] = c.execute("""SELECT first_broken_event() AS doors, first_broken_staff_event() AS staff""").fetchone() if me.role == "admin" else None
-    wanted, tried = r.pop("sync_wanted"), r["connection"]["last_try"]
-    with db(request) as c:
-        r["sync_waiting"] = bool(wanted) and c.execute("SELECT %s::timestamptz IS NULL OR %s > %s::timestamptz AS w", (tried, wanted, tried)).fetchone()["w"]
     return r
 
 

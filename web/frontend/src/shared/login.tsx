@@ -221,7 +221,7 @@ function Enroll({ onDone }: { onDone: () => void }) {
   const [done, setDone] = useState<string | null>(null)
   const [totp, setTotp] = useState<{ secret: string; qr: string } | null>(null)
   const [code, setCode] = useState("")
-  const admin = me?.portal === "admin"
+  const admin = me?.portal !== "public"
   const recovery = me?.enrol?.purpose === "recovery"
   async function go(fn: () => Promise<unknown>, what: string) {
     setError(null)
@@ -298,7 +298,7 @@ function ChooseUser({ others, onChoose, onNew }: { others: Other[]; onChoose: (o
 
 /** Picks the step from me.stage: the list of signed-in users, enrolment, second factor, enrolment code form, or the first step of
  *  the site. */
-export function LoginPage({ portal }: { portal: "public" | "admin" }) {
+export function LoginPage({ portal }: { portal: "public" | "admin" | "site" }) {
   const { me, refresh, tellTabs } = useAuth()
   const [withCode, setWithCode] = useState(false)
   const [reason, setReason] = useState("")
@@ -351,6 +351,13 @@ export function LoginPage({ portal }: { portal: "public" | "admin" }) {
     return (
       <Frame title="Use your enrolment code" description="Register a passkey or app with the one-time code from the service desk." footer={codeLink}>
         <EnrolForm onDone={done} />
+      </Frame>
+    )
+
+  if (portal === "site")
+    return (
+      <Frame title="Site administration" description="Sign in with the passkey you registered at this site." footer={codeLink}>
+        <PasskeyButtons label="Sign in with passkey" onDone={done} variant="default" prove={(byQr) => signInWithPasskey(undefined, byQr)} />
       </Frame>
     )
 

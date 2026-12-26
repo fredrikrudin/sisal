@@ -3,7 +3,7 @@
 
 It always calls SISAL and is never called, so the site's firewall needs no opening. Every message is signed with the server's own
 key, which is made here and never leaves the server. Every package from SISAL must be signed by a certificate from the root that the
-command names. Needs sisal_keys.py and site_database.sql from the same release, and: pip install cryptography "psycopg[binary]"
+command names. Needs sisal_keys.py and the scripts in SCRIPTS from the same release, and: pip install cryptography "psycopg[binary]"
 
   sisal_site.py attach https://admin.sisal.example.com west-1 --root <sha256>      once; the wizard in SISAL shows the whole command
   sisal_site.py run                                                                 all the time, as a service (sisal-site.service)
@@ -32,6 +32,7 @@ import sisal_keys
 MESSAGE = b"SISAL-SITE-V1\x00"         # a signature made for something else can never pass as a message
 EVERY = 10                             # seconds between the rounds of `run`
 UNKNOWN = "00000000-0000-4000-8000-000000000000"      # a door and a card that do not exist, for the test
+SCRIPTS = ("site_database.sql", "site_offline_local.sql", "site_admin.sql")      # the site's database, in this order
 LOCK = 4713                            # only one program at a time may sync a database
 MARK = {"pass": "OK  ", "warn": "NOTE", "fail": "FAIL"}
 
@@ -163,10 +164,12 @@ class Site:
             if con.execute("SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace LIMIT 1").fetchone():
                 raise Stopped("The database holds something else. Create an empty one for the site")
             here = Path(__file__).resolve().parent
-            script = next((p for p in (here / "site_database.sql", here.parent / "db" / "site_database.sql") if p.exists()), None)
-            if not script:
-                raise Stopped("site_database.sql is missing. It must be in the same folder as this program")
-            con.execute(script.read_text(encoding="utf-8"))
+            scripts = [next((p for p in (here / name, here.parent / "db" / name) if p.exists()), None) for name in SCRIPTS]
+            for name, script in zip(SCRIPTS, scripts):
+                if not script:
+                    raise Stopped(f"{name} is missing. It must be in the same folder as this program")
+            for script in scripts:
+                con.execute(script.read_text(encoding="utf-8"))
         with con.transaction():
             con.execute("INSERT INTO site_config (site_ref) VALUES (%s) ON CONFLICT DO NOTHING", (site_ref,))
             if str(con.execute("SELECT site_ref FROM site_config").fetchone()[0]) != site_ref:
