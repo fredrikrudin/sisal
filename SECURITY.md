@@ -57,6 +57,21 @@ Details: [Registering a second factor](web/README.md#registering-a-second-factor
 
 Details: [`sessions.py`](web/sisal_web/sessions.py) and [`security.py`](web/sisal_web/security.py).
 
+## Shared computers and quick login
+
+| Measure | Where |
+|---|---|
+| Several people can be signed in in one browser, but only one session is open. The others are locked, and each opens only with its owner's own second factor | App |
+| When nobody uses the browser, everybody in it is signed out. The longest time counts from each person's sign-in, also while locked | App |
+| Scanning the browser's own QR code uses an ordinary passkey on the phone, which also proves over Bluetooth that the phone is near | App |
+| A quick login screen shows only issuers, never full admins, and only on a computer that an admin has connected | App, Database |
+| Its codes work once, for one person and one browser, for at most 90 seconds, or two minutes after the scan. The code alone opens nothing: the passkey does | App |
+| Somebody who is blocked or loses the right disappears from the screen at once | App, Database |
+
+**The codes on a quick login screen do not prove that the phone is near it.** Somebody could send a picture of a code to an issuer and ask them to approve, and would then be signed in as that issuer. The phone shows which screen it is: approve only when you stand in front of it. Neither kind of QR code sign-in has been tested with a real phone yet.
+
+Details: [Switching user, and quick login](web/README.md#switching-user-and-quick-login) and [quick_login](db/quick_login.md).
+
 ## Admin work kept apart
 
 | Measure | Where |
