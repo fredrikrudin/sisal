@@ -15,7 +15,7 @@ The database at each site. It lets doors decide locally, also when the connectio
 | `site_config` | One row: which site this is, the primary's term, the version and when central made it. |
 | `local_right` | Who may pass which door, with factors and offline limit. |
 | `local_card` | Cards that are valid. All others are refused. |
-| `local_block`, `local_card_block` | People and cards stopped by the guard here. **A sync never removes these.** |
+| `local_block`, `local_card_block` | People and cards stopped by the guard here, and by whom (`made_by`). **A sync never removes these.** |
 | `site_link` | One row: this server's name, the address it calls, and how the last tries went. Set `sync_wanted` to `now()` to sync at once. |
 | `site_event` | The site's own log, chained with hashes. It cannot be updated or deleted. |
 
@@ -36,6 +36,8 @@ INSERT INTO site_config (site_ref) VALUES ('<public_ref of the site in central>'
 ```
 
 Then ask central for a full package (`since` 0).
+
+The other scripts for a site run after this one, in this order: [site_offline_local](site_offline_local.md), [site_admin](site_admin.md) and [site_visitors](site_visitors.md). The program adds those that are missing when it attaches a server.
 
 ## The door decision
 

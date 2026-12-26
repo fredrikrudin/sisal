@@ -136,9 +136,10 @@ function PasswordForm({ onDone, withReason }: { onDone: () => void; withReason?:
 }
 
 /** Sign in with a passkey, either after the password or on its own: one on this computer or a security key, or one on a phone, with
- *  a QR code on the screen. prove is given when somebody continues their locked session. */
-function PasskeyButtons({ label, onDone, variant = "outline", prove }: {
-  label: string; onDone: () => void; variant?: "outline" | "default"; prove: (byQr: boolean) => Promise<unknown>
+ *  a QR code on the screen. prove is given when somebody continues their locked session. phone={false} leaves out the QR code, which
+ *  needs the internet. */
+function PasskeyButtons({ label, onDone, variant = "outline", prove, phone = true }: {
+  label: string; onDone: () => void; variant?: "outline" | "default"; phone?: boolean; prove: (byQr: boolean) => Promise<unknown>
 }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<"here" | "phone" | null>(null)
@@ -160,9 +161,9 @@ function PasskeyButtons({ label, onDone, variant = "outline", prove }: {
       <Button variant={variant} onClick={() => void go("here")} disabled={!!busy}>
         {busy === "here" ? <Loader2 className="animate-spin" /> : <Fingerprint />} {label}
       </Button>
-      <Button variant="outline" onClick={() => void go("phone")} disabled={!!busy}>
+      {phone && <Button variant="outline" onClick={() => void go("phone")} disabled={!!busy}>
         {busy === "phone" ? <Loader2 className="animate-spin" /> : <QrCode />} Scan a QR code with your phone
-      </Button>
+      </Button>}
     </div>
   )
 }
@@ -357,7 +358,7 @@ export function LoginPage({ portal }: { portal: "public" | "admin" | "site" }) {
   if (portal === "site")
     return (
       <Frame title="Site administration" description="Sign in with the passkey you registered at this site." footer={codeLink}>
-        <PasskeyButtons label="Sign in with passkey" onDone={done} variant="default" prove={(byQr) => signInWithPasskey(undefined, byQr)} />
+        <PasskeyButtons label="Sign in with passkey" onDone={done} variant="default" phone={false} prove={(byQr) => signInWithPasskey(undefined, byQr)} />
       </Frame>
     )
 

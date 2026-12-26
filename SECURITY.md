@@ -117,11 +117,15 @@ Details: [ID card](web/README.md#id-card-preview-and-printing), [Verification AP
 | Only the site calls SISAL, never the other way round, so the site opens nothing inwards | App, Tool |
 | The set-up script holds no secret, and the page shows its checksum. The Python packages it installs are checked against fixed checksums | App, Tool |
 | After each package SISAL compares what the site has with what it sent. The site's log is compared with the last seal | App, Database |
-| Sites get references to people and cards, never names, pictures or personnummer | App, Database |
+| Sites get references to people and cards, never names, pictures or personnummer. The only names there are those of visitors that the site let in while it was offline, and they go when the visit is over and SISAL has them | App, Database |
+| A site's own admin pages need a passkey for that address and a client certificate. SISAL decides who may sign in | App, Database, Set-up |
+| Local staff can stop cards and people, and lift only their own stops. They cannot give or extend access. The pages' database login can only read and call functions that check each rule | App, Database |
+| What local staff do is in a log at the site, chained so that a change shows | Database |
+| While a site is offline it can hand out blank visitor cards that SISAL prepared: common areas only, 12 hours, and two people from the start. Somebody else reviews each visit in SISAL afterwards | App, Database |
 
 **The checks come from the server itself, so they find mistakes and not a hostile server.** What keeps a false server out is the number, so get it from somebody you know, on the phone or face to face, never by e-mail.
 
-Details: [Site servers](web/docs/SITE_SERVER.md) and [site_attach](db/site_attach.md).
+Details: [Site servers](web/docs/SITE_SERVER.md), [The admin site of a site](web/docs/SITE_ADMIN.md) and [site_attach](db/site_attach.md).
 
 ## Personal data
 

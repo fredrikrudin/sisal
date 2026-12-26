@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
-import { doorAnswer, hours } from "./words"
+import { doorAnswer, doorName, hours } from "./words"
 
 /** The answer from GET /api/site/status. connection is site_connection() in db/site_offline_local.sql. */
 type Status = {
@@ -132,7 +132,7 @@ export function DoorLog() {
           <TableRow key={e.seq}>
             <TableCell className="text-muted-foreground text-right tabular-nums">{e.seq}</TableCell>
             <TableCell className="text-muted-foreground tabular-nums">{new Date(e.event_at).toLocaleString("sv-SE")}</TableCell>
-            <TableCell className="whitespace-normal">{e.door}{e.place && e.place !== e.door && <span className="text-muted-foreground">, {e.place}</span>}</TableCell>
+            <TableCell className="whitespace-normal">{doorName(e.door)}{e.place && e.place !== e.door && <span className="text-muted-foreground">, {e.place}</span>}</TableCell>
             <TableCell className="font-mono text-xs">{e.card_no ?? "Unknown"}</TableCell>
             <TableCell><StatusBadge status={e.result === "allow" ? "allow" : "deny"} label={doorAnswer(e.result)} /></TableCell>
           </TableRow>

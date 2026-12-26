@@ -16,6 +16,7 @@ flowchart LR
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
+  localstaff["The site's own admin pages"] -- site_web --> site
 ```
 
 The life of a card, from [issued_cards](issued_cards.md):
@@ -150,6 +151,7 @@ It must also have the trigger function `stamp_row()`, which fills in the common 
 | `app_scan` | The public scan page | [card_scan](card_scan.md) |
 | `app_backup` | The program that makes the encrypted backups. Reads every table | [backup](backup.md) |
 | `app_api` | Other systems that ask about guests and vehicles | [guests](guests.md) |
+| `site_web` | The admin site of a site. Only in the **site's own** database: reads, and calls functions | [site_admin](site_admin.md) |
 
 ## Objects that later scripts replace
 
@@ -164,10 +166,11 @@ Read the **last** version. The first one is no longer in use.
 | `data_grant` | 7 | 10 admin_accounts, as `admin_right` |
 | `my_scopes()`, `may_give()`, `may_delegate()` | 7 | 10 admin_accounts |
 | `prepare_site()` | 8 | 13 cards_to_doors |
-| `fetch_package()` | 8 | 9 sync_roles_and_priorities |
+| `fetch_package()` | 8 | 36 site_staff, which calls the one from 9 sync_roles_and_priorities |
 | `next_sync_job()` | 9 | 35 site_offline |
 | `site_seen()` | 34 | 35 site_offline |
-| `check_card()` at the site | site_database | site_offline_local |
+| `check_card()` at the site | site_database | site_visitors, which calls the one in site_offline_local for ordinary cards |
+| `apply_package()` at the site | site_database | site_visitors, which calls the ones before it |
 | `order_card()` | 11 | 12 card_zones |
 | `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests, 25 card_photo, 27 sites |
 | `end_card()` | 11 | 19 security_reports |

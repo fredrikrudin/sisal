@@ -7,6 +7,9 @@ const ANSWERS: Record<string, string> = {
 }
 export const doorAnswer = (result: string) => ANSWERS[result] ?? result
 
+/** The program on the server tries an unknown door when it is attached (UNKNOWN in tools/sisal_site.py). Those lines stay in the log. */
+export const doorName = (door: string) => door === "00000000-0000-4000-8000-000000000000" ? "Test when the server was attached" : door
+
 /** Hours in words: 0.5 is "30 minutes". */
 export function hours(h: number) {
   if (h < 1) return `${Math.round(h * 60)} minutes`

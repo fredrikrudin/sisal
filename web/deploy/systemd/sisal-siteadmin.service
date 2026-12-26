@@ -1,0 +1,37 @@
+# The admin site on a site's own server, behind nginx. Not on the central server. See web/docs/SITE_ADMIN.md.
+[Unit]
+Description=SISAL admin site of this site
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=sisal-siteadmin
+Group=sisal-siteadmin
+WorkingDirectory=/opt/sisal-siteadmin
+EnvironmentFile=/etc/sisal/siteadmin.env
+# One worker: sessions are in memory. No proxy headers and no access log, as in sisal-web.service
+ExecStart=/opt/sisal-siteadmin/venv/bin/uvicorn sisal_siteadmin.main:app --factory --host 127.0.0.1 --port 8100 --workers 1 --no-server-header --no-proxy-headers --no-access-log
+Restart=always
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# It never needs another computer, only nginx and PostgreSQL here
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

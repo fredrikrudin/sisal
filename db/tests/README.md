@@ -19,7 +19,7 @@ PGHOST=127.0.0.1 PGUSER=postgres python -m pytest db/tests
 docker stop sisal-test-db
 ```
 
-They take less than ten seconds. Only databases and roles named `sisal_test_*`, and the roles `app_*` that the scripts make, are created.
+They take about a minute. Only databases and roles named `sisal_test_*`, and the roles `app_*` and `site_web` that the scripts make, are created.
 
 ## Files
 
@@ -39,6 +39,9 @@ They take less than ten seconds. Only databases and roles named `sisal_test_*`, 
 | [test_sites_and_log.py](test_sites_and_log.py) | What an admin of one site can reach, settings per site, two admins to turn off a second approver, the security log |
 | [test_site_attach.py](test_site_attach.py) | A new site server from the code to the first sync: who may do what, a stolen code, a wrong number, and data that is not what central sent |
 | [test_site_offline.py](test_site_offline.py) | Sites without contact: states and alarms, stopped cards that still open doors, coming back, and what the site does by itself |
+| [test_site_admin.py](test_site_admin.py) | The site's own admin site: who may sign in, stops, codes and passkeys, the staff log, and that its database role can do nothing else |
+| [test_site_visitors.py](test_site_visitors.py) | Visitor cards while central is down: which cards, doors and people, the 12 hours, and the review in central |
+| [test_site_admin_web.py](test_site_admin_web.py) | The program behind those pages (`web/sisal_siteadmin`), with a real sign-in and a real site database |
 | [test_release_integrity.py](test_release_integrity.py) | Who may register a release, and that an alarm reaches the security log |
 
 ## Write a test

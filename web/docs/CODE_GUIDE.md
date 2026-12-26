@@ -102,11 +102,12 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `backup_db.py` | Program for backup and restore of PostgreSQL |
 | `site_link.py` | `SiteLink`, part of `DemoRepo`: attaching a site server, its checks, and the signed packages. `PackageSigner`: the certificate that signs them |
 | `site_script.py`, `site_setup.sh` | Fills in the set-up script for one server |
+| `site_visits.py` | `SiteVisits`, part of `DemoRepo`, in front of `SiteRules`: blank visitor cards for a site that is offline, and the review of the visits afterwards |
 | `site_pretend.py` | Demo only: plays a site server when there is none |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
-`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_site.py` runs on the server at a site ([SITE_SERVER.md](SITE_SERVER.md)). `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
+`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_site.py` runs on the server at a site ([SITE_SERVER.md](SITE_SERVER.md)). `sisal_siteadmin/` is a program of its own, for the admin pages on that server ([SITE_ADMIN.md](SITE_ADMIN.md)); it uses only `security.py` and `sessions.py` from `sisal_web`. `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
 
 ## Conventions
 
