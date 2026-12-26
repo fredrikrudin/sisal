@@ -160,4 +160,5 @@ def restore(request_id: int, body: KeyIn, request: Request, c: Caller = Depends(
     st = request.app.state
     summary = _run(lambda: st.repo.restore_backup(c.whole, request_id, body.recovery_key))
     st.sessions.drop_all()
+    st.quick.drop_all()
     return summary
