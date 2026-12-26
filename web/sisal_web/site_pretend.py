@@ -24,6 +24,7 @@ class PretendSite:
         self.repo, self.node, self.key = repo, node, ec.generate_private_key(ec.SECP256R1())
         self.public = self.key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
         self.version, self.term, self.rows = 0, 0, []
+        self.online, self.stops = True, []         # the network cable, and what the guard there has stopped (local_stops())
 
     def _send(self, what: str, fn, message: dict, *more):
         """Sign a message and give it to one of the site_ methods of the repo."""
@@ -56,13 +57,28 @@ class PretendSite:
         if not any(s["node"] == self.node and s.get("public_key") == self.public for s in self.repo.sites):
             return
         self._save(self._send("package", self.repo.site_package, {"since": self.version, "term": self.term}))
-        self._send("synced", self.repo.site_synced, self._report())
+        self._send("synced", self.repo.site_synced, {**self._report(), "stops": self.stops})
 
 
 def sync_all(sites: dict[int, PretendSite]) -> None:
     """One round for every pretend server."""
     for p in list(sites.values()):
         try:
-            p.sync()
+            if p.online:
+                p.sync()
         except (LinkRefused, ValueError):
             pass                                   # stopped in the meantime, or a restore came between
+
+
+def start_demo(repo, sites: dict) -> None:
+    """Give the sites of the sample data a pretend server each. The one at Site South lost contact three hours ago, so that the demo
+    shows what happens then: stop a card that opens a door there."""
+    for s in [s for s in repo.sites if s["node"] and not s.get("public_key")]:
+        p = sites[f"demo-{s['node']}"] = PretendSite(repo, s["node"])
+        lost = s["last_sync"] if s["status"] == "late" else None
+        s.update(public_key=p.public, version=0, sent=None, confirmed=None, held=[], seal=None, last_seen=None, last_sync=None)
+        p.sync()
+        if lost:
+            p.online = False
+            s.update(last_seen=lost, last_sync=lost)
+            s["contact"]["packaged_at"] = lost

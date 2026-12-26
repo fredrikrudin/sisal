@@ -29,6 +29,7 @@ from .quick import QuickRules
 from .schedule import WEEK_STARTS, ScheduleRules
 from .seclog import RETENTION, SecurityLog
 from .site_link import SiteLink
+from .site_offline import SiteOffline
 from .sites import ROOT, SECOND, SITE_POLICY, SiteRules
 
 now = lambda: datetime.now(timezone.utc)
@@ -342,7 +343,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, SiteLink):
+class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, SiteOffline, SiteLink):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -391,6 +392,7 @@ class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, Site
         self.init_org_terms()
         self.init_backup()
         self.init_site_link()
+        self.init_site_offline()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said

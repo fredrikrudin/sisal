@@ -53,7 +53,7 @@ def local(world):
 def test_central_decides_who_may_sign_in(local):
     assert dict(local.web("SELECT username, role FROM staff_now")) == {"adm101": "admin", "adm102": "admin", "adm103": "issuer", "adm104": "issuer"}   # not adm107, of the other site
     local.w.owner("UPDATE admin_account SET status = 'closed' WHERE id = 103")
-    assert local.w.owner("SELECT kind FROM sync_job WHERE finished_at IS NULL") == [("revoke",)]          # sooner than an ordinary sync
+    assert local.w.owner("SELECT kind FROM sync_job WHERE done_at IS NULL") == [("revoke",)]          # sooner than an ordinary sync
     local.w.sync()
     assert "adm103" not in dict(local.web("SELECT username, role FROM staff_now"))
 

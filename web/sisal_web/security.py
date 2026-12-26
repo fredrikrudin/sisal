@@ -44,7 +44,7 @@ def headers(portal: str | None) -> dict[str, str]:
 # Addresses that take a picture, and so a larger request than the rest: at most 2 MB, sent as base64
 PICTURES = {"/api/settings/branding/logo", "/api/admin/photos"}
 # For machines: no cookie, so the checks for browsers do not apply. The value is the largest request
-MACHINES = {"/api/verify/": 4096, "/api/site/": 8192}
+MACHINES = {"/api/verify/": 4096, "/api/site/": 65536}
 PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
 ADMIN_ONLY = (*ADMIN_PREFIXES, "/api/site/")

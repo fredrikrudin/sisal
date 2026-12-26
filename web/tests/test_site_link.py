@@ -95,7 +95,7 @@ def test_the_whole_way_with_the_pretend_server(app, west, erik, karin):
     done = erik.get(f"/{a['id']}")
     assert done["state"] == "attached" and done["first"]["rights"] >= 1 and done["first"]["cards"] >= 1 and done["first"]["doors"] == 1
     row = next(s for s in erik.c.get("/api/settings").json()["sites"] if s["name"] == west)
-    assert (row["status"], row["node"], row["pending"]) == ("ok", "west-1", 0)
+    assert (row["status"], row["node"], row["pending"]) == ("online", "west-1", 0)
     assert "public_key" not in row and "held" not in row
     assert app.state.repo.seclog.verify()["ok"]
     assert [e["what"] for e in app.state.repo.audit if "site server" in e["what"]][-1] == "site server attached"
@@ -225,7 +225,7 @@ def test_machine_address_is_only_on_the_admin_host_and_limited(app, pub, west, e
     m = {**seal(p.key, "hello", {"node": "west-1", "code": "AAAABBBBCCCCDDDD"}), "public": base64.b64encode(p.public).decode()}
     assert pub.post("/api/site/v1/hello", json=m).status_code == 404
     machine = client(app, ADMIN)
-    assert machine.post("/api/site/v1/hello", json={**m, "message": "x" * 9000}).status_code == 413
+    assert machine.post("/api/site/v1/hello", json={**m, "message": "x" * 70_000}).status_code == 413
     codes = [machine.post("/api/site/v1/hello", json=m).status_code for _ in range(32)]
     assert codes[0] == 401 and codes[-1] == 429
 
