@@ -305,4 +305,4 @@ def seed(repo: DemoRepo) -> None:
     repo.save_quick_screen(erik_adm, None, "Reception", "Site North", ["adm-sara", "adm-nils", "adm-elin", "adm-amir", "adm-tove", "adm-karl"])
     # The doors to the common areas, which every guest may open. Last, so that the made-up history above has only the others
     repo.doors += [{"id": i, "name": f"{b} reception", "kind": "door", "zone": "Common areas", "place": f"Building {b}", "min_factors": 1, "max_offline_hours": 24, "status": "online"}
-                   for i, b in ((6, "A1"), (7, "B1"))]
+                   for i, b in ((8, "A1"), (9, "B1"))]
