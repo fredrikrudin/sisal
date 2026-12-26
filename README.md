@@ -89,6 +89,10 @@ flowchart TB
 | [`tools/sisal_release.py`](tools/sisal_release.py) | Builds, signs, checks and starts a release. [Read more](web/docs/RELEASES.md) |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
 
+### Security
+
+[SECURITY.md](SECURITY.md) explains how SISAL protects people, cards and access, how far each measure has come, and how to report a vulnerability.
+
 ### Security log (NIS2)
 
 SISAL logs sign-ins, refused attempts, changes, use of admin rights and look-ups of personal data. No function can change an entry, a hash chain shows tampering, and an encrypted copy goes to another server at once. You set how long the log is kept. [Security log](web/docs/SECURITY_LOG.md) explains it, with the rules it follows and what the servers and the network must log themselves.
