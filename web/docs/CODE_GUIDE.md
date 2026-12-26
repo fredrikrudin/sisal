@@ -77,6 +77,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `quick.py` | `QuickRules`, part of `DemoRepo`: the quick login screens and who is on them. `QuickCodes`: the QR codes, in memory |
 | `repo.py` | `DemoRepo`: data model and business rules |
 | `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
+| `site_offline.py` | `SiteOffline`, part of `DemoRepo`, in front of `SiteLink`: the state of each site server, the alarms, stopped cards that a site does not know about, and coming back |
 | `schedule.py` | `ScheduleRules`, part of `DemoRepo`: the issuing schedule, its bookings and when an invitation may be sent |
 | `seed.py` | Sample data and the demo accounts |
 | `crypto.py` | Field encryption and blind index, compatible with `tools/sisal_keys.py` |

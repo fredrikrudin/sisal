@@ -149,6 +149,15 @@ def test_who_sees_what(app, maja, erik):
     assert "public_key" not in erik.c.get("/api/admin/site-status").text and '"held"' not in erik.c.get("/api/admin/site-status").text
 
 
+def test_the_open_page_is_no_activity(app, maja):
+    s = next(iter(x for x in app.state.sessions._s.values() if x.account_id == app.state.repo.account_by_username("adm-maja").id))
+    before = s.seen
+    status(maja)
+    assert s.seen == before
+    maja.c.get("/api/admin/dashboard")
+    assert s.seen > before
+
+
 # ------------------------------------------------------------------ coming back
 def test_stops_made_at_the_site(app, maja):
     r, p, c = app.state.repo, south(app), card_of(app, "Lisa Berg")

@@ -11,7 +11,7 @@ SCRIPTS = {p.stem for p in DB.glob("*.sql")}
 
 def test_every_script_is_in_the_run_order():
     assert len(ORDER) == len(set(ORDER))
-    assert set(ORDER) == SCRIPTS - {"site_database"}          # each site's own database
+    assert set(ORDER) == SCRIPTS - {"site_database", "site_offline_local"}          # each site's own database
 
 
 def test_every_script_has_a_document():

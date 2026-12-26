@@ -65,6 +65,7 @@ def templates():
             fill(con)
         with connect(site) as con:
             run_script(con, DB / "site_database.sql")
+            run_script(con, DB / "site_offline_local.sql")
         yield central, site
         for name in (central, site):
             server.execute(f"DROP DATABASE {name} WITH (FORCE)")

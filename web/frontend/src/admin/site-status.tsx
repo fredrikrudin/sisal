@@ -8,7 +8,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { fmtTime, useApi } from "@/lib/use-api"
+import { confirmWithPasskey } from "@/lib/webauthn"
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
 import { Field, FormDialog } from "./sites"
 
@@ -53,7 +55,7 @@ export function StillOpen({ items, onChanged }: { items: OpenAt[]; onChanged: ()
           <strong className="block">{x.told ? `Card ${x.card_no} is noted as stopped at ${x.site}` : `Card ${x.card_no} can still open doors at ${x.site}`}</strong>
           {x.told ? <span>Noted by {x.told.by}, {fmtTime(x.told.at)}. The site confirms it when it is back.</span> : (
             <>
-              <span>{x.site} has no contact, so it does not know that the card is stopped. Doors: {x.doors.join(", ")}. It ends by itself {fmtTime(x.until)} at the latest. Call the site and ask the guard to stop the card there.</span>
+              <span className="block">{x.site} has no contact, so it does not know that the card is stopped. Doors: {x.doors.join(", ")}. It ends by itself {fmtTime(x.until)} at the latest. Call the site and ask the guard to stop the card there.</span>
               <Button size="sm" variant="outline" className="text-foreground mt-2" onClick={() => void told(x)}><Check /> The guard has stopped it</Button>
             </>
           )}
@@ -97,11 +99,15 @@ function OutageDialog({ site, onClose, onDone }: { site: string; onClose: () => 
 
 /** Let a server in that was away for more than 30 days. */
 function LetInDialog({ site, onClose, onDone }: { site: string; onClose: () => void; onDone: () => Promise<unknown> }) {
+  const { refresh } = useAuth()
   const [reason, setReason] = useState("")
   return (
     <FormDialog title={`Let the server at ${site} in again`} label="Let it in" onClose={onClose} ok={reason.trim().length >= 5}
       description="A server that has been away for long can have been moved, copied or stolen. Make sure that it stands where it should, and that nobody else has used it."
-      save={async () => { await api.post("/api/settings/site-let-in", { site, reason }); await onDone() }}>
+      save={async () => {
+        if (!(await refresh()).mfa?.fresh) await confirmWithPasskey()
+        await api.post("/api/settings/site-let-in", { site, reason }); await onDone()
+      }}>
       <Field id="lreason" label="How do you know?" value={reason} onChange={setReason} max={200} placeholder="Checked on site together with the guard" />
     </FormDialog>
   )
