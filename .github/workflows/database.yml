@@ -3,10 +3,10 @@ name: Database scripts
 # Runs every script in db/ in the documented order on an empty PostgreSQL, and checks the rules in them. See db/tests/README.md.
 on:
   pull_request:
-    paths: ["db/**", "web/sisal_web/backup*.py", ".github/workflows/database.yml"]
+    paths: ["db/**", "web/sisal_web/**", "web/sisal_siteadmin/**", "web/requirements*.txt", ".github/workflows/database.yml"]
   push:
     branches: [main]
-    paths: ["db/**", "web/sisal_web/backup*.py", ".github/workflows/database.yml"]
+    paths: ["db/**", "web/sisal_web/**", "web/sisal_siteadmin/**", "web/requirements*.txt", ".github/workflows/database.yml"]
   workflow_dispatch:
 
 permissions:

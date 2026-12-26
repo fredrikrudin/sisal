@@ -95,7 +95,7 @@ export function Overview({ admin }: { admin: boolean }) {
           ) : <Empty>No rights here yet, so no door opens.</Empty>}
         </Section>
       </div>
-      <p className="text-muted-foreground mt-6 text-sm">New cards and new access are made in central SISAL. Here you can <Link className="underline" to="/card">check a card and stop it</Link>.</p>
+      <p className="text-muted-foreground mt-6 text-sm">New cards and new access are made in central SISAL. Here you can <Link className="underline" to="/card">check a card and stop it</Link>, and give a visitor <Link className="underline" to="/visitors">a card for a day</Link> while the site is offline.</p>
     </>
   )
 }

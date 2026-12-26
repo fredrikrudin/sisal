@@ -19,7 +19,6 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -80,7 +79,6 @@ def app(settings: Settings | None = None) -> FastAPI:
             pool.wait(timeout=15)
             with pool.connection() as c:
                 _check_login(c)
-                c.row_factory = dict_row
             a.state.db = pool
             yield
 

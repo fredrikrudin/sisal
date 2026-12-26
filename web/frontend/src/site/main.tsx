@@ -4,7 +4,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
-import { Ban, DoorOpen, LayoutDashboard, ScanLine, ScrollText, Users } from "lucide-react"
+import { Ban, DoorOpen, LayoutDashboard, ScanLine, ScrollText, UserPlus, Users } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -14,6 +14,7 @@ import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { CardPage, StopsPage } from "./cards"
 import { DoorLog, Overview, StaffLog, StaffPage } from "./pages"
+import { VisitorsPage } from "./visitors"
 
 /** Issuers see the status, look up cards and stop them. The logs, and lifting a stop, are for admins. */
 function App() {
@@ -25,6 +26,7 @@ function App() {
     { to: "/", label: "Overview", icon: <LayoutDashboard /> },
     { to: "/card", label: "Check a card", icon: <ScanLine /> },
     { to: "/stops", label: "Stopped here", icon: <Ban /> },
+    { to: "/visitors", label: "Visitor cards", icon: <UserPlus /> },
     ...(admin ? [
       { to: "/doors", label: "Door log", icon: <DoorOpen /> },
       { to: "/log", label: "Staff log", icon: <ScrollText /> },
@@ -37,6 +39,7 @@ function App() {
         <Route path="/" element={<Overview admin={admin} />} />
         <Route path="/card" element={<CardPage admin={admin} />} />
         <Route path="/stops" element={<StopsPage admin={admin} />} />
+        <Route path="/visitors" element={<VisitorsPage />} />
         {admin && <Route path="/doors" element={<DoorLog />} />}
         {admin && <Route path="/log" element={<StaffLog />} />}
         {admin && <Route path="/staff" element={<StaffPage />} />}

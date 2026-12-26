@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import {
-  Archive, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode } from "lucide-react"
+  Archive, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, UserRoundSearch } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -35,6 +35,7 @@ import { SecurityDashboard } from "./secdash"
 import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
 import { SecurityLog } from "./security-log"
 import { SecurityReports } from "./security-reports"
+import { OfflineVisits } from "./offline-visits"
 import { SiteStatusPage } from "./site-status"
 import { DirectoriesPage } from "./directories-page"
 import { BackupPage } from "./backup"
@@ -83,6 +84,7 @@ function App() {
       { to: "/admin/secdash", label: "Security dashboard", icon: <ShieldHalf /> },
       { to: "/admin/reports", label: "Security reports", icon: <ShieldAlert /> },
       { to: "/admin/site-status", label: "Site servers", icon: <Cable /> },
+      { to: "/admin/offline-visits", label: "Offline visits", icon: <UserRoundSearch /> },
       { to: "/admin/log", label: "Security log", icon: <ScrollText /> },
     ] },
   ]
@@ -128,6 +130,7 @@ function App() {
         {!issuer && <Route path="/admin/log" element={<SecurityLog />} />}
         {!issuer && <Route path="/admin/reports" element={<SecurityReports />} />}
         {!issuer && <Route path="/admin/site-status" element={<SiteStatusPage />} />}
+        {!issuer && <Route path="/admin/offline-visits" element={<OfflineVisits />} />}
         <Route path="/admin/account" element={<SecurityPage />} />
         <Route path="/admin/agreements" element={<AgreementsPage />} />
         <Route path="/admin/about" element={<AboutPage />} />

@@ -17,7 +17,7 @@ import { doorAnswer } from "./words"
 /** The answer from POST /api/site/card. */
 type Found = {
   card_ref: string; card_no: string; valid_from: string | null; valid_to: string | null; mine: boolean
-  state: "active" | "card_stopped" | "person_stopped" | "ended" | "not_yet" | "expired"
+  state: "active" | "card_stopped" | "person_stopped" | "ended" | "not_yet" | "expired" | "visitor" | "visitor_unused"
   used: { event_at: string; result: string; door: string }[]
 }
 type Stop = { kind: "card" | "person"; ref: string; cards: string; reason: string; made_by: string; blocked_at: string }
@@ -31,6 +31,8 @@ const STATE: Record<Found["state"], [title: string, text: string]> = {
   ended: ["Not active", "The card is no longer in use. Do not let the person in with it."],
   not_yet: ["Not active", "The card is not valid yet."],
   expired: ["Not active", "The card has expired."],
+  visitor: ["Visitor", "A visitor has this card. It opens common areas only. To stop it, end the visit under Visitor cards."],
+  visitor_unused: ["Not active", "A visitor card that nobody should have now. Take it back."],
 }
 
 /** Asks for a reason, and does it. do() throws to show an error and keep the dialog open. */
@@ -86,7 +88,7 @@ export function CardPage({ admin }: { admin: boolean }) {
     return () => clearTimeout(t)
   }, [found, asking])
 
-  const ok = found?.state === "active"
+  const ok = found?.state === "active", visitor = found?.state.startsWith("visitor")
   return (
     <>
       <PageHeader title="Check a card" description="Works without contact with central SISAL. Every look-up is logged." />
@@ -98,12 +100,12 @@ export function CardPage({ admin }: { admin: boolean }) {
       <div className="max-w-3xl"><ErrorNote message={error} /></div>
       {found && (
         <section aria-label="Answer" className="grid max-w-3xl gap-4">
-          <div role="status" className="rounded-lg px-6 py-5 text-white" style={{ background: ok ? "#14693c" : "#a81e1e" }}>
+          <div role="status" className="rounded-lg px-6 py-5 text-white" style={{ background: ok || found.state === "visitor" ? "#14693c" : "#a81e1e" }}>
             <div className="text-4xl font-bold">{STATE[found.state][0]}</div>
             <div className="mt-1 text-base">{STATE[found.state][1]}</div>
           </div>
           <Section title={`Card ${found.card_no}`} description={found.valid_to ? `Valid to ${fmtDate(found.valid_to)}` : undefined}
-            action={found.mine ? <span className="text-muted-foreground text-sm">Your own card</span> : (
+            action={visitor ? undefined : found.mine ? <span className="text-muted-foreground text-sm">Your own card</span> : (
               <div className="flex flex-wrap justify-end gap-2">
                 {(ok || found.state === "person_stopped") && <Button variant="destructive" onClick={() => setAsking("card")}><Ban /> Stop card</Button>}
                 {admin && (ok || found.state === "card_stopped") && <Button variant="outline" onClick={() => setAsking("person")}><UserX /> Stop holder</Button>}
