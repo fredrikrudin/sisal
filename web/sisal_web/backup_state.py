@@ -25,6 +25,7 @@ from datetime import date, datetime, time, timedelta
 from .backup_file import BackupError
 from .branding import Logo
 from .crypto import DataKey
+from .quick import QuickScreen
 from .repo import (Account, Card, DemoRepo, Enrolment, Event, Org, Passkey, Person, Photo, Request, Right, VerifyClient, Visit, now)
 from .schedule import Booking, Schedule
 from .sites import SECOND
@@ -35,7 +36,7 @@ SCOPES = ("full", "settings")
 # ------------------------------------------------------------------ what belongs where
 SETTINGS = {"locations", "zone_list", "doors", "groups", "designs", "card_zones", "card_text", "branding", "logo", "providers", "sites",
             "site_policy", "site_policy_org", "own_directory", "smtp", "site_smtp", "reply_mail", "dashboard_prefs", "dashboard_defaults",
-            "permit_schemes", "issuer_zones", "policy", "verify_clients"}
+            "permit_schemes", "issuer_zones", "policy", "verify_clients", "quick_screens"}
 ACCOUNTS = {"accounts", "admin_rights"}
 DATA = {"people", "cards", "photos", "rights", "requests", "visits", "orgs", "schedules", "permit_clearances", "directory_links", "security_reports"}
 # What has happened. In every full backup, but a restore in the running system never turns it back
@@ -49,7 +50,7 @@ NOT_SAVED = {"keys", "seclog", "scan_base", "staff_base", "reply_skip", "reply_s
 # Lists that other data points into, and what tells their rows apart. What was added after the backup stays
 STRUCTURE = {"locations": "id", "doors": "id", "groups": "id", "designs": "id", "providers": "id", "sites": "id", "zone_list": "name", "card_zones": "letter"}
 
-TYPES = {c.__name__: c for c in (Account, Passkey, Person, Photo, Enrolment, VerifyClient, Card, Right, Request, Visit, Event, Org, Booking, Schedule, Logo)}
+TYPES = {c.__name__: c for c in (Account, Passkey, Person, Photo, Enrolment, VerifyClient, Card, Right, Request, Visit, Event, Org, Booking, Schedule, Logo, QuickScreen)}
 
 
 # ------------------------------------------------------------------ to and from JSON
@@ -98,6 +99,8 @@ def decode(x):
 def saved(repo, scope: str) -> dict:
     """The attributes that a backup of this kind has, by name."""
     every = {k: v for k, v in vars(repo).items() if k not in NOT_SAVED and not k.startswith("_")}
+    # Which computer a quick login screen is connected to is left out, or a stolen one could show the names and make codes again
+    every["quick_screens"] = [dataclasses.replace(q, token_hash=None, connected_at=None) for q in repo.quick_screens]
     if scope == "full":
         return every
     accounts = {i: a for i, a in repo.accounts.items() if a.provider is None}
@@ -164,7 +167,7 @@ def plan(repo, state: dict, accounts_too: bool) -> tuple[dict, dict]:
     """Work out a restore without changing anything. Returns the new attributes, for commit(), and a summary for the admins.
 
     Stays as it is now: blocks, cards that have ended or are held, access that ended earlier, revoked keys and clearances, answers
-    about consent, visits, guests whose details were deleted, a second approver that is on, and everything in HISTORY.
+    about consent, visits, which computers are connected as quick login screens, guests whose details were deleted, a second approver that is on, and everything in HISTORY.
 
     Accounts keep the sign-in methods and admin rights they have now, or a passkey removed after a theft would work again.
     accounts_too puts those back as well. An account made after the backup always stays, so nobody is locked out."""
@@ -182,6 +185,10 @@ def plan(repo, state: dict, accounts_too: bool) -> tuple[dict, dict]:
         if v.id in revoked and not v.revoked_at:
             v.revoked_at = revoked[v.id].revoked_at
             s["kept_stopped"] += 1
+    screens = {q.id: q for q in repo.quick_screens}
+    for q in new.setdefault("quick_screens", []):  # a backup from before the screens has none
+        there = screens.get(q.id)
+        q.token_hash, q.connected_at = (there.token_hash, there.connected_at) if there else (None, None)
     if full:
         for k in HISTORY:
             new[k] = old[k]
@@ -192,6 +199,8 @@ def plan(repo, state: dict, accounts_too: bool) -> tuple[dict, dict]:
             new[k] = new[k] + [x for x in old[k] if x[key] not in there]
         there = {v.id for v in new["verify_clients"]}
         new["verify_clients"] += [v for v in repo.verify_clients if v.id not in there]
+        there = {q.id for q in new["quick_screens"]}
+        new["quick_screens"] += [q for q in repo.quick_screens if q.id not in there]
         new["permit_schemes"] = {**repo.permit_schemes, **new["permit_schemes"]}
         # Only people and companies that are missing are added; the others are not settings
         new["people"], new["orgs"] = {**new["people"], **repo.people}, {**new["orgs"], **repo.orgs}

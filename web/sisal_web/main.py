@@ -19,12 +19,13 @@ from . import auth, backup_file, backup_state, integrity, replies
 from .config import Settings
 from .crypto import KeyRing
 from .repo import DemoRepo
+from .quick import QuickCodes
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
 from .site_link import PackageSigner
-from .site_pretend import sync_all
-from .views import admin, backup, branding, consent, customer, scan, schedule, settings as settings_view, site_link, user, verify
+from .site_pretend import start_demo, sync_all
+from .views import admin, backup, branding, consent, customer, quick, scan, schedule, settings as settings_view, site_link, site_offline, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -43,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Run the hourly jobs and the copy of the security log for as long as the app runs."""
         app.state.repo.log("system", "SISAL started", s.mode, category="system")
         app.state.log_copy.start()
-        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app)), asyncio.create_task(_back_up(app)), asyncio.create_task(_sync_pretend(app))]
+        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app)), asyncio.create_task(_back_up(app)), asyncio.create_task(_sync_pretend(app)), asyncio.create_task(_watch_sites(app))]
         yield
         for job in jobs:
             job.cancel()
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)  # no public API docs
     app.state.settings = s
     app.state.sessions = SessionStore()
+    app.state.quick = QuickCodes()
     app.state.limiter = RateLimiter(s.login_attempts_per_15min, 15 * 60)
     app.state.scan_limiter = RateLimiter(30, 60)        # card checks per IP and minute
     app.state.verify_limiter = RateLimiter(600, 60)     # per verification client and minute
@@ -81,6 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.repo.packages = PackageSigner.from_files(s.node, s.package_key_base, s.package_root_file, os.environ.get("SISAL_KEY_PASS", "").encode()) \
         if s.package_key_base else PackageSigner.for_demo()
     app.state.pretend = {}                         # demo: attach id -> PretendSite
+    if s.mode == "demo" and not s.restore_file:
+        start_demo(app.state.repo, app.state.pretend)
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     if s.release_dir:
@@ -88,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.guard = integrity.Guard(app.state.repo, s.release_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, site_link.router, site_link.machine, scan.router, consent.router, branding.public, branding.setup, verify.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, site_link.router, site_link.machine, site_offline.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
@@ -157,6 +161,16 @@ async def _back_up(app: FastAPI) -> None:
                 await asyncio.to_thread(repo.make_backup, scope)
         except Exception:
             log.exception("The scheduled backup failed")
+
+
+async def _watch_sites(app: FastAPI) -> None:
+    """Every minute: notice sites that are lost or back (site_offline.py)."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await asyncio.to_thread(app.state.repo.watch_sites)
+        except Exception:
+            log.exception("The site servers could not be watched")
 
 
 async def _sync_pretend(app: FastAPI) -> None:

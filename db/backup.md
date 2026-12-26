@@ -82,7 +82,7 @@ cd /opt/sisal-web && .venv/bin/python -m sisal_web.backup_db restore /var/backup
 
 On a new server, first create the roles (`app_user`, `app_admin`, `app_sync`, `app_scan`, `app_api`, `app_backup` and the logins). A backup of one database does not have them.
 
-> **Old data opens doors.** Cards, blocks and admin rights are as they were when the backup was made. Before anyone uses the database, go through the copy of the security log on the log server from that time on, and end or block again what was stopped since. The restore in the web app does this by itself, this one does not.
+> **Old data opens doors.** Cards, blocks and admin rights are as they were when the backup was made. Before anyone uses the database, go through the copy of the security log on the log server from that time on, and end or block again what was stopped since. Disconnect the [quick login screens](quick_login.md) and connect them again, since a computer that was connected then would be connected now. The restore in the web app does this by itself, this one does not.
 
 ## Good to know
 

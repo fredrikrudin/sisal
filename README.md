@@ -24,6 +24,7 @@ The web demo shows all of this with sample data. The real database is not connec
 - **Organisation agreements:** a company accepts GDPR and NIS2 terms once for all its people, also those added later. [Read more](web/README.md#agreement-for-a-whole-organisation).
 - **Several sites:** one installation, where each site has its own admins, approvals, zones and settings, or uses the default. [Read more](web/README.md#sites).
 - **Partner companies:** register their staff and order access, but never grant it.
+- **Shared computers:** several people signed in at once, switching with their own second factor, and a quick login screen where up to six issuers scan the QR code beside their name. [Read more](web/README.md#switching-user-and-quick-login).
 - **Follow-up:** approvals, security reports and a dashboard per role.
 - **Security log (NIS2):** sign-ins, refused requests, changes and look-ups, protected against tampering and kept as long as you choose. [Read more](web/docs/SECURITY_LOG.md).
 - **Protection against tampering:** a signed, read-only container, and an alarm to every admin if a page or the code has been changed. [Read more](web/docs/RELEASES.md).
@@ -88,6 +89,10 @@ flowchart TB
 | [`tools/sisal_release.py`](tools/sisal_release.py) | Builds, signs, checks and starts a release. [Read more](web/docs/RELEASES.md) |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
 
+### Security
+
+[SECURITY.md](SECURITY.md) explains how SISAL protects people, cards and access, how far each measure has come, and how to report a vulnerability.
+
 ### Security log (NIS2)
 
 SISAL logs sign-ins, refused attempts, changes, use of admin rights and look-ups of personal data. No function can change an entry, a hash chain shows tampering, and an encrypted copy goes to another server at once. You set how long the log is kept. [Security log](web/docs/SECURITY_LOG.md) explains it, with the rules it follows and what the servers and the network must log themselves.
@@ -106,7 +111,7 @@ Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The 
 6. `id06_data.sql`: ID06 information
 7. `data_access_rights.sql`: rights to the data itself (row-level security)
 8. `access_groups_and_site_sync.sql`: access groups, labels, blocks, site sync
-9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `backup.sql`, `release_integrity.sql`
+9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `quick_login.sql`, `backup.sql`, `release_integrity.sql`
 
 `site_database.sql` runs in each site's own database.
 
