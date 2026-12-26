@@ -14,6 +14,7 @@ import { Empty, ErrorNote, Loading, PageHeader, StatusBadge } from "@/shared/bit
 import { ConsentBox, type CardConsent } from "./consent"
 import { IdDocumentChoice, IdScanCheck, useIdDocument } from "./id-document"
 import { CardPicture, PicturesToReview, type Photo } from "./photo"
+import { StillOpen, type OpenAt } from "./site-status"
 import { VisitFacts, type Visit } from "./visit"
 import { CardPreview, PrintJob, type CardLayout } from "@/shared/id-card"
 
@@ -24,6 +25,7 @@ export type AdminCard = {
   visit: Visit | null                  // guests only
   photo: Photo | null; stored_photo: string | null      // stored_photo only next to a new picture, to compare with
   may_change_photo: boolean
+  open_at: OpenAt[]                    // where it still opens doors though it is stopped
   note: string | null; held: boolean; report: { id: number; status: string } | null
 } & CardConsent
 
@@ -40,7 +42,7 @@ function StopCard({ card: c, onStop, onKeep }: { card: AdminCard; onStop: (reaso
     <Alert variant="destructive"><Ban /><AlertDescription>
       <strong>{inUse ? "Stop this card?" : "Cancel this card?"}</strong>
       <span>
-        {inUse ? "It stops working at every door at once. " : "It can no longer be printed or handed over. "}
+        {inUse ? "It stops working at once, at every site that has contact with SISAL. " : "It can no longer be printed or handed over. "}
         {c.status === "produced" && "Destroy the printed card. "}
         This cannot be undone. No new card is ordered.
       </span>
@@ -98,6 +100,7 @@ export function CardDialog({ cardId, onClose, onChanged }: { cardId: number | nu
                   {c.note && <span className="block whitespace-pre-wrap">Issuer's note: {c.note}</span>}
                 </AlertDescription></Alert>
               )}
+              <StillOpen items={c.open_at} onChanged={() => void reload()} />
               {c.visit && <VisitFacts visit={c.visit} />}
               <CardPreview layout={c.layout} />
               <CardPicture card={c} onChanged={async () => { await reload(); onChanged?.() }} />

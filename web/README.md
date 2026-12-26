@@ -360,6 +360,32 @@ Demo: sign in as `adm-maja` for Site South, and as `adm-erik` for every site.
 |---|---|
 | ![Add a zone](docs/screenshots/130-add-zone.png) | ![Only the access at this site is shown](docs/screenshots/133-visitor-from-another-site.png) |
 
+### When a site loses contact
+
+Each site has a server of its own that calls SISAL every ten seconds. Without contact its doors go on working with the latest signed package, but only for a limited time. **Site servers** in the menu shows how each site is doing.
+
+| | |
+|---|---|
+| **The doors** | Each works until its offline limit, counted from when SISAL made the latest package: 24 hours, or 1 hour for high security (Settings > Doors). Then it stays locked for every card until the site is back |
+| **A stopped card** | The site cannot know that it is stopped, so **it can go on opening doors there until the offline limit at most**. SISAL says at once which doors and until when. Call the site: the guard stops the card there, and you note that it is done |
+| **The alarm** | No contact for 15 minutes, for 4 hours, or a stopped card that can still open doors: a failed entry in the [security log](#security-log-nis2) and so on the log server, once each. There is no e-mail yet |
+| **A planned outage** | Up to 72 hours without the alarm about the site. Doors and stopped cards are as always |
+| **Back again** | The site gets one package with everything as it is now, never old changes one by one. Until then it tries after 10, 20, 40, 80 and then every 120 seconds |
+| **Gone for more than 30 days** | The server gets nothing until an admin of every site lets it in, since it can have been moved, copied or stolen |
+| **Stops at the site** | What the guard stops there counts only there. SISAL shows it, and an admin decides about the card |
+
+If somebody turns back the clock of a site server to keep old access alive, every door there answers `clock_wrong` and stays locked.
+
+| A site without contact | Where the card is stopped |
+|---|---|
+| ![Site servers](docs/screenshots/215-site-offline.png) | ![The card can still open doors](docs/screenshots/216-stopped-card-still-open.png) |
+
+| The overview | Back again |
+|---|---|
+| ![Warning on the overview](docs/screenshots/217-overview-site-offline.png) | ![Site servers, all in contact](docs/screenshots/218-site-back.png) |
+
+Demo: Site South starts without contact. Stop Omar Haddad's card, and look under **Site servers**, where you can also put the cable back. The demo's site servers are pretend ones inside the web app. The real program, `tools/sisal_site.py`, follows the same rules with a real PostgreSQL. Rules: `sisal_web/site_offline.py`, and for the databases [`site_offline.sql`](../db/site_offline.md) and [`site_offline_local.sql`](../db/site_offline_local.md).
+
 ## Issuer role (guard or helpdesk)
 
 An **issuer** is an admin account with a narrower role, for a guard or the helpdesk at one site. It signs in with a passkey like every admin.
@@ -872,7 +898,7 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
 2. **Shared session store.** Sessions, and the codes on the quick login screens, are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
-4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
+4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log. The same goes for the alarm about a site without contact.
 5. **OAuth for the consent mailbox**, so that Microsoft 365 can be used, and consent by SMS.
 6. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
 7. **Backup page for PostgreSQL.** The full backup of the database works with `backup_db.py`. The page, and the separate backup of settings and accounts, need `PgRepo`.
