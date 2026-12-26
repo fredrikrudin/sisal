@@ -52,6 +52,8 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/admin/…` | admin | `admin_caller` | All admins, issuers included. The repo limits everyone to their own sites |
 | `/api/admin/…` (overview, blocks, personnummer, log, reports, clearances, directory links) | admin | `full_admin_caller` | Admins who are not issuers |
 | `/api/settings/…` | admin | `settings_caller` | Admins with the setup right |
+| `/api/settings/site-servers/…` | admin | `settings_caller`, and the repo asks for every site | Attaching a site server. Starting and approving need a fresh passkey |
+| `/api/site/v1/…` | admin | the signature of the message | The program on a site server |
 | `/api/branding` | both | none | Anyone: the sign-in page shows the logo |
 | `/api/verify/v1/…` | both | `verify_client` | Systems with a key |
 | `/api/verify/v1/guests`, `/vehicle` | both | `guest_client` | Systems whose key has the scope `guests` |
@@ -97,10 +99,13 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `backup_file.py` | The encrypted and signed file, and the keys that come from the recovery key |
 | `backup_state.py` | What each kind of backup has, and what a restore leaves as it is |
 | `backup_db.py` | Program for backup and restore of PostgreSQL |
+| `site_link.py` | `SiteLink`, part of `DemoRepo`: attaching a site server, its checks, and the signed packages. `PackageSigner`: the certificate that signs them |
+| `site_script.py`, `site_setup.sh` | Fills in the set-up script for one server |
+| `site_pretend.py` | Demo only: plays a site server when there is none |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
-`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
+`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_site.py` runs on the server at a site ([SITE_SERVER.md](SITE_SERVER.md)). `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
 
 ## Conventions
 
@@ -120,6 +125,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
 - **Log** every change with `repo.log()`, and refusals with `result="denied"`. `EdgeMiddleware` adds the IP address, and logs refused requests, look-ups listed in `READS` and admin changes that the repo did not log. A new page that shows personal data needs a line in `READS` ([SECURITY_LOG.md](SECURITY_LOG.md)). A full personnummer is read only through `read_pnr()`, which needs a reason.
 - **Backup:** a new attribute with data on `DemoRepo` goes in one of the groups in `backup_state.py`, and a new dataclass in its `TYPES`. Anything that can be stopped or withdrawn must stay so after a restore: see `_keep_stopped()`. Federated sign-in must set `Account.provider`.
+- **Site servers:** a view gets a site's message only through `opened()`, which checks the signature, the time and that it has not been used before. What a site gets is decided in `build_package()`: references only, never a name. A new file for the site goes in `FILES` in `site_script.py` and in the `Dockerfile`. `lines()`, `site_digest()` and `site_report()` must write the rows the same way.
 - **Secrets shown once** (enrolment codes, verification keys) are stored only as hashes.
 - **Documentation:** a docstring on every module, class and function, and a comment where the reason is not obvious. Every `.sql` file has a `.md` with the same name.
 

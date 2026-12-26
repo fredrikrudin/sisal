@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 32")]
+  central[("Central database<br/>scripts 1 to 34")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -152,6 +152,7 @@ Read the **last** version. The first one is no longer in use.
 
 | Object | First in | In use from |
 |---|---|---|
+| `add_site()` | 9 | 34 site_attach, which closes it for the applications |
 | `log_change()` | 1 | 5 holder_identities |
 | `log_access()` | 1 | 2 locations_and_access_points |
 | `has_access()` | 2 | 8 access_groups_and_site_sync |

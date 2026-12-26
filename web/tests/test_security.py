@@ -1061,6 +1061,7 @@ def test_database_smtp_and_install_check(app):
     chk = c.get("/api/settings/install-check").json()
     ids = {x["id"]: x["status"] for x in chk["checks"]}
     assert ids["mode"] == "warn" and ids["hosts"] == "pass" and ids["keys"] == "warn" and ids["demo-secrets"] == "warn"
+    assert ids["packages"] == "warn"                                  # a certificate made at the start
     assert set(chk["summary"]) == {"pass", "warn", "fail", "info"}
     ic, ih = _issuer(app)
     assert ic.get("/api/settings/install-check").status_code == 403
