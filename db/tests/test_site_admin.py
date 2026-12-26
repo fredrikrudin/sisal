@@ -66,7 +66,7 @@ def test_a_right_that_ends_while_offline_ends_here_too(local, refused):
 
 def test_the_package_has_no_names_and_labels_the_doors(local):
     p = local.w.job("SELECT fetch_package(1,0,1)")[0][0]
-    assert set(p["site_admin"]) == {"staff", "doors", "cards"}
+    assert set(p["site_admin"]) == {"staff", "doors", "cards", "visitors"}
     assert [c["card_no"] for c in p["site_admin"]["cards"]] == [f"C{local.card}"]
     assert set(p["site_admin"]["cards"][0]) == {"ref", "card_no", "qr_ref"}
     assert "door 1" in [d["name"] for d in p["site_admin"]["doors"]] and "door 3" not in [d["name"] for d in p["site_admin"]["doors"]]

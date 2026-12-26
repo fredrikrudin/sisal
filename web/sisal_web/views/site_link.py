@@ -5,6 +5,7 @@
     POST /api/site/v1/state     how far the approval has come
     POST /api/site/v1/package   a signed package with what is new. Only after the approval
     POST /api/site/v1/synced    what the site has now, to compare
+    POST /api/site/v1/visits    visitor cards that it handed out while it could not reach SISAL
 
 Every message is text signed with the server's own key (site_link.py), so there is no cookie and no bearer key to steal. Admin host
 only, like the rest of what is for the internal network. Starting and approving need a passkey proven in the last five minutes."""
@@ -171,3 +172,9 @@ def package(body: MessageIn, request: Request):
 def synced(body: MessageIn, request: Request):
     """The site shows what it has."""
     return _answer(request, lambda r: r.site_synced(body.message, body.signature))
+
+
+@machine.post("/visits")
+def visits(body: MessageIn, request: Request):
+    """Visitor cards that the site handed out while it could not reach SISAL (site_visits.py)."""
+    return _answer(request, lambda r: r.take_visits(body.message, body.signature))

@@ -33,7 +33,7 @@ MESSAGE = b"SISAL-SITE-V1\x00"         # a signature made for something else can
 EVERY = 10                             # seconds between the rounds of `run`
 UNKNOWN = "00000000-0000-4000-8000-000000000000"      # a door and a card that do not exist, for the test
 SCRIPTS = (("site_config", "site_database.sql"), ("site_contact", "site_offline_local.sql"),
-           ("staff", "site_admin.sql"))                       # what each script creates, in the order they must run
+           ("staff", "site_admin.sql"), ("visit", "site_visitors.sql"))      # what each script creates, in the order they must run
 LOCK = 4713                            # only one program at a time may sync a database
 MARK = {"pass": "OK  ", "warn": "NOTE", "fail": "FAIL"}
 
@@ -239,9 +239,20 @@ class Site:
                         raise
             con.execute("UPDATE site_link SET last_ok = now(), last_error = NULL")
             con.execute("SELECT contact_ok()")
+            self.send_visits(con)
             return r
         finally:
             con.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
+
+    def send_visits(self, con) -> None:
+        """Tell SISAL which visitor cards were handed out while it could not be reached (site_visitors.sql). They are marked as sent only
+        after the answer. A refusal does not stop the sync: they stay here, and the admin site shows that they wait."""
+        try:
+            while visits := con.execute("SELECT visits_to_send()").fetchone()[0]:
+                self.call("visits", {"visits": visits})
+                con.execute("SELECT visits_sent(%s)", (json.dumps(visits),))
+        except (Refused, OSError) as e:
+            print(f"The visits could not be sent: {e}", file=sys.stderr, flush=True)
 
     def failed(self, error: Exception, con=None) -> float:
         """After a round that failed: write it down, and say how many seconds to wait: a little longer each time, up to

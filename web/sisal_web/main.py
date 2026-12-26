@@ -25,7 +25,7 @@ from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
 from .site_link import PackageSigner
 from .site_pretend import start_demo, sync_all
-from .views import admin, backup, branding, consent, customer, quick, scan, schedule, settings as settings_view, site_link, site_offline, user, verify
+from .views import admin, backup, branding, consent, customer, quick, scan, schedule, settings as settings_view, site_link, site_offline, site_visits, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -92,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.guard = integrity.Guard(app.state.repo, s.release_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, site_link.router, site_link.machine, site_offline.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, site_link.router, site_link.machine, site_offline.router, site_visits.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
@@ -125,7 +125,7 @@ async def _clean_up(app: FastAPI) -> None:
     up, and check that the log is whole and that the pages and the code are those of the signed release.
     An error in one job does not stop the others, and the next hour tries again."""
     repo = app.state.repo
-    jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old issuing schedules could not be deleted", repo.delete_old_schedules), ("Old pictures could not be deleted", repo.delete_old_photos),
+    jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old offline visits could not be deleted", repo.delete_old_site_visits), ("Old issuing schedules could not be deleted", repo.delete_old_schedules), ("Old pictures could not be deleted", repo.delete_old_photos),
             ("Old log entries could not be deleted", repo.delete_old_log),
             ("Old references for consent by e-mail could not be deleted", repo.delete_old_reply_refs),
             ("Old backups could not be deleted", repo.delete_old_backups),

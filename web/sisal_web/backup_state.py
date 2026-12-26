@@ -40,7 +40,7 @@ SETTINGS = {"locations", "zone_list", "doors", "groups", "designs", "card_zones"
 ACCOUNTS = {"accounts", "admin_rights"}
 DATA = {"people", "cards", "photos", "rights", "requests", "visits", "orgs", "schedules", "permit_clearances", "directory_links", "security_reports"}
 # What has happened. In every full backup, but a restore in the running system never turns it back
-HISTORY = {"events", "scans", "sensitive_reads", "mail_log", "factor_events", "enrolments", "emergency_sessions", "org_agreements", "off_requests"}
+HISTORY = {"events", "scans", "sensitive_reads", "mail_log", "factor_events", "enrolments", "emergency_sessions", "org_agreements", "off_requests", "visitor_cards", "site_visits"}
 OWN = {"backup"}                          # the settings for backups. A restore in the running system leaves them
 # Not in a backup: they belong to this run of the server. The security log and the ids are saved in their own way
 NOT_SAVED = {"keys", "seclog", "scan_base", "staff_base", "reply_skip", "reply_status", "backup_dir", "backup_key_waiting", "backup_request",

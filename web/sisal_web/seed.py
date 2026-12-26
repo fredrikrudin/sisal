@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import random
+import secrets
+import uuid
 from datetime import time, timedelta
 
 from argon2 import PasswordHasher
@@ -90,9 +92,11 @@ def seed(repo: DemoRepo) -> None:
         {"id": 3, "name": "Plant room", "kind": "door", "zone": "Technical", "place": "Plant room", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
         {"id": 4, "name": "Garage A barrier", "kind": "barrier", "zone": "Parking", "place": "Garage A", "min_factors": 1, "max_offline_hours": 72, "status": "offline"},
         {"id": 5, "name": "B1 turnstile", "kind": "turnstile", "zone": "Office", "place": "Building B1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
+        {"id": 6, "name": "A1 reception", "kind": "door", "zone": "Common areas", "place": "Building A1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
+        {"id": 7, "name": "B1 reception", "kind": "door", "zone": "Common areas", "place": "Building B1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
     ]
     repo.groups = [
-        {"id": 1, "name": "Building A1, not server room", "include": ["Building A1"], "exclude": ["Server room 102"], "doors": 2, "site": "Site North"},
+        {"id": 1, "name": "Building A1, not server room", "include": ["Building A1"], "exclude": ["Server room 102"], "doors": 3, "site": "Site North"},
         {"id": 2, "name": "Blue parking", "include": ["type: parking", "label: blue"], "exclude": [], "doors": 1, "site": "Site North"},
         {"id": 3, "name": "Server room", "include": ["Building A1", "zone: High security"], "exclude": [], "doors": 1, "site": "Site North"},
     ]
@@ -117,6 +121,14 @@ def seed(repo: DemoRepo) -> None:
         {"id": 1, "name": "Site North", "node": "north-1", "last_sync": t - timedelta(minutes=2), "pending": 0, "status": "ok"},
         {"id": 2, "name": "Site South", "node": "south-1", "last_sync": t - timedelta(hours=3), "pending": 14, "status": "late"},
     ]
+    # Blank cards for when a site cannot reach SISAL, and a visit from the last time that Site North could not
+    repo.visitor_cards = [{"ref": str(uuid.uuid4()), "site": site, "card_no": f"V-{letter}0{i}", "qr_ref": secrets.token_hex(12).upper(), "added_by": "adm-erik",
+                           "added_at": t - timedelta(days=60), "retired_at": None} for site, letter in (("Site North", "N"), ("Site South", "S")) for i in (1, 2, 3)]
+    ref, start = str(uuid.uuid4()), t - timedelta(hours=26)
+    enc = lambda f, x: repo.keys.active.encrypt(x, f"site_visit.{f}_enc:{ref}")
+    repo.site_visits = [{"ref": ref, "site": "Site North", "card": repo.visitor_cards[0]["ref"], "card_no": "V-N01", "name_enc": enc("name", "Ulla Provsson"), "host_enc": enc("host", "Anna Lindqvist"),
+                         "key_id": repo.keys.active_id, "made_by": "adm-sara", "approved_by": "adm-karin", "from": start, "to": start + timedelta(hours=12), "ended": start + timedelta(hours=3),
+                         "returned": True, "received": start + timedelta(hours=5), "reviewed_by": None, "reviewed_at": None, "in_order": None, "note": None}]
 
     anna = repo.add_person("Anna Lindqvist", "19850412-2386", "employee", "Site North")
     erik = repo.add_person("Erik Holm", "19790101-1234", "employee", "Site North")

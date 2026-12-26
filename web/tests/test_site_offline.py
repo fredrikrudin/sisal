@@ -213,7 +213,7 @@ def test_the_real_site_works_offline_and_catches_up(app, west, erik, karin, real
         quiet(s, minutes=20)
         assert [x["doors"] for x in r.unreached(s)] == [["West entrance"]] and door() == "allow"
         # The guard stops it there
-        con.execute("INSERT INTO local_card_block (card_ref, reason) VALUES (%s,'phone call')", (c.credential_ref,))
+        con.execute("INSERT INTO local_card_block (card_ref, reason, made_by) VALUES (%s,'phone call','guard')", (c.credential_ref,))
         assert door() == "card_blocked"
         con.execute("DELETE FROM local_card_block")
         # A clock that is turned back does not keep the doors open, and neither does time
