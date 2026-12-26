@@ -7,7 +7,7 @@ Quick login screens: a computer at a desk that shows up to six issuers, each wit
 | Runs in | Central database, script 30 |
 | Needs | [org_agreement](org_agreement.md), and [sites](sites.md) for `site_of()` and `blocked_at()` |
 | Same rules in the app | [`web/sisal_web/quick.py`](../web/sisal_web/quick.py) |
-| Next | None |
+| Next | [backup](backup.md) |
 
 ```bash
 psql -v ON_ERROR_STOP=1 -d sisal -f quick_login.sql

@@ -1,0 +1,33 @@
+# Makes the encrypted backup of the database when its time has come. Started by sisal-backup.timer. Set-up: db/backup.md
+[Unit]
+Description=SISAL encrypted backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Not the web app's user: this one can read the whole database
+User=sisal-backup
+Group=sisal-backup
+WorkingDirectory=/opt/sisal-web
+# SISAL_DB_HOST, SISAL_DB_CA_FILE, SISAL_DB_CERT_FILE and SISAL_DB_KEY_FILE (its own certificate), SISAL_BACKUP_DIR=/var/backups/sisal,
+# SISAL_BACKUP_KEY_FILE=/etc/sisal/backup/key.json
+EnvironmentFile=/etc/sisal/backup.env
+ExecStart=/opt/sisal-web/.venv/bin/python -m sisal_web.backup_db tick
+UMask=0077
+TimeoutStartSec=6h
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/sisal
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=

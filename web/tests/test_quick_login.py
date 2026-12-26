@@ -1,4 +1,5 @@
 """The quick login screen: who may be on it, which computer shows it, and that only the right passkey signs in."""
+import base64
 from datetime import timedelta
 
 import pytest
@@ -6,6 +7,9 @@ from conftest import ADMIN, PUBLIC, client
 from softkey import SoftKey
 from test_security import _enroll_admin, _passkey_sign_in
 from test_switch_user import me, post
+
+from sisal_web import backup_state
+from sisal_web.repo import DemoRepo
 
 URL = "/api/settings/quick-screens"
 CODES, POLL, OPEN, APPROVE = "quick/codes", "quick/poll", "quick/open", "quick/approve"
@@ -201,3 +205,44 @@ def test_rules_for_a_screen(app):
     gate = next(s for s in erik.get(URL).json()["screens"] if s["id"] == gate["id"])
     assert (gate["name"], gate["site"], [p["username"] for p in gate["people"]]) == ("Gate 2", "Site North", ["adm-nils", "adm-sara"])
     assert send(erik, f"{URL}/{gate['id']}/delete").status_code == 200 and len(erik.get(URL).json()["screens"]) == 1
+
+
+# ------------------------------------------------------------------ a restored backup
+@pytest.mark.parametrize("scope", ["full", "settings"])
+def test_a_restore_never_connects_an_old_computer(desk, scope):
+    """The screens come back, but only a computer that is connected now is still connected."""
+    r = desk.app.state.repo
+    erik, old = r.account_by_username("adm-erik"), r.quick_screens[0]
+    old_token = desk.pc.cookies.get("__Host-sisal-screen")
+    assert r.quick_screen_of(old_token) is old
+    content = backup_state.dump(r, scope)
+    assert base64.b64encode(old.token_hash) not in content
+
+    def restore():
+        state = backup_state.parse(content)
+        backup_state.commit(r, backup_state.plan(r, state, False)[0], state)
+
+    r.save_quick_screen(erik, old.id, "Front desk", "Site North", ["adm-sara"])
+    since = r.save_quick_screen(erik, None, "New since", "Site North", ["adm-nils"])
+    restore()                                                      # connected all the time: goes on
+    screen = r.quick_screen_of(old_token)
+    assert (screen.name, len(screen.accounts)) == ("Reception", 6)
+    assert (since.id in [s.id for s in r.quick_screens]) is (scope == "settings")
+    new_token = r.connect_quick_screen(erik, screen.id)
+    restore()                                                      # another computer since: that one, not the old
+    assert r.quick_screen_of(old_token) is None and r.quick_screen_of(new_token).name == "Reception"
+    r.disconnect_quick_screen(erik, screen.id)
+    restore()
+    assert r.quick_screens[0].token_hash is None
+    r.delete_quick_screen(erik, screen.id)
+    restore()                                                      # deleted since: the settings are back, the computer is not
+    assert "Reception" in [s.name for s in r.quick_screens] and not any(s.token_hash or s.connected_at for s in r.quick_screens)
+    fresh = DemoRepo(r.keys)                                       # a new server
+    backup_state.load(fresh, backup_state.parse(content))
+    assert fresh.quick_screens[0].name == "Reception" and fresh.quick_screens[0].token_hash is None
+
+
+def test_a_restore_ends_the_codes(desk):
+    code = desk.code("adm-sara")
+    desk.app.state.quick.drop_all()
+    assert desk.approve(code, desk.keys["adm-sara"]).status_code == 410

@@ -178,6 +178,11 @@ class QuickCodes:
         with self._lock:
             return [c for c in self._codes.values() if c.session is s and c.opened and c.ends > now() and c.computer == c.screen.token_hash]
 
+    def drop_all(self) -> None:
+        """End every code, after a restore."""
+        with self._lock:
+            self._codes.clear()
+
     def take(self, s: Session) -> QuickCode | None:
         """An approved code for this browser. All its codes end, so an approval signs in once."""
         with self._lock:

@@ -1,0 +1,10 @@
+# Asks every ten minutes whether a backup is due. The times themselves are in backup_policy in the database
+[Unit]
+Description=SISAL encrypted backup, check the schedule
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

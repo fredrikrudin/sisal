@@ -92,6 +92,10 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `consent.py` | The texts: consent for a card, and what everyone reads at their first sign-in. Change `VERSION` with the text |
 | `orgterms.py` | The agreement of a whole organisation on personal data and security: the text, who may sign, and whom it covers |
 | `replies.py` | Consent by replying to an e-mail: reads the mailbox, and decides which replies count |
+| `backups.py` | `BackupRules`, part of `DemoRepo`: the recovery key, schedules, files, and who may restore |
+| `backup_file.py` | The encrypted and signed file, and the keys that come from the recovery key |
+| `backup_state.py` | What each kind of backup has, and what a restore leaves as it is |
+| `backup_db.py` | Program for backup and restore of PostgreSQL |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
@@ -114,6 +118,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
 - **Log** every change with `repo.log()`, and refusals with `result="denied"`. `EdgeMiddleware` adds the IP address, and logs refused requests, look-ups listed in `READS` and admin changes that the repo did not log. A new page that shows personal data needs a line in `READS` ([SECURITY_LOG.md](SECURITY_LOG.md)). A full personnummer is read only through `read_pnr()`, which needs a reason.
+- **Backup:** a new attribute with data on `DemoRepo` goes in one of the groups in `backup_state.py`, and a new dataclass in its `TYPES`. Anything that can be stopped or withdrawn must stay so after a restore: see `_keep_stopped()`. Federated sign-in must set `Account.provider`.
 - **Secrets shown once** (enrolment codes, verification keys) are stored only as hashes.
 - **Documentation:** a docstring on every module, class and function, and a comment where the reason is not obvious. Every `.sql` file has a `.md` with the same name.
 
