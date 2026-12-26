@@ -35,6 +35,7 @@ They take less than ten seconds. Only databases and roles named `sisal_test_*`, 
 | [test_issuing_schedule.py](test_issuing_schedule.py) | Timetable: who sets the hours and who places people, times that collide, invitations, deletion |
 | [test_org_agreement.py](test_org_agreement.py) | The agreement of a whole organisation: who signs, whom it covers, and optional ticks |
 | [test_sites_and_log.py](test_sites_and_log.py) | What an admin of one site can reach, settings per site, two admins to turn off a second approver, the security log |
+| [test_release_integrity.py](test_release_integrity.py) | Who may register a release, and that an alarm reaches the security log |
 
 ## Write a test
 

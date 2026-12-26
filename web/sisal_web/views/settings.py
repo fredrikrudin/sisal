@@ -430,7 +430,7 @@ def mail_log(request: Request, c: Caller = Depends(settings_caller)):
 def install_check(request: Request, live: bool = False, c: Caller = Depends(org_settings_caller)):
     """pass / warn / fail / info for each part. live=true also connects to the database and the SMTP server."""
     r = request.app.state.repo
-    checks = install.run_checks(request.app.state.settings, r, live, request.app.state.log_copy)
+    checks = install.run_checks(request.app.state.settings, r, live, request.app.state.log_copy, request.app.state.guard)
     if live:
         r.log(c.account.username, "installation check run (live)")
     return {"checks": checks, "summary": {k: sum(x["status"] == k for x in checks) for k in ("pass", "warn", "fail", "info")},

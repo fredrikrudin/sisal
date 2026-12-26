@@ -163,13 +163,22 @@ def reply_test(cfg: dict, password: str | None) -> dict:
 
 
 # ------------------------------------------------------------------ the whole installation
-def run_checks(s: Settings, repo, live: bool = False, log_copy=None) -> list[dict]:
-    """live=True also connects to the database and every SMTP server. log_copy is the Forwarder of the security log."""
+def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None) -> list[dict]:
+    """live=True also connects to the database and every SMTP server. log_copy is the Forwarder of the security log, and
+    guard the check of pages and code."""
     c: list[dict] = []
     demo = s.mode != "production"
     c.append(_check("mode", "Installation", "Mode", WARN if demo else PASS,
                     "Demo: sample data in memory, nothing is saved, the database is not used" if demo else "Production: PostgreSQL",
                     "Set SISAL_MODE=production when the database is ready" if demo else ""))
+    if guard:
+        g = guard.check()
+        c.append(_check("release", "Installation", "Pages and code match the signed release",
+                        PASS if g["status"] == "ok" else (WARN if demo else FAIL) if g["status"] == "not_set_up" else FAIL,
+                        f"Version {g['version']}, {g['files']} files checked" if g["status"] == "ok"
+                        else "Not a signed release, so a changed page would not be noticed" if g["status"] == "not_set_up" else g["problem"],
+                        "" if g["status"] == "ok" else "Build, sign and start with tools/sisal_release.py (docs/RELEASES.md)" if g["status"] == "not_set_up"
+                        else "Treat it as an incident (docs/RELEASES.md)"))
     c.append(_check("https", "Network", "HTTPS", PASS if s.scheme == "https" else WARN,
                     f"{s.origin(s.public_host)} and {s.origin(s.admin_host)}",
                     "" if s.scheme == "https" else "Plain http is only for local testing"))

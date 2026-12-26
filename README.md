@@ -26,6 +26,7 @@ The web demo shows all of this with sample data. The real database is not connec
 - **Partner companies:** register their staff and order access, but never grant it.
 - **Follow-up:** approvals, security reports and a dashboard per role.
 - **Security log (NIS2):** sign-ins, refused requests, changes and look-ups, protected against tampering and kept as long as you choose. [Read more](web/docs/SECURITY_LOG.md).
+- **Protection against tampering:** a signed, read-only container, and an alarm to every admin if a page or the code has been changed. [Read more](web/docs/RELEASES.md).
 
 | Card holder | Partner company | Issuer at the desk |
 |:---:|:---:|:---:|
@@ -83,6 +84,7 @@ flowchart TB
 | [`docs/`](docs/) | [Design concept](docs/SISAL_design_concept.docx) (the full design, 14 chapters), a [shorter system description](docs/Secure_ID_and_access_system.docx), and [pictures of the ID card design](docs/card-design/README.md) |
 | [`db/`](db/README.md) | PostgreSQL scripts (15 or later, [tested](db/tests/README.md) on every change). Each `.sql` has a `.md` with the same name that explains it. `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
 | [`tools/sisal_keys.py`](tools/sisal_keys.py) | Keys with certificates instead of an HSM. It signs and verifies site packages, and protects data keys |
+| [`tools/sisal_release.py`](tools/sisal_release.py) | Builds, signs, checks and starts a release. [Read more](web/docs/RELEASES.md) |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
 
 ### Security log (NIS2)
@@ -103,7 +105,7 @@ Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The 
 6. `id06_data.sql`: ID06 information
 7. `data_access_rights.sql`: rights to the data itself (row-level security)
 8. `access_groups_and_site_sync.sql`: access groups, labels, blocks, site sync
-9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`
+9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `release_integrity.sql`
 
 `site_database.sql` runs in each site's own database.
 

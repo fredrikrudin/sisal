@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
-import { FileCheck, Info, LogOut, ShieldCheck, Timer, UserRound } from "lucide-react"
+import { FileCheck, Info, LogOut, ShieldAlert, ShieldCheck, Timer, UserRound } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -111,6 +112,14 @@ export function AppShell({ product, groups, badge, tools, view }: { product: str
             </Button>
           </div>
         </header>
+        {me?.tampered && (
+          <Alert variant="destructive" className="mx-4 mt-4 w-auto md:mx-8">
+            <ShieldAlert />
+            <AlertTitle>SISAL may have been tampered with</AlertTitle>
+            <AlertDescription>Its pages or code do not match the signed release. Do not enter personal data, and tell whoever is responsible for the server now.
+              {me.account?.every_site && me.account.admin_role === "admin" && " The files are named on the Security dashboard, under Pages and code."}</AlertDescription>
+          </Alert>
+        )}
         <main key={view} className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
           <Outlet />
         </main>

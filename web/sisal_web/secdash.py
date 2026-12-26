@@ -121,10 +121,10 @@ def p_keys(r, acc):
     return {"active": len(act), "unused_30d": [v.name for v in stale]}
 
 
-def p_install(r, acc, settings=None, log_copy=None):
+def p_install(r, acc, settings=None, log_copy=None, guard=None):
     """Warnings and failures from the installation check, without live connections."""
     from .install import run_checks
-    checks = run_checks(settings, r, log_copy=log_copy) if settings else []
+    checks = run_checks(settings, r, log_copy=log_copy, guard=guard) if settings else []
     return {"summary": {k: sum(x["status"] == k for x in checks) for k in ("pass", "warn", "fail")},
             "items": [{"title": x["title"], "status": x["status"], "detail": x["detail"]} for x in checks if x["status"] in ("fail", "warn")][:6]}
 
@@ -135,6 +135,13 @@ def p_log(r, acc):
     bad = [e for e in r.log_for(acc) if e["at"] >= since and e["category"] in ("signin", "refused") and e["result"] != "ok"]
     return {"count": len(bad), "failed": sum(e["category"] == "signin" for e in bad), "refused": sum(e["category"] == "refused" for e in bad),
             "addresses": [{"ip": k or "?", "count": v} for k, v in Counter(e["ip"] for e in bad).most_common(5)], "whole": r.seclog.verify()["ok"]}
+
+
+def p_release(r, acc, guard=None):
+    """Are the pages and the code those of the signed release? Checked now. Also the latest time that they were not."""
+    now_ = guard.check() if guard else {"status": "not_set_up"}
+    bad = next((x["at"] for x in reversed(r.release_checks) if x["status"] != "ok"), None)
+    return {**now_, "last_bad": bad, "saved": len(r.release_checks)}
 
 
 PANELS = {
@@ -155,6 +162,8 @@ PANELS = {
                   "description": "Accounts locked after failed attempts"},
     "log":       {"title": "Failed and refused, 24 h", "roles": {"admin", "setup"}, "fn": p_log,
                   "description": "From the security log: failed sign-ins, refused requests, and from which addresses"},
+    "release":   {"title": "Pages and code", "roles": {"admin", "setup"}, "org": True, "fn": p_release,
+                  "description": "Compared with the signed release, every hour and now"},
     "factors":   {"title": "Sign-in method changes, 7 days", "roles": {"admin", "setup"}, "fn": p_factors,
                   "description": "Passkeys and apps added, removed or replaced"},
     "emergency": {"title": "Emergency sign-ins to review", "roles": {"setup"}, "org": True, "fn": p_emergency,
@@ -169,8 +178,8 @@ PANELS = {
 
 DEFAULTS = {
     "issuer": ["my_reports", "held", "consent", "lost"],
-    "admin": ["reports", "held", "consent", "denied", "locked", "log", "factors", "lost", "blocked"],
-    "setup": ["reports", "held", "consent", "install", "emergency", "denied", "locked", "log", "factors", "pnr", "keys", "lost", "blocked"],
+    "admin": ["release", "reports", "held", "consent", "denied", "locked", "log", "factors", "lost", "blocked"],
+    "setup": ["release", "reports", "held", "consent", "install", "emergency", "denied", "locked", "log", "factors", "pnr", "keys", "lost", "blocked"],
 }
 
 
@@ -188,7 +197,7 @@ def shown(repo, acc) -> list[str]:
     return [p for p in pick if p in ok]        # a role change takes panels away at once
 
 
-def build(repo, acc, settings, log_copy=None, whole=None) -> dict:
+def build(repo, acc, settings, log_copy=None, whole=None, guard=None) -> dict:
     """Everything the dashboard page needs. Only the panels that are shown are computed. acc may be limited to the site that
     is chosen on the page; whole is the account as it is, which decides the panels."""
     whole = whole or acc
@@ -197,7 +206,7 @@ def build(repo, acc, settings, log_copy=None, whole=None) -> dict:
     data = {}
     for i in ids:
         fn = PANELS[i]["fn"]
-        data[i] = fn(repo, acc, settings, log_copy) if i == "install" else fn(repo, acc)
+        data[i] = fn(repo, acc, settings, log_copy, guard) if i == "install" else fn(repo, acc, guard) if i == "release" else fn(repo, acc)
     return {"role": role, "shown": ids, "own_choice": acc.id in repo.dashboard_prefs,
             "available": [{"id": k, "title": PANELS[k]["title"], "description": PANELS[k]["description"]} for k in allowed(role, every)],
             "role_defaults": {r: repo.dashboard_defaults.get(r) or DEFAULTS[r] for r in ROLES} if role == "setup" and every else None,
