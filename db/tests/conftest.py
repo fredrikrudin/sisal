@@ -19,6 +19,7 @@ import pytest
 
 DB = Path(__file__).resolve().parent.parent
 ORDER = re.findall(r"^\| \d+ \| \[(\w+)\]\(\1\.md\)", (DB / "README.md").read_text(encoding="utf-8"), re.M)
+SITE_ORDER = ["site_database", "site_offline_local", "site_admin"]     # each site's own database
 OPTIONS = "-c client_min_messages=warning -c sisal.node=central-1"
 SETUP = 1                                             # the actor that the set-up runs as
 # Who signs in to the database as what. Members of the roles, as in a real installation, and never the owner of a table
@@ -63,7 +64,8 @@ def templates():
                 con.execute(f"GRANT {role} TO sisal_test_{login}")
             fill(con)
         with connect(site) as con:
-            run_script(con, DB / "site_database.sql")
+            for name in SITE_ORDER:
+                run_script(con, DB / f"{name}.sql")
         yield central, site
         for name in (central, site):
             server.execute(f"DROP DATABASE {name} WITH (FORCE)")

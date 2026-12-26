@@ -1,6 +1,6 @@
 -- Documentation: site_admin.md
 -- SITE database: the site's own admin site: who may sign in, what they may stop, and a log of what they did (PostgreSQL 13+)
--- Run after site_database.sql in every site's own database, as the owner of the tables. The other side is site_staff.sql.
+-- Run after site_database.sql and site_offline_local.sql in every site's own database, as the owner of the tables. The other side is site_staff.sql.
 --
 -- Everything here takes access away or gives back what was taken away here. Nothing can open a door that central did not allow.
 BEGIN;
@@ -152,6 +152,16 @@ BEGIN
                             FROM local_card WHERE person_ref = p_person), p_person::text) || ': ' || r);
 END $$;
 
+-- The site program looks at sync_wanted every second, and is the only one that calls central
+CREATE FUNCTION ask_sync(p_by uuid) RETURNS void LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE s staff := need_staff(p_by, false);
+BEGIN
+  UPDATE site_link SET sync_wanted = clock_timestamp();
+  IF NOT FOUND THEN RAISE EXCEPTION 'This server is not attached to central yet'; END IF;
+  PERFORM add_staff_event(s.username, 'sync asked for');
+END $$;
+
 ------------------------------------------------------------- Signing in
 -- A code from an admin here, to someone else, after checking an ID document in person
 CREATE FUNCTION add_staff_code(p_by uuid, p_staff uuid, p_hash bytea, p_id_check text) RETURNS void LANGUAGE plpgsql
@@ -243,9 +253,9 @@ DO $$ BEGIN
 END $$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT SELECT ON site_config, local_right, local_card, local_card_block, local_block, site_event, local_door, local_card_no,
-  staff_now, staff_passkey, staff_event TO site_web;
+  staff_now, staff_passkey, staff_event, site_contact, site_link TO site_web;
 GRANT EXECUTE ON FUNCTION event_hash(site_event), first_broken_event(), staff_event_hash(staff_event), first_broken_staff_event(),
-  add_staff_event(text, text, text), stop_card(uuid, uuid, text), lift_card_stop(uuid, uuid, text), stop_person(uuid, uuid, text),
+  site_connection(), ask_sync(uuid), add_staff_event(text, text, text), stop_card(uuid, uuid, text), lift_card_stop(uuid, uuid, text), stop_person(uuid, uuid, text),
   lift_person_stop(uuid, uuid, text), add_staff_code(uuid, uuid, bytea, text), use_staff_code(text, bytea),
   save_passkey(uuid, bytea, bytea, bigint, text), use_passkey(bytea, bigint) TO site_web;
 COMMIT;

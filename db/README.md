@@ -78,6 +78,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 30 | [quick_login](quick_login.md) | Quick login screens: up to six issuers sign in with a QR code beside their name |
 | 31 | [backup](backup.md) | When the full backup is made, and how each one went |
 | 32 | [release_integrity](release_integrity.md) | Signed releases, and the checks of pages and code against them |
+| 36 | [site_staff](site_staff.md) | Tells each site who may sign in to its own admin site |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
