@@ -20,10 +20,12 @@ CREATE TABLE local_card (                            -- cards that are valid; al
   valid_from timestamptz NOT NULL, valid_to timestamptz NOT NULL
 );
 CREATE TABLE local_card_block (                      -- one card stopped by the guard; a sync never removes it
-  card_ref uuid PRIMARY KEY, reason varchar(200) NOT NULL, blocked_at timestamptz NOT NULL DEFAULT now()
+  card_ref uuid PRIMARY KEY, reason varchar(200) NOT NULL, blocked_at timestamptz NOT NULL DEFAULT now(),
+  made_by  varchar(100) NOT NULL                     -- username of the one who stopped it, see site_admin.sql
 );
 CREATE TABLE local_block (                           -- set by the guard; a sync never removes it
-  person_ref uuid PRIMARY KEY, reason varchar(200) NOT NULL, blocked_at timestamptz NOT NULL DEFAULT now()
+  person_ref uuid PRIMARY KEY, reason varchar(200) NOT NULL, blocked_at timestamptz NOT NULL DEFAULT now(),
+  made_by    varchar(100) NOT NULL
 );
 CREATE TABLE site_event (
   seq        bigint PRIMARY KEY,
