@@ -65,6 +65,10 @@ class Settings:
     log_cert_file: str | None = None          # when the log server asks for a client certificate
     log_key_file: str | None = None
 
+    # Signed releases (integrity.py): the public key, and the folder with release.json and its signature. tools/sisal_release.py
+    # sets both. Here and never in the web pages, for the same reason as above.
+    release_key_file: str | None = None
+    release_dir: str | None = None
     # Backups. The folder is set here and never in the web pages, so that nobody can point it at other files or collect the
     # backups somewhere else. A restore file fills an empty server when it starts; the key file holds the recovery key.
     backup_dir: str | None = None
@@ -101,6 +105,8 @@ class Settings:
             log_ca_file=_env("SISAL_LOG_CA_FILE"),
             log_cert_file=_env("SISAL_LOG_CERT_FILE"),
             log_key_file=_env("SISAL_LOG_KEY_FILE"),
+            release_key_file=_env("SISAL_RELEASE_KEY_FILE"),
+            release_dir=_env("SISAL_RELEASE_DIR"),
             backup_dir=_env("SISAL_BACKUP_DIR"),
             backup_key_file=_env("SISAL_BACKUP_KEY_FILE"),
             restore_file=_env("SISAL_RESTORE_FILE"),

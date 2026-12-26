@@ -15,6 +15,7 @@ import itertools
 import secrets
 import threading
 import uuid
+from collections import deque
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -364,6 +365,8 @@ class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules):
         self.orgs: dict[int, Org] = {}
         self.sensitive_reads: list[dict] = []
         self.seclog = SecurityLog()         # everything log() writes; see seclog.py
+        self.releases: list[tuple[bytes, bytes]] = []   # signed lists of checksums, newest last (integrity.py). Nothing here changes them
+        self.release_checks: deque[dict] = deque(maxlen=9000)    # the result of each check; a year of hourly ones
         self.locations: list[dict] = []
         self.doors: list[dict] = []
         self.groups: list[dict] = []
@@ -517,6 +520,12 @@ class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules):
         limit = self.seclog.cutoff(months)
         self.sensitive_reads = [x for x in self.sensitive_reads if x["at"] >= limit]
         return self.seclog.prune(months)
+
+    def save_release_check(self, r: dict) -> None:
+        """Keep the result of a check of the pages and the code. Anything but ok is an alarm in the log, and so on the log server."""
+        self.release_checks.append(r)
+        if r["status"] != "ok":
+            self.log("system", "pages or code do not match the release", f"{r['status']}: {r['problem']}", category="system", result="failed")
 
     # ---- registering second factors (MFA enrolment)
     ID_CHECKS = ("passport", "national_id", "driving_licence")

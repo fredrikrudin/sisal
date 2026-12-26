@@ -86,6 +86,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `branding.py` | Turns an uploaded logo into safe PNGs |
 | `photos.py` | Checks a picture for the card and makes the JPEG that is stored |
 | `seclog.py` | The security log: entries, hash chain, retention, and the copy to a log server |
+| `integrity.py` | Compares pages and code with the signed release |
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
 | `mailer.py` | The ticket to a guest, the notice to the person they visit, the consent for a card, and the invitation to get a card with its calendar entry |
@@ -99,7 +100,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
-`tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
+`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
 
 ## Conventions
 

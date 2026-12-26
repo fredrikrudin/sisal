@@ -233,7 +233,7 @@ def set_clearance(pid: int, body: ClearanceIn, request: Request, c: Caller = Dep
 def security_dashboard(request: Request, c: Caller = Depends(admin_caller)):
     """Panels this admin's role may see, in the order the admin chose. Role-based on the server."""
     from .. import secdash
-    return secdash.build(request.app.state.repo, c.account, request.app.state.settings, request.app.state.log_copy, c.whole)
+    return secdash.build(request.app.state.repo, c.account, request.app.state.settings, request.app.state.log_copy, c.whole, request.app.state.guard)
 
 
 class PanelsIn(BaseModel):

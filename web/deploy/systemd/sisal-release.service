@@ -1,0 +1,19 @@
+# SISAL as a signed container. Use this instead of sisal-web.service. See docs/RELEASES.md.
+[Unit]
+Description=SISAL, signed release
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+ExecStartPre=-/usr/bin/docker rm -f sisal
+# Checks the signature and the image at every start. The key and the tool belong to root, and are not part of the release
+ExecStart=/usr/bin/python3 -I /opt/sisal/sisal_release.py start /opt/sisal/current /etc/sisal/release.pub --env-file /etc/sisal/web.env
+ExecStop=/usr/bin/docker stop sisal
+Restart=on-failure
+RestartSec=5
+# 2 = refused. Trying again would not help, and somebody must look
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=multi-user.target

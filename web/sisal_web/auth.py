@@ -213,6 +213,8 @@ def me(request: Request):
                           "admin_role": acc.admin_role if acc.kind == "admin" else None, "every_site": acc.kind == "admin" and st.repo.everywhere(acc),
                           "sites": st.repo.site_names(acc) if acc.kind == "admin" else None,
                           "org": st.repo.orgs[acc.org_id].name if acc.org_id else None}
+        if acc.kind == "admin":
+            out["tampered"] = st.guard.alarm            # the latest check of pages and code; every admin gets the warning
         out["mfa"] = {"totp": bool(acc.totp_enc), "password": bool(acc.password_hash),
                       "passkeys": [{"id": bytes_to_base64url(p.credential_id), "name": p.name,
                                     "created_at": p.created_at.isoformat(),
