@@ -1,2 +1,4 @@
 psycopg[binary]==3.3.10
 pytest==9.1.1
+cryptography==50.0.1
+tzdata==2026.6

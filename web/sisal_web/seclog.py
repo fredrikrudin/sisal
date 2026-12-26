@@ -164,6 +164,17 @@ class SecurityLog:
             entries, (seq, prev) = list(self._entries), self._before
         return "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in [{"after_seq": seq, "after_hash": prev}, *map(asdict, entries)])
 
+    def load(self, text: str) -> None:
+        """Fill an empty log from an export, when the server starts from a backup. New entries follow the last one. What does not fit
+        is loaded as it is, so that verify() shows it."""
+        start, *rows = [json.loads(x) for x in text.splitlines()]
+        with self._lock:
+            if self._entries:
+                raise ValueError("The log is not empty")
+            self._entries = deque(Entry(**r) for r in rows)
+            self._before = (start["after_seq"], start["after_hash"])
+            self._last = (self._entries[-1].seq, self._entries[-1].hash) if rows else self._before
+
     # ---- retention
     def shorten(self, old: int, new: int) -> None:
         """Call when the retention time changes. A shorter time waits HOLD before it deletes anything, so that someone who

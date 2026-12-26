@@ -18,6 +18,7 @@ DEMO = {
     "adm-lisa": ("admin",    None,                 None),
     "adm-sara": ("admin",    None,                 None),     # issuer: guard at Site North
     "adm-maja": ("admin",    None,                 None),     # full admin with the setup right, Site South only
+    "adm-karin": ("admin",   None,                 None),     # second admin with the setup right for every site
 }
 # One-time enrolment codes, as the service desk would hand over after an ID check. In production a
 # code lives 30 minutes; the demo ones last 30 days. adm-erik's comes from the setup script.
@@ -27,6 +28,7 @@ DEMO_ENROL = {
     "omar":     "0MAR5-N3WVS-R7KQ2-2026Q",
     "adm-sara": "S4RA7-GVARD-N7KQ2-2026Q",
     "adm-maja": "M4JA8-S0VTH-W3KQ2-2026Q",
+    "adm-karin": "K4R1N-ADM1N-B7K2P-2026Q",
 }
 # Demo key for the card verification API (demo only; real keys are random and shown once)
 DEMO_VERIFY_KEY = "svk_demo-reception-tablet-2026"
@@ -253,6 +255,13 @@ def seed(repo: DemoRepo) -> None:
         {"id": 3, "account": "adm-sara", "role": "issuer", "setup": False, "sites": ["Site North"], "valid_to": until("adm-sara"), "given_by": "adm-lisa", "confirmed_by": None, "status": "waiting"},
         {"id": 4, "account": "adm-maja", "role": "admin", "setup": True, "sites": ["Site South"], "valid_to": until("adm-maja"), "given_by": "adm-erik", "confirmed_by": "adm-lisa", "status": "active"},
     ]
+    # What takes two admins, such as a restore, can be tried with Karin. She comes last, so that the ids above stay the same
+    karin = repo.add_person("Karin Dahl", None, "employee", "Site North")
+    karin.role = "IT security manager"
+    karin_adm = acct("adm-karin", karin, admin_kind="personal", may_setup=True, until=300)
+    repo.issue_enrolment(karin_adm, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-karin"])
+    repo.admin_rights.append({"id": 5, "account": "adm-karin", "role": "admin", "setup": True, "sites": None, "valid_to": until("adm-karin"), "given_by": "adm-lisa",
+                              "confirmed_by": "adm-erik", "status": "active"})
     # Site South is stricter than the default: shorter visits
     repo.site_policy["Site South"] = {"guest_max_days": 14}
     repo.emergency_sessions = [
