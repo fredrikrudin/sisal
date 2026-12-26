@@ -6,6 +6,11 @@
 !web/requirements.txt
 !web/requirements-dev.txt
 !web/sisal_web/
+!tools/sisal_site.py
+!tools/sisal_keys.py
+!tools/site_requirements.txt
+!db/site_database.sql
+!web/deploy/systemd/sisal-site.service
 !web/tests/
 !web/frontend/
 web/frontend/node_modules/

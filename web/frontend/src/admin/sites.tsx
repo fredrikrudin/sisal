@@ -2,7 +2,8 @@
  *  that a site can have of its own. The server decides which sites an admin works with (sisal_web/sites.py). */
 
 import { useState, type ReactNode } from "react"
-import { MapPin, Plus, Trash2 } from "lucide-react"
+import { Link } from "react-router"
+import { MapPin, Plus, Server, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -16,6 +17,7 @@ import { api, setSiteHeader } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { fmtTime, useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
+import { WAITS, type AttachOverview } from "./attach-server"
 import { Pick } from "./issue"
 import { useAll, ZoneDot, type All } from "./settings-pages"
 
@@ -202,11 +204,23 @@ export function Sites() {
   const { data, error, reload } = useAll()
   const { refresh } = useAuth()
   const [add, setAdd] = useState(false)
+  const { data: servers } = useApi<AttachOverview>(data?.every_site ? "/api/settings/site-servers" : null)
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
   return (
     <>
       <PageHeader title="Sites" description="Each site has its own database and keeps working offline for a limited time. Blocks are always sent first."
-        actions={data.every_site ? <Button onClick={() => setAdd(true)}><Plus /> Add site</Button> : undefined} />
+        actions={data.every_site ? <>
+          <Button variant="outline" onClick={() => setAdd(true)}><Plus /> Add site</Button>
+          <Button asChild><Link to="/settings/sites/attach"><Server /> Attach a server</Link></Button></> : undefined} />
+      {!!servers?.open.length && <div className="mb-6"><Section title="Servers on their way in">
+        <Table><TableBody>{servers.open.map((a) => (
+          <TableRow key={a.id}>
+            <TableCell className="font-medium">{a.site}</TableCell><TableCell className="font-mono text-xs">{a.node}</TableCell>
+            <TableCell className="text-muted-foreground">Started by {a.by}</TableCell>
+            <TableCell><StatusBadge status={a.state === "failed" ? "fail" : "warn"} label={WAITS[a.state]} /></TableCell>
+            <TableCell className="text-right"><Button size="sm" variant="outline" asChild><Link to={`/settings/sites/attach/${a.id}`}>Open</Link></Button></TableCell>
+          </TableRow>))}</TableBody></Table>
+      </Section></div>}
       <Card className="py-0"><Table>
         <TableHeader><TableRow><TableHead>Site</TableHead><TableHead>Server</TableHead><TableHead>Last sync</TableHead><TableHead className="text-right">Waiting changes</TableHead><TableHead className="text-right">Status</TableHead></TableRow></TableHeader>
         <TableBody>{data.sites.map((s) => (

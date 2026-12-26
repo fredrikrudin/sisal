@@ -289,13 +289,16 @@ def attach(o) -> None:
         raise Stopped("A check failed. Put it right, and run the same command again")
     print(f"\n  The number of this server:   {number(site.public)}\n\nRead it to the admin who gave you the code, face to face or on the phone. Another admin then approves.\n"
           "Waiting. You can stop here with Ctrl+C: the service goes on by itself.", flush=True)
-    while (state := site.call("state", {})["state"]) in ("checked", "confirmed"):
-        time.sleep(3)
+    try:
+        while (state := site.call("state", {})["state"]) in ("checked", "confirmed"):
+            time.sleep(3)
+    except KeyboardInterrupt:
+        return print("\nStopped waiting. The service goes on when it is started")
     if state not in ("approved", "attached"):
         raise Stopped("The server was not approved")
     with site.connect() as con:
         r = site.sync(con)
-    print(f"\nAttached. The site has {r['rights']} rights and {r['cards']} cards. Start the service now: systemctl enable --now sisal-site")
+    print(f"\nAttached. The site has {r['rights']} rights and {r['cards']} cards. The service sisal-site keeps it up to date")
 
 
 def main() -> None:

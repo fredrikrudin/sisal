@@ -1467,7 +1467,7 @@ def test_each_site_has_its_own_mail_server_or_the_default(app, monkeypatch):
     assert save(site="Site South", host="south.example.se", from_addr="south@example.se", password="south-pw").json()["password_set"]
     assert save(site="Nowhere", host="x.example.se").status_code == 404 and save(site="Site North", host=None).status_code == 400
     assert c.get("/api/settings/smtp", params={"site": "Site North"}).json()["uses_default"]
-    assert [x["own"] for x in c.get("/api/settings/smtp/sites").json()] == [False, True]
+    assert [x["own"] for x in c.get("/api/settings/smtp/sites").json()] == [False, True, False]
     pub, ph = _anna(app)
     for site in ("Site North", "Site South"):
         assert pub.post("/api/user/guests", json=_pre(site=site), headers=ph).status_code == 200
