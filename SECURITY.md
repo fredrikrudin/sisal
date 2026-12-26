@@ -15,7 +15,7 @@ Say which file or page it concerns, how to repeat it, and what somebody could do
 | Mark | Meaning |
 |---|---|
 | **App** | Works in the web app, which today runs only as a demo with sample data in memory |
-| **Database** | Written in the scripts in [`db/`](db/README.md) and tested there, but the web app is not connected to them yet |
+| **Database** | Written for PostgreSQL, mostly as scripts in [`db/`](db/README.md), and tested there, but the web app is not connected to them yet |
 | **Set-up** | Files or instructions for the servers. They protect only when somebody has installed them |
 | **Tool** | A command-line tool, or code to build on, that no running service uses yet |
 
@@ -127,6 +127,33 @@ Details: [nginx](web/deploy/nginx/sisal.conf), [PostgreSQL](web/deploy/postgresq
 
 **Without the copy on another server, somebody who takes over the whole SISAL server can rewrite the log.** [Security log](web/docs/SECURITY_LOG.md) explains this, the rules in NIS2, and what must be logged outside SISAL.
 
+## Tampering with pages and code
+
+| Measure | Where |
+|---|---|
+| A release is a container signed with a key that is kept offline. The start tool refuses an image that is unsigned, changed or signed with another key | Tool, Set-up |
+| Nothing in the container can be changed while it runs | Tool, Set-up |
+| Every page and code file is compared with the signed list at the start and every hour. If one differs, every admin sees a red warning and the security log gets an alarm. It needs a signed release and its public key on the server | App, Set-up |
+| No role that the app uses can add or change a signed list | Database |
+
+**Somebody with full control of the server can get around this**, so a check from another machine is needed too. Python packages and the base image are checked at each start but not every hour, and pages that nginx serves from its own copy are not checked at all.
+
+Details: [Signed releases](web/docs/RELEASES.md) and [release_integrity](db/release_integrity.md).
+
+## Backup and restore
+
+| Measure | Where |
+|---|---|
+| Backups are encrypted to a recovery key that is shown once and that the server does not keep. The server can make backups, but not read them | App, Database |
+| Each file is signed. A changed or foreign file is refused | App, Database |
+| A new recovery key and every restore take two admins, each with a fresh passkey | App |
+| A restore on the web page does not start stopped cards again or lift blocks, and does not turn the security log back | App |
+| The full backup of the database is made by a program with a login of its own, never by the web app | Database, Set-up |
+
+**Limits:** if the recovery key is lost, so are the backups. Copies on another server must be arranged separately. A restore of the database from the command line, or a start of a new server from a backup, needs the recovery key but not two admins, and brings back old cards and blocks as they were: check them against the log server first. Backups also hold details of people who have been deleted since, until the backup itself is deleted.
+
+Details: [Backup and restore](web/README.md#backup-and-restore) and [backup](db/backup.md).
+
 ## How the code is checked
 
 - **Tests** of the security rules in [`web/tests/`](web/tests) and [`db/tests/`](db/tests/README.md). GitHub runs them when those parts change, the database scripts on PostgreSQL 15 and 18. The tests of the database connection need a server with certificates and are run by hand.
@@ -141,7 +168,10 @@ Details: [nginx](web/deploy/nginx/sisal.conf), [PostgreSQL](web/deploy/postgresq
 4. Key change in operation, and an HSM.
 5. Signed packages all the way from the central server to the sites.
 6. A log server, and an agreed routine for who reads the log.
-7. An independent security test before launch.
+7. The backup page, and the separate backup of settings and accounts, for the real database.
+8. A release for production. The signed container is tested with the demo.
+9. A check of the server from another machine.
+10. An independent security test before launch.
 
 More: [what is missing](README.md#what-is-missing), [before production](web/README.md#not-done-yet-before-production) and the [known gaps in the database scripts](db/README.md#known-gaps).
 
