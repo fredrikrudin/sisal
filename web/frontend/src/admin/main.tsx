@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import {
-  Building2, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake } from "lucide-react"
+  Archive, Building2, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -34,13 +34,14 @@ import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
 import { SecurityLog } from "./security-log"
 import { SecurityReports } from "./security-reports"
 import { DirectoriesPage } from "./directories-page"
+import { BackupPage } from "./backup"
 import { BrandingPage } from "./branding-page"
 import { AdminRights } from "./admin-rights"
 import { CardsAndLogins, Doors, Groups, SecurityPolicy } from "./settings-pages"
 import { Places, Sites, SiteSelector, useSiteChoice } from "./sites"
 
 /** Settings that are the same at every site, so only for an admin who works with all of them. */
-const EVERY_SITE_ONLY = ["/settings/branding", "/settings/consent-mail", "/settings/directories", "/settings/org-agreements", "/settings/database", "/settings/install"]
+const EVERY_SITE_ONLY = ["/settings/branding", "/settings/consent-mail", "/settings/directories", "/settings/org-agreements", "/settings/database", "/settings/backup", "/settings/install"]
 
 /** Issuers get a shorter menu; the settings appear only with the setup right. */
 function App() {
@@ -91,6 +92,7 @@ function App() {
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
       { to: "/settings/database", label: "Database", icon: <Database /> },
+      { to: "/settings/backup", label: "Backup", icon: <Archive /> },
       { to: "/settings/smtp", label: "E-mail", icon: <Mail /> },
       { to: "/settings/mail-log", label: "Sent e-mail", icon: <MailCheck /> },
       { to: "/settings/consent-mail", label: "Consent by e-mail", icon: <MailQuestion /> },
@@ -131,6 +133,7 @@ function App() {
             <Route path="/settings/directories" element={<DirectoriesPage />} />
             <Route path="/settings/permits" element={<PermitLevelsPage />} />
             <Route path="/settings/database" element={<DatabasePage />} />
+            <Route path="/settings/backup" element={<BackupPage />} />
             <Route path="/settings/smtp" element={<SmtpPage />} />
             <Route path="/settings/mail-log" element={<MailLogPage />} />
             <Route path="/settings/consent-mail" element={<ConsentMailPage />} />

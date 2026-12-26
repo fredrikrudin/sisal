@@ -22,7 +22,8 @@ Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on
 ```bash
 pip install -r requirements-dev.txt
 cd frontend && npm ci && npm run build && cd ..
-SISAL_SCHEME=http SISAL_PORT=8000 SISAL_SERVE_STATIC=frontend/dist \
+mkdir -m 700 -p backups          # for Settings > Backup; leave SISAL_BACKUP_DIR out if you do not need it
+SISAL_SCHEME=http SISAL_PORT=8000 SISAL_SERVE_STATIC=frontend/dist SISAL_BACKUP_DIR=backups \
   uvicorn sisal_web.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -40,7 +41,7 @@ The addresses and logins are the same. The container runs as an ordinary user wi
 
 GitHub Actions tests and builds the image for every change to the web app, but does not publish it. [LICENSE](../LICENSE) allows nobody to run SISAL without written permission. The image carries the license, the third-party notices and the license texts of the frontend packages in `/licenses`.
 
-The demo keeps all data in memory, and it starts over each time the server restarts. Every sign-in needs a second factor. Add each TOTP secret below to an authenticator app.
+The demo keeps all data in memory, and it starts over each time the server restarts, unless you [start it from a backup](#on-a-new-server). Every sign-in needs a second factor. Add each TOTP secret below to an authenticator app.
 
 | Account | Site | Password | TOTP secret | Enrolment code |
 |---|---|---|---|---|
@@ -48,6 +49,7 @@ The demo keeps all data in memory, and it starts over each time the server resta
 | `partner` (customer, Nordbygg AB) | public | `demo-partner-2026` | `2WDQRKUVREXN74TGXMPPHTDST7VT2KPN` | |
 | `omar` (user, no second factor yet) | public | `demo-omar-2026` | | `0MAR5-N3WVS-R7KQ2-2026Q` |
 | `adm-erik` (admin + settings) | admin | none | | `E7RK2-ADM1N-S3T9P-2026Q` |
+| `adm-karin` (admin + settings, for what takes two admins) | admin | none | | `K4R1N-ADM1N-B7K2P-2026Q` |
 | `adm-lisa` (admin only) | admin | none | | `B3RG4-ADM1N-K8W2R-2026Q` |
 | `adm-maja` (admin + settings, Site South only) | admin | none | | `M4JA8-S0VTH-W3KQ2-2026Q` |
 | `adm-sara` (issuer, Site North) | admin | none | | `S4RA7-GVARD-N7KQ2-2026Q` |
@@ -632,11 +634,76 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 
 - **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
 - **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
-- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
 | Installation check | Database | E-mail |
 |:---:|:---:|:---:|
 | ![Installation check](docs/screenshots/86-install-check.png) | ![Database](docs/screenshots/87-database.png) | ![E-mail](docs/screenshots/88-smtp.png) |
+
+## Backup and restore
+
+Settings > Backup makes encrypted backups on a schedule, and restores them. For admins of every site with the setup right.
+
+![The backup page](docs/screenshots/156-backup.png)
+
+| | Full backup | Settings and accounts |
+|---|---|---|
+| **Has** | Everything: people, cards, pictures, access, guests, settings, accounts and logs | All settings, and the accounts that sign in with SISAL itself, with the people who have them |
+| **Leaves out** | Nothing | Cards, pictures, access, guests, logs, and accounts that sign in through an identity provider |
+| **From the start** | Every day at 02:00, kept 30 days | Every day at 02:30, kept 90 days |
+
+- **Schedule:** every 6 or 12 hours, every day or every week, in Swedish time. A time that passed while the server was off is caught up once. **Back up now** makes one at once.
+- **Kept:** 7 to 365 days. The date is in the signed file, so a shorter time later deletes no older backups. The newest good one of each kind is never deleted.
+- **When something fails** it shows on the page, in the security log, and as a failure in the installation check and on the security dashboard. SISAL tries again after an hour.
+
+**Which accounts are not federated?** Those that sign in with a password, app or passkey in SISAL. That is every account today, since sign-in through Entra ID, BankID or Freja is not built. A [directory link](#directory-accounts-ad-entra-id-other) does not count: it is only for matching, and a linked person whose account was left out could not sign in after a restore. When federated sign-in comes, it must set `Account.provider`, and those accounts are then left out.
+
+### The recovery key
+
+| Shown once | A second admin approves |
+|---|---|
+| ![The recovery key](docs/screenshots/154-recovery-key.png) | ![Approve the key](docs/screenshots/155-approve-recovery-key.png) |
+
+- **The server can make backups, but not read them.** It has only the public half. The recovery key is shown once, and is never saved. **If it is lost, so are the backups.**
+- **Two admins:** one makes the key and types it back, and another approves it. Whoever has the key can read everything in the backups, so one hijacked account must not be able to put its own key in place.
+- **Encryption:** AES-256-GCM, with a new key for each file, sealed with HPKE (RFC 9180, ML-KEM-768 + X25519), which also holds against later quantum computers. An Ed25519 signature shows that this installation made the file, and that nothing has been changed.
+- **Test** opens a backup with the key and shows what a restore would do, without changing anything. Do it now and then: a backup nobody has opened is only a hope.
+
+### Restore
+
+| Ask | Another admin sees what will happen | Done |
+|---|---|---|
+| ![Ask for a restore](docs/screenshots/158-ask-for-restore.png) | ![What a restore does](docs/screenshots/159-restore.png) | ![Restored](docs/screenshots/160-restored.png) |
+
+One admin asks, and another carries it out with the recovery key, within 24 hours. Both prove their passkey again. A full backup of the state before is made first, so a restore can be undone. Then everybody is signed out.
+
+**What has been stopped stays stopped.** Otherwise an old backup would open doors for a stolen card:
+
+- Cards that have ended or are held, blocks, access that ended early, revoked keys and clearances, and answers about consent stay as they are now.
+- Guests whose details have been deleted stay deleted. A second approver that is on stays on.
+- The security log, the door log and the other histories are not turned back.
+- Accounts keep the sign-in methods and admin rights they have now. The switch **Also put back sign-in methods and admin rights** changes that, for when accounts are what went wrong. A stolen passkey that was removed then works again.
+
+Cards and people added after a full backup are gone, and those cards stop working. The page says how many before you go on. *Settings and accounts* touches no people, cards or access, and keeps places, doors, zones and groups that were added later.
+
+### On a new server
+
+When everything is lost there is no page to open. Set these on the server and start SISAL. It then starts with the backup, exactly as it was:
+
+```bash
+SISAL_RESTORE_FILE=/path/sisal-full-….sisalbackup
+SISAL_RESTORE_KEY_FILE=/run/recovery-key       # the recovery key, in a file that you delete afterwards
+```
+
+Remove them after the start, or the next start goes back to the same backup. A web page can only restore this installation's own backups, so that nobody can bring in a prepared one. Nothing is there to compare with, so check the copy of the security log for what was stopped after the backup.
+
+### Setting it up
+
+- `SISAL_BACKUP_DIR` is the folder, set on the server and never in the web pages. It must exist, and only SISAL may write in it (`chmod 700`). With the systemd unit, also add it to `ReadWritePaths`.
+- **Keep copies elsewhere**, best where the SISAL server cannot delete them. The download button gives the encrypted file. Copying to another server is not built in.
+- **Keep the recovery key away from the backups**, on paper in two places.
+- Backups hold personal data for as long as they are kept, also of people who have been deleted since. Write that time in your record of processing.
+- **PostgreSQL:** the web app must not be able to read every row, so a program of its own makes the full backup, with the same file format and keys. See [`db/backup.md`](../db/backup.md).
 
 ## Security log (NIS2)
 
@@ -735,7 +802,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # security, rule, card, schedule, picture, guest, scan, enrolment, logo, verification, issuer, site and security log tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, schedule, picture, guest, scan, enrolment, logo, verification, issuer, site, backup and security log tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
@@ -747,9 +814,10 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
 5. **OAuth for the consent mailbox**, so that Microsoft 365 can be used, and consent by SMS.
 6. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
-7. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-8. **An outside check of the server**, such as Wazuh. SISAL checks its own files, but someone with root can also change the check ([docs/RELEASES.md](docs/RELEASES.md#what-it-cannot-see)).
-9. **An independent penetration test before launch**, as the design concept recommends.
+7. **Backup page for PostgreSQL.** The full backup of the database works with `backup_db.py`. The page, and the separate backup of settings and accounts, need `PgRepo`.
+8. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
+9. **An outside check of the server**, such as Wazuh. SISAL checks its own files, but someone with root can also change the check ([docs/RELEASES.md](docs/RELEASES.md#what-it-cannot-see)).
+10. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 
@@ -760,7 +828,7 @@ sisal_web/          FastAPI app: config, security, sessions, auth (MFA), crypto,
 frontend/           React + shadcn/ui; index.html = public bundle, admin.html = admin bundle
 deploy/nginx/       nginx config for both hosts, headers and proxy snippets
 deploy/kong/        Kong OSS config, ready for a future partner API
-deploy/systemd/     hardened service unit
+deploy/systemd/     hardened service unit, and the backup of the database with its timer
 deploy/postgresql.md TLS and pg_hba setup
 deploy/demo-smoke-test.sh  checks a built demo image
 deploy/release-smoke-test.sh  makes a signed release, and checks that changed ones are refused

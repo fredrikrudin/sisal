@@ -10,8 +10,13 @@ services:
       target: demo
     ports:
       - "127.0.0.1:8000:8000"     # keep 127.0.0.1: the demo logins are public
+    volumes:
+      - backups:/backups          # encrypted; docker compose down -v deletes them
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 100
     mem_limit: 512m
+
+volumes:
+  backups:

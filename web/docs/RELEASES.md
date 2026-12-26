@@ -77,6 +77,7 @@ systemctl daemon-reload && systemctl enable sisal-release
 - Nobody but root may write in `/opt/sisal` and `/etc/sisal`, or be a member of the group `docker`: that is the same as being root.
 - Turn off `sisal-web.service`, which runs SISAL without a container.
 - The container listens on `127.0.0.1:8000`. It sees nginx as the address of Docker's bridge, so set `SISAL_TRUSTED_PROXIES` in `web.env` to that address (`docker network inspect bridge`, often `172.17.0.1`).
+- **Backups:** the container is read-only and the `release` image has no folder for them. Mount a folder that user 10001 may write in, and set `SISAL_BACKUP_DIR` to where it is in the container. `start` has no option for that mount yet. The demo image has `/backups`, but started this way it is read-only too, and the backup page says so.
 - The files with keys and certificates in `/etc/sisal` are not yet passed into the container. That is decided together with `PgRepo`.
 
 ### nginx

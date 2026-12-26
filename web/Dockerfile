@@ -58,3 +58,8 @@ ENV SISAL_MODE=demo \
     SISAL_PORT=8000 \
     SISAL_PUBLIC_HOST=localhost \
     SISAL_ADMIN_HOST=admin.localhost
+# Encrypted backups. compose.demo.yml puts a volume here; without one the folder is read-only and the page says so
+USER 0
+RUN install -d -m 700 -o 10001 -g 10001 /backups
+ENV SISAL_BACKUP_DIR=/backups
+USER 10001:10001

@@ -162,6 +162,29 @@ def reply_test(cfg: dict, password: str | None) -> dict:
                   "Use an address and mailbox for this only" if others else "")
 
 
+# ------------------------------------------------------------------ backups
+def backup_checks(repo, demo: bool) -> list[dict]:
+    """The folder, the recovery key, and for each kind whether a good backup exists that is not too old."""
+    from .backups import SCOPES, folder_problem
+    bad, out, folder = WARN if demo else FAIL, [], repo.backup_dir
+    problem = folder_problem(folder)
+    same = not problem and folder.stat().st_dev == Path(__file__).stat().st_dev
+    out.append(_check("backup-folder", "Backup", "Folder for backups", bad if problem else WARN if same else PASS,
+                      problem or f"{folder}" + (", on the same disk as SISAL" if same else ""),
+                      "Set SISAL_BACKUP_DIR to a folder that only SISAL can write in" if problem else "Use another disk or server, or copy the files away" if same else ""))
+    if not repo.backup["key"]:
+        out.append(_check("backup-key", "Backup", "Recovery key", bad, "None, so no backups are made", "Make one under Settings > Backup"))
+        return out
+    out.append(_check("backup-key", "Backup", "Recovery key", PASS, repo.backup["key"]["key_id"]))
+    for scope, title in SCOPES.items():
+        newest = next((x["made_at"][:16].replace("T", " ") + " UTC" for x in repo.backup_files() if x["scope"] == scope and not x["problem"]), None)
+        error, late, on = repo.backup_errors.get(scope), repo.backup_late(scope), repo.backup["plans"][scope]["on"]
+        out.append(_check(f"backup-{scope}", "Backup", title, FAIL if error or late else PASS if on else WARN,
+                          (f"The last one failed: {error['error']}. " if error else "Late. " if late else "" if on else "The schedule is off. ") + (f"Newest: {newest}" if newest else "None yet"),
+                          "See Settings > Backup" if error or late or not on else ""))
+    return out
+
+
 # ------------------------------------------------------------------ the whole installation
 def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None) -> list[dict]:
     """live=True also connects to the database and every SMTP server. log_copy is the Forwarder of the security log, and
@@ -303,6 +326,7 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
         c.append(_check("log-copy", "Security log", "Copy on another server", FAIL if st["error"] else PASS,
                         f"{st['server']}, {st['waiting']} waiting" + (f", {st['error']}" if st["error"] else ""),
                         "Check the log server, its certificate and SISAL_LOG_CA_FILE" if st["error"] else ""))
+    c += backup_checks(repo, demo)
     reps = sum(x["status"] == "open" for x in repo.security_reports)
     c.append(_check("reports", "Security", "Open security reports", WARN if reps else PASS, str(reps),
                     "Follow them up on the security dashboard" if reps else ""))

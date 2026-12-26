@@ -21,6 +21,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import consent, passport, photos
+from .backups import BackupRules
 from .crypto import KeyRing, normalise_pnr
 from .orgterms import OrgTerms
 from .personnummer import parse as parse_pnr
@@ -131,6 +132,9 @@ class Account:
     failed: int = 0
     locked_until: datetime | None = None
     ref: str = field(default_factory=lambda: str(uuid.uuid4()))
+    # The identity provider (providers) it signs in through. None = with SISAL's own password, app or passkey, which is every account
+    # today: sign-in through Entra ID, BankID or Freja is not built. A directory link is only for matching and does not count here
+    provider: int | None = None
     notices: list[dict] = field(default_factory=list)   # when the holder read that use is logged. See read_notice()
 
     @property
@@ -336,7 +340,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteRules, ScheduleRules, OrgTerms):
+class DemoRepo(SiteRules, ScheduleRules, OrgTerms, BackupRules):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -348,6 +352,7 @@ class DemoRepo(SiteRules, ScheduleRules, OrgTerms):
         self.keys = keys
         self._lock = threading.RLock()
         self._ids = itertools.count(1000)
+        # A new attribute with data must be listed in backup_state.py, or a test fails
         self.accounts: dict[int, Account] = {}
         self.people: dict[int, Person] = {}
         self.cards: list[Card] = []
@@ -381,6 +386,7 @@ class DemoRepo(SiteRules, ScheduleRules, OrgTerms):
         self.init_sites()
         self.init_schedules()
         self.init_org_terms()
+        self.init_backup()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said

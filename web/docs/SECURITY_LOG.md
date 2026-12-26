@@ -33,13 +33,15 @@ Two things that are often said are not in the regulation:
 | Change | Cards, pictures for cards, access, blocks, clearances and settings, with the old and new value for the security policy |
 | Admin action | Everything else that is changed on the admin site, so that no use of admin rights is missed |
 | Look-up | A person, their pictures, a card, guest list, issuing schedule, approval list, security report or the log is opened, a personnummer is shown, an identity check is done, or a system reads guests |
-| System | Start and stop, server errors, deleted old entries, problems with the log itself, pages or code that [do not match the release](RELEASES.md) |
+| System | Start and stop, server errors, deleted old entries, problems with the log itself, backups that were made or failed, pages or code that [do not match the release](RELEASES.md) |
 
 Each entry has a number, the time in UTC, the account or system, the IP address, the portal (public or admin), the result, a short detail and, when it concerns one site, that site. **An admin of a site reads the entries of that site.** Entries without a site, or about several, are only for admins of every site. So are the export and the retention time.
 
 - **Never in the log:** passwords, codes, keys, names, personnummer, search texts and the QR reference of a card. People are written as numbers. An unknown username is not written either, since people sometimes type their password there. **Reasons that admins type are included**, for example for a block, so do not write names in them.
 - The same look-up again within 5 minutes is one entry. After 30 refused requests in a minute from one address, the rest of that minute becomes one entry, so an attacker cannot fill the log.
 - Scans of the QR code by the public are kept apart (`card_scan`), without an IP address. Door events are in each site's own log.
+
+A backup never turns the log back when it is restored in the running system. Only a new server that starts from a full backup gets the log from it. Recovery keys, tests of a backup and restores are logged too, never with the key.
 
 ## Protection
 
