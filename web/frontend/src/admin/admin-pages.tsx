@@ -173,7 +173,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                         {a.code_pending && " · code issued"}
                       </TableCell>
                       <TableCell className="text-right">
-                        {a.status === "active" ? <Button variant="outline" size="sm" onClick={() => setEnrolFor(a)}>
+                        {a.emergency ? <span className="text-muted-foreground text-xs">Emergency account</span> : a.status === "active" ? <Button variant="outline" size="sm" onClick={() => setEnrolFor(a)}>
                           <KeyRound /> {a.passkeys || a.totp ? "Replace lost methods" : "Enrolment code"}
                         </Button> : <StatusBadge status={a.status === "pending" ? "pending" : "ended"} label={a.status === "pending" ? "Waits for a second person" : "Closed"} />}
                       </TableCell>

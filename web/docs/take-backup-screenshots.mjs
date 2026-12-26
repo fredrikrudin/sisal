@@ -35,6 +35,9 @@ async function admin(username, code) {
   await page.getByRole("button", { name: "Sign in with passkey" }).click()
   await page.getByRole("button", { name: "Jag har läst informationen" }).click()
   await page.getByRole("button", { name: "Sign out" }).waitFor()
+  const later = page.getByRole("button", { name: "Not now" })          // the question about the emergency account
+  if (await later.isVisible()) await later.click()
+  await later.waitFor({ state: "detached" })
   return page
 }
 

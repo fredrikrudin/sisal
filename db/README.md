@@ -77,6 +77,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 29 | [org_agreement](org_agreement.md) | Agreement of a whole organisation (GDPR, NIS2), and consents that are shown but optional |
 | 30 | [quick_login](quick_login.md) | Quick login screens: up to six issuers sign in with a QR code beside their name |
 | 31 | [backup](backup.md) | When the full backup is made, and how each one went |
+| 33 | [emergency_account](emergency_account.md) | Emergency admin account that takes both keys of a pair |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 

@@ -462,7 +462,7 @@ def update_door(door_id: int, body: DoorIn, request: Request, c: Caller = Depend
 def admin_candidates(request: Request, q: str = Query(min_length=2, max_length=100), c: Caller = Depends(settings_caller)):
     """Employees who can get an admin account from this admin, by name."""
     r = request.app.state.repo
-    have = {a.person_id for a in r.accounts.values() if a.kind == "admin" and a.status != "closed"}
+    have = {a.person_id for a in r.accounts.values() if a.kind == "admin" and a.admin_kind != "emergency" and a.status != "closed"}
     return [{"id": p.id, "name": r.name(p.id), "home_site": p.home_site} for p in r.people.values()
             if p.kind == "employee" and not p.blocked and p.id not in have and r.in_scope(c.whole, p.id) and q.strip().lower() in r.name(p.id).lower()][:20]
 

@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from .emergency import EmergencyRules
 from . import consent, passport, photos
 from .backups import BackupRules
 from .crypto import KeyRing, normalise_pnr
@@ -109,6 +110,7 @@ class Passkey:
     name: str
     created_at: datetime = field(default_factory=now)
     last_used: datetime | None = None
+    place: str = ""                   # keys of the emergency account: where the key is kept
 
 
 @dataclass
@@ -340,7 +342,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules):
+class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, EmergencyRules):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -386,6 +388,7 @@ class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules):
         self.init_quick()
         self.init_org_terms()
         self.init_backup()
+        self.init_emergency()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said
@@ -544,6 +547,8 @@ class DemoRepo(SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules):
             raise ValueError("Choose first factor or replace lost factors")
         if acc.status != "active" or self.people[acc.person_id].blocked:
             raise PermissionError("The account is blocked or not active")
+        if acc.admin_kind == "emergency":
+            raise PermissionError("The emergency account only uses its key pairs. See Settings > Emergency account")
         if issuer is not None:
             if issuer.person_id == acc.person_id:
                 raise PermissionError("Nobody can issue a code for themselves")

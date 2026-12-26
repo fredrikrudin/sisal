@@ -383,6 +383,10 @@ class SiteRules:
         self.log(admin.username, "admin right given", self._right_text(g), category="admin", site=self._one(sites))
         if a.status == "active" and self._narrower(a, g):
             self._apply_right(a, g)
+        elif self.emergency_alone(admin):           # nobody is left who could confirm it
+            g["confirmed_by"] = "nobody left"
+            self._apply_right(a, g)
+            self.log(admin.username, "admin right counts without a second person", f"{self._right_text(g)}. No other admin is left", category="admin")
         return g
 
     def _new_admin_account(self, admin, username: str, person_id: int, role: str, setup: bool, sites: list[str] | None):

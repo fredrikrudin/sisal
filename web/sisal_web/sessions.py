@@ -42,6 +42,8 @@ class Session:
     challenge_kind: str | None = None
     db_admin_token: str | None = None                # from open_admin_session()
     reason: str | None = None
+    first_key: bytes | None = None                   # emergency account: the first key of the pair, proven at verified_at
+    new_pair: dict | None = None                     # emergency account: keys being registered, see views/emergency.py
     enrolment_id: int | None = None                  # stage 'enroll': the code that was used
     verified_at: datetime | None = None              # last time a factor was proven (step-up)
     ref: str = field(default_factory=lambda: secrets.token_urlsafe(12))   # names a parked session on the sign-in page. Opens nothing
