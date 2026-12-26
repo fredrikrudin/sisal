@@ -97,8 +97,11 @@ await shot(maja, "241-site-staff-log", { height: 900 })
 
 // Contact is back, and central gets to know
 await tell("online")
-await karin.reload()
+const start = Date.now()   // the program at the site notices within a few seconds, and the page shows what was true when it was opened
+do { await karin.waitForTimeout(1000); await karin.reload(); await karin.getByText("Eva Provsson").waitFor() }
+while (!(await karin.getByText("Central knows").isVisible()) && Date.now() - start < 15000)
 await karin.getByText("Central knows").waitFor()
+console.log(`Central knew about the visit after ${Math.round((Date.now() - start) / 1000)} s`)
 await karin.waitForTimeout(500)
 await button(karin, "End visit").click()
 await button(karin, "Yes, I have it").click()

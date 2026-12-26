@@ -313,7 +313,7 @@ export function LoginPage({ portal }: { portal: "public" | "admin" | "site" }) {
   )
   const codeLink = (
     <div className="grid justify-items-center">
-      <Button variant="link" size="sm" onClick={() => setWithCode((b) => !b)}>
+      <Button variant="link" size="sm" className="h-auto whitespace-normal text-center" onClick={() => setWithCode((b) => !b)}>
         {withCode ? "Back to sign-in" : "New here, or lost your sign-in method? Use your enrolment code"}
       </Button>
       {others.length > 0 && !withCode && back}
