@@ -335,7 +335,7 @@ def test_settings_restore_leaves_people_and_cards_alone(app, erik, karin, key):
     del r.accounts[omar.id]
     s = restore(erik, karin, key, f)
     assert s["cards"] is None and s["accounts_back"] == 1 and r.account_by_username("omar")
-    assert r.policy["guest_max_days"] == 30 and len(r.doors) == 5 and r.card_text["company"] == "COMPANY"
+    assert r.policy["guest_max_days"] == 30 and len(r.doors) == 7 and r.card_text["company"] == "COMPANY"
     assert r.cards == cards and r.people == people and "Site West" in r.site_names()
 
 

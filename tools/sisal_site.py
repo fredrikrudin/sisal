@@ -119,7 +119,9 @@ class Site:
         text = json.dumps({**message, "node": self.s["node"], "at": time.time(), "nonce": secrets.token_hex(12)})
         sig = self.key.sign(MESSAGE + what.encode() + b"\0" + text.encode(), ec.ECDSA(hashes.SHA256()))
         body = json.dumps({"message": text, "signature": base64.b64encode(sig).decode(), **more}).encode()
-        handlers = [NoRedirect]
+        handlers, headers = [NoRedirect], {"Content-Type": "application/json", "User-Agent": "sisal-site"}
+        central = urllib.parse.urlsplit(self.s["central"])
+        base = self.s["central"]
         if self.s["central"].startswith("https:"):
             tls = ssl.create_default_context(cafile=self.s.get("ca"))
             tls.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -127,8 +129,9 @@ class Site:
                 tls.load_cert_chain(self.s["cert"], self.s.get("cert_key"))
             handlers.append(urllib.request.HTTPSHandler(context=tls))
         else:
-            handlers.append(urllib.request.ProxyHandler({}))       # the demo on this computer
-        req = urllib.request.Request(f"{self.s['central']}/api/site/v1/{what}", body, {"Content-Type": "application/json", "User-Agent": "sisal-site"})
+            handlers.append(urllib.request.ProxyHandler({}))       # the demo on this computer: browsers know admin.localhost, Linux often does not
+            headers["Host"], base = central.netloc, f"http://127.0.0.1:{central.port or 80}"
+        req = urllib.request.Request(f"{base}/api/site/v1/{what}", body, headers)
         try:
             with urllib.request.build_opener(*handlers).open(req, timeout=20) as r:
                 return json.load(r)
@@ -140,6 +143,8 @@ class Site:
             if e.code >= 500 or e.code == 429:                     # not an answer about this server: try again
                 raise OSError(f"SISAL could not answer: {why}") from None
             raise Refused(why) from None
+        except urllib.error.URLError as e:                         # no answer at all: say to whom, and why
+            raise OSError(f"Could not reach SISAL at {self.s['central']}: {e.reason}") from None
 
     def verified(self, signed: dict) -> dict:
         """The package inside a signed answer. Raises sisal_keys.KeyError_ unless it is from a server that our root vouches for."""
@@ -296,13 +301,16 @@ def attach(o) -> None:
         raise Stopped("A check failed. Put it right, and run the same command again")
     print(f"\n  The number of this server:   {number(site.public)}\n\nRead it to the admin who gave you the code, face to face or on the phone. Another admin then approves.\n"
           "Waiting. You can stop here with Ctrl+C: the service goes on by itself.", flush=True)
-    while (state := site.call("state", {})["state"]) in ("checked", "confirmed"):
-        time.sleep(3)
+    try:
+        while (state := site.call("state", {})["state"]) in ("checked", "confirmed"):
+            time.sleep(3)
+    except KeyboardInterrupt:
+        return print("\nStopped waiting. The service goes on when it is started")
     if state not in ("approved", "attached"):
         raise Stopped("The server was not approved")
     with site.connect() as con:
         r = site.sync(con)
-    print(f"\nAttached. The site has {r['rights']} rights and {r['cards']} cards. Start the service now: systemctl enable --now sisal-site")
+    print(f"\nAttached. The site has {r['rights']} rights and {r['cards']} cards. The service sisal-site keeps it up to date")
 
 
 def main() -> None:

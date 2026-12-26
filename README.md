@@ -23,6 +23,7 @@ The web demo shows all of this with sample data. The real database is not connec
 - **Consent:** the holder answers about personal data and security vetting before getting a card, and can see and withdraw the answers later. Admins choose what must be ticked and what is only shown. As an option, they can answer by replying to an e-mail. [Read more](web/README.md#consent-from-the-card-holder).
 - **Organisation agreements:** a company accepts GDPR and NIS2 terms once for all its people, also those added later. [Read more](web/README.md#agreement-for-a-whole-organisation).
 - **Several sites:** one installation, where each site has its own admins, approvals, zones and settings, or uses the default. [Read more](web/README.md#sites).
+- **Site servers:** a wizard attaches the server at a new site. It makes a filled-in set-up script, tests the server in ten ways, and needs a second admin. [Read more](web/docs/SITE_SERVER.md).
 - **Partner companies:** register their staff and order access, but never grant it.
 - **Shared computers:** several people signed in at once, switching with their own second factor, and a quick login screen where up to six issuers scan the QR code beside their name. [Read more](web/README.md#switching-user-and-quick-login).
 - **Follow-up:** approvals, security reports and a dashboard per role.
@@ -86,6 +87,7 @@ flowchart TB
 | [`docs/`](docs/) | [Design concept](docs/SISAL_design_concept.docx) (the full design, 14 chapters), a [shorter system description](docs/Secure_ID_and_access_system.docx), and [pictures of the ID card design](docs/card-design/README.md) |
 | [`db/`](db/README.md) | PostgreSQL scripts (15 or later, [tested](db/tests/README.md) on every change). Each `.sql` has a `.md` with the same name that explains it. `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
 | [`tools/sisal_keys.py`](tools/sisal_keys.py) | Keys with certificates instead of an HSM. It signs and verifies site packages, and protects data keys |
+| [`tools/sisal_site.py`](tools/sisal_site.py) | The program on the server at each site. It fetches signed packages and keeps the site database up to date. [Read more](web/docs/SITE_SERVER.md) |
 | [`tools/sisal_release.py`](tools/sisal_release.py) | Builds, signs, checks and starts a release. [Read more](web/docs/RELEASES.md) |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
 
@@ -142,7 +144,8 @@ cd web && python -m pytest -q tests
 - One complete schema file with all the real tables, tested as a whole.
 - Final SQL for employment, assignments, clearance, verification and partners. These exist only as diagrams.
 - The web front end on the real database (`PgRepo`), and sign-in through Entra ID, BankID or Freja.
-- APIs on the real database for issuing, the guard screen, requests, transport to sites and signature checks.
+- APIs on the real database for issuing, the guard screen, requests, and transport to sites. The program at the site and its signature checks are ready, but get their data from the demo.
+- A program between the door controllers and the site database.
 - Scheduled jobs for expiry, reminders, the HR comparison, and deletion after the retention time.
 - An independent security test before launch.
 
