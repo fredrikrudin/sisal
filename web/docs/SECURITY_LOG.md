@@ -28,7 +28,7 @@ Two things that are often said are not in the regulation:
 
 | Kind | Examples |
 |---|---|
-| Sign-in | Signed in and out, failed sign-in and why, account locked, sign-in methods and enrolment codes |
+| Sign-in | Signed in and out, session locked and unlocked when switching user, approved on a quick login screen, failed sign-in and why, account locked, sign-in methods and enrolment codes |
 | Refused | Calls without a sign-in or a right, the wrong portal, cross-site calls, unknown hosts, wrong API keys, too many attempts |
 | Change | Cards, pictures for cards, access, blocks, clearances and settings, with the old and new value for the security policy |
 | Admin action | Everything else that is changed on the admin site, so that no use of admin rights is missed |

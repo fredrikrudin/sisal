@@ -28,11 +28,12 @@ def app_state(request: Request):
     return request.app.state
 
 
-def current(request: Request) -> tuple[str | None, Session | None]:
-    """The token and session from the cookie, or None. Does not check the stage: use a *_caller for that."""
+def current(request: Request, touch: bool = True) -> tuple[str | None, Session | None]:
+    """The token and session from the cookie, or None. Does not check the stage: use a *_caller for that.
+    touch=False for calls that a page makes by itself, which are no activity."""
     st = request.app.state
     token = request.cookies.get(COOKIE)
-    s = st.sessions.get(token)
+    s = st.sessions.get(token) if touch else st.sessions.peek(token)
     if s and s.portal != request.state.portal:   # a cookie never crosses hosts, but check anyway
         return None, None
     return token, s
