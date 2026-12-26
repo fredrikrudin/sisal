@@ -39,7 +39,7 @@ class Settings:
 
     # Reverse proxy. Only these addresses may set X-Forwarded-* and the client-certificate headers.
     trusted_proxies: tuple[str, ...] = ("127.0.0.1", "::1")
-    require_admin_client_cert: bool = False  # nginx verifies a smartcard/client certificate first
+    require_admin_client_cert: bool = False  # nginx verifies a smartcard/client certificate first. Production needs it
 
     # Database (production mode). sslmode is forced to verify-full.
     db_host: str = "localhost"
@@ -138,3 +138,5 @@ class Settings:
                 raise RuntimeError("Production needs " + ", ".join(missing))
             if not (self.db_cert_file and self.db_key_file) and not self.db_password_file:
                 raise RuntimeError("Production needs a database client certificate (preferred) or a password file")
+            if not self.require_admin_client_cert:
+                raise RuntimeError("Production needs SISAL_REQUIRE_ADMIN_CLIENT_CERT=1, and nginx must check the certificates (deploy/nginx/sisal.conf)")
