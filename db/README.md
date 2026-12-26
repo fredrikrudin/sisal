@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 29")]
+  central[("Central database<br/>scripts 1 to 31")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -75,10 +75,11 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 27 | [sites](sites.md) | Settings, zones, blocks, log, e-mail and admins per site |
 | 28 | [issuing_schedule](issuing_schedule.md) | Timetable for larger issuings, and invitations, a setting |
 | 29 | [org_agreement](org_agreement.md) | Agreement of a whole organisation (GDPR, NIS2), and consents that are shown but optional |
+| 31 | [backup](backup.md) | When the full backup is made, and how each one went |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql` and `issuing_schedule.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql` and `backup.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql
@@ -139,6 +140,7 @@ It must also have the trigger function `stamp_row()`, which fills in the common 
 | `app_admin` | Admin and settings views, issuers included. Also has everything `app_user` has | [admin_accounts](admin_accounts.md) |
 | `app_sync` | Sync to the sites, nightly jobs | [data_access_rights](data_access_rights.md) |
 | `app_scan` | The public scan page | [card_scan](card_scan.md) |
+| `app_backup` | The program that makes the encrypted backups. Reads every table | [backup](backup.md) |
 | `app_api` | Other systems that ask about guests and vehicles | [guests](guests.md) |
 
 ## Objects that later scripts replace
@@ -185,6 +187,7 @@ The web demo does not use these scripts, so it is not affected. Fix these before
 | Nothing checks the clearance when an issuer orders a driver permit | [driver_permit](driver_permit.md#known-gaps) |
 | A scan of a driver permit shows zones instead of levels | [driver_permit](driver_permit.md#known-gaps) |
 | Access an issuer gives without a second approver is not tied to the card | [issuer_role](issuer_role.md#good-to-know) |
+| Only the full backup exists for the database, not the separate one of settings and accounts | [backup](backup.md#known-gaps) |
 | No application role can manage access groups | [access_groups_and_site_sync](access_groups_and_site_sync.md#known-gaps) |
 
 ## Adding or changing a script

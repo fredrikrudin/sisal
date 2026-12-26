@@ -47,6 +47,7 @@ class Settings:
     db_name: str = "sisal"
     db_user_portal: str = "sisal_web_user"    # member of app_user
     db_user_admin: str = "sisal_web_admin"    # member of app_admin
+    db_user_backup: str = "sisal_backup"      # member of app_backup; used only by backup_db.py, never by the web app
     db_password_file: str | None = None       # optional; client certificates are preferred
     db_ca_file: str | None = None
     db_cert_file: str | None = None
@@ -63,6 +64,13 @@ class Settings:
     log_ca_file: str | None = None            # empty = the system's own list of CAs
     log_cert_file: str | None = None          # when the log server asks for a client certificate
     log_key_file: str | None = None
+
+    # Backups. The folder is set here and never in the web pages, so that nobody can point it at other files or collect the
+    # backups somewhere else. A restore file fills an empty server when it starts; the key file holds the recovery key.
+    backup_dir: str | None = None
+    backup_key_file: str | None = None        # only for backup_db.py: the public key and the signing key
+    restore_file: str | None = None
+    restore_key_file: str | None = None
 
     login_attempts_per_15min: int = 10
 
@@ -82,6 +90,7 @@ class Settings:
             db_name=_env("SISAL_DB_NAME", "sisal"),
             db_user_portal=_env("SISAL_DB_USER_PORTAL", cls.db_user_portal),
             db_user_admin=_env("SISAL_DB_USER_ADMIN", cls.db_user_admin),
+            db_user_backup=_env("SISAL_DB_USER_BACKUP", cls.db_user_backup),
             db_password_file=_env("SISAL_DB_PASSWORD_FILE"),
             db_ca_file=_env("SISAL_DB_CA_FILE"),
             db_cert_file=_env("SISAL_DB_CERT_FILE"),
@@ -92,6 +101,10 @@ class Settings:
             log_ca_file=_env("SISAL_LOG_CA_FILE"),
             log_cert_file=_env("SISAL_LOG_CERT_FILE"),
             log_key_file=_env("SISAL_LOG_KEY_FILE"),
+            backup_dir=_env("SISAL_BACKUP_DIR"),
+            backup_key_file=_env("SISAL_BACKUP_KEY_FILE"),
+            restore_file=_env("SISAL_RESTORE_FILE"),
+            restore_key_file=_env("SISAL_RESTORE_KEY_FILE"),
         )
 
     def origin(self, host: str) -> str:
@@ -108,6 +121,8 @@ class Settings:
         if self.scheme != "https" and not all(h == "localhost" or h.endswith(".localhost")
                                               for h in (self.public_host, self.admin_host)):
             raise RuntimeError("Plain http is only allowed on localhost")
+        if bool(self.restore_file) != bool(self.restore_key_file):
+            raise RuntimeError("SISAL_RESTORE_FILE and SISAL_RESTORE_KEY_FILE belong together")
         if self.mode == "production":
             if self.scheme != "https":
                 raise RuntimeError("Production must use https")

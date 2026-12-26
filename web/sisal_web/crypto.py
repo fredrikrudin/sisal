@@ -58,6 +58,11 @@ class KeyRing:
     def __init__(self, keys: dict[int, DataKey], active: int):
         """keys: all keys by key_id. active: the one used for new values."""
         self._keys, self.active_id = keys, active
+        self.demo_secret: bytes | None = None      # only in demo mode, where the key must be in the backup. See for_demo()
+
+    def replace(self, keys: dict[int, DataKey], active: int, demo_secret: bytes) -> None:
+        """Use the keys of a backup instead, when the demo starts from one."""
+        self._keys, self.active_id, self.demo_secret = keys, active, demo_secret
 
     def get(self, key_id: int) -> DataKey:
         """The key for a stored key_id. Older values may use an older key than the active one."""
@@ -73,8 +78,10 @@ class KeyRing:
 
     @classmethod
     def for_demo(cls) -> "KeyRing":
-        """A random key made at start. It is lost when the server stops, like all demo data."""
-        return cls({1: DataKey(os.urandom(32))}, 1)
+        """A random key made at start. It is lost when the server stops, like all demo data, unless there is a backup."""
+        ring, secret = cls({}, 1), os.urandom(32)
+        ring.replace({1: DataKey(secret)}, 1, secret)
+        return ring
 
     @classmethod
     def unwrap(cls, base: str, wrapped: dict[int, bytes], active: int, passphrase: bytes) -> "KeyRing":

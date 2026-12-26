@@ -9,19 +9,20 @@ import contextlib
 import logging
 import os
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import auth, replies
+from . import auth, backup_file, backup_state, replies
 from .config import Settings
 from .crypto import KeyRing
 from .repo import DemoRepo
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, branding, consent, customer, scan, schedule, settings as settings_view, user, verify
+from .views import admin, backup, branding, consent, customer, scan, schedule, settings as settings_view, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -40,7 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Run the hourly jobs and the copy of the security log for as long as the app runs."""
         app.state.repo.log("system", "SISAL started", s.mode, category="system")
         app.state.log_copy.start()
-        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app))]
+        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app)), asyncio.create_task(_back_up(app))]
         yield
         for job in jobs:
             job.cancel()
@@ -62,18 +63,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db = None
     app.state.keys = KeyRing.for_demo()
     app.state.repo = DemoRepo(app.state.keys)
-    from .seed import seed
-    seed(app.state.repo)
+    if s.restore_file:
+        _start_from_backup(app.state.repo, s.restore_file, s.restore_key_file)
+    else:
+        from .seed import seed
+        seed(app.state.repo)
+    app.state.repo.backup_dir = Path(s.backup_dir) if s.backup_dir else None
     app.state.repo.scan_base = s.origin(s.public_host)
     app.state.repo.staff_base = s.origin(s.admin_host)
     app.state.repo.card_text["check_host"] = s.public_host.upper()
-    app.state.repo.policy.update(user_idle=s.user_idle_minutes, user_max=s.user_max_hours,
-                                 admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
+    if not s.restore_file:
+        app.state.repo.policy.update(user_idle=s.user_idle_minutes, user_max=s.user_max_hours,
+                                     admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
 
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
@@ -109,6 +115,7 @@ async def _clean_up(app: FastAPI) -> None:
     jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old issuing schedules could not be deleted", repo.delete_old_schedules), ("Old pictures could not be deleted", repo.delete_old_photos),
             ("Old log entries could not be deleted", repo.delete_old_log),
             ("Old references for consent by e-mail could not be deleted", repo.delete_old_reply_refs),
+            ("Old backups could not be deleted", repo.delete_old_backups),
             ("Old sessions could not be removed", app.state.sessions.drop_expired),
             ("The security log could not be checked", lambda: _check_log(repo)))
     while True:
@@ -130,6 +137,30 @@ async def _read_replies(app: FastAPI) -> None:
             log.exception("Replies about consent could not be read")
 
 
+async def _back_up(app: FastAPI) -> None:
+    """Every minute: make the backups whose time has come. A failed one is logged by the repo, and tried again in an hour."""
+    repo = app.state.repo
+    while True:
+        await asyncio.sleep(60)
+        try:
+            for scope in await asyncio.to_thread(repo.backups_due):
+                await asyncio.to_thread(repo.make_backup, scope)
+        except Exception:
+            log.exception("The scheduled backup failed")
+
+
+def _start_from_backup(repo, path: str, key_path: str) -> None:
+    """Fill the empty repo from a backup instead of the sample data, after everything on a server was lost. Stops the start when the
+    file or the key is wrong."""
+    with open(key_path, encoding="utf-8") as f:
+        recovery_key = f.read()
+    with open(path, "rb") as f:
+        head = backup_file.read_header(f)
+        state = backup_state.parse(b"".join(backup_file.contents(f, recovery_key)))
+    backup_state.load(repo, state)
+    repo.log("system", "started from a backup", f"{state['scope']}, {head['id']} from {head['made_at']}", category="system")
+
+
 def _check_log(repo) -> None:
     """Raise the alarm, in the log itself and so on the log server, when an entry has been changed or removed."""
     v = repo.seclog.verify()
@@ -140,7 +171,6 @@ def _check_log(repo) -> None:
 
 def _serve_static(app: FastAPI, folder: str) -> None:
     """Serve the built frontend: files as they are, and every other path as the page for this host."""
-    from pathlib import Path
     from fastapi.responses import FileResponse
     root = Path(folder).resolve()
 

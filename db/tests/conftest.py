@@ -22,7 +22,7 @@ ORDER = re.findall(r"^\| \d+ \| \[(\w+)\]\(\1\.md\)", (DB / "README.md").read_te
 OPTIONS = "-c client_min_messages=warning -c sisal.node=central-1"
 SETUP = 1                                             # the actor that the set-up runs as
 # Who signs in to the database as what. Members of the roles, as in a real installation, and never the owner of a table
-LOGINS = {"portal": "app_admin", "web": "app_user", "job": "app_sync", "scan": "app_scan"}
+LOGINS = {"portal": "app_admin", "web": "app_user", "job": "app_sync", "scan": "app_scan", "backup": "app_backup"}
 
 # ---- the people of the small world below. Admin accounts have the same number as their person, and act as 1000 + that number
 ADMIN_A, ADMIN_B, ISSUER_1, ISSUER_2, SITE_ADMIN = 1101, 1102, 1103, 1104, 1107     # SITE_ADMIN looks after SOUTH only
