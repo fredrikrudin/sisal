@@ -46,7 +46,7 @@ const size = (n: number) => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} kB` :
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Ask for the passkey unless it was used in the last few minutes, and then run fn. The server enforces the same rule. */
-function useFresh() {
+export function useFresh() {
   const { refresh } = useAuth()
   return async <T,>(fn: () => Promise<T>) => {
     if (!(await refresh()).mfa?.fresh) await confirmWithPasskey()

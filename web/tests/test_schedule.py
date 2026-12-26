@@ -198,7 +198,7 @@ def test_the_option_can_be_turned_off_for_a_site(app, erik, sara):
     r = sara.get(URL).json()
     assert r["schedules"] == [] and r["sites"] == []
     assert erik.post(URL, plan()).status_code == 403 and sara.get(f"{URL}/{demo(app).id}").status_code == 404
-    assert erik.get(URL).json()["sites"] == ["Site South"]
+    assert erik.get(URL).json()["sites"] == ["Site South", "Site East"]
 
 
 def test_the_log_has_no_names(app, sara):

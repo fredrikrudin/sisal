@@ -13,9 +13,10 @@ import base64
 import binascii
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import site_link
+from .. import site_link, site_script
 from ..deps import Caller, org_settings_caller
 from ..seclog import origin
 from .backup import fresh_caller
@@ -31,7 +32,13 @@ def _view(request: Request, c: Caller, a: dict) -> dict:
     r, mine, iso = request.app.state.repo, a["person_id"] == c.whole.person_id, lambda t: t and t.isoformat()
     return {**{k: a[k] for k in ("id", "site", "node", "state", "by", "address", "checks", "approved_by")}, "mine": mine, "at": iso(a["at"]), "until": iso(a["until"]), "checked_at": iso(a["checked_at"]),
             "first": a["first"] and {**a["first"], "at": iso(a["first"]["at"])}, "doors": sum(r.site_of(d["place"]) == a["site"] for d in r.doors),
-            "pretend": a["id"] in request.app.state.pretend}
+            "pretend": a["id"] in request.app.state.pretend, "script": {"name": f"sisal-site-{a['node']}.sh", "sha256": site_script.checksum(_script(request, a))}}
+
+
+def _script(request: Request, a: dict) -> str:
+    """The set-up script for this server."""
+    st = request.app.state
+    return site_script.build(a["site"], a["node"], st.settings.origin(st.settings.admin_host), st.repo.packages.root_hash)
 
 
 @router.get("")
@@ -49,6 +56,16 @@ def one(attach_id: int, request: Request, c: Caller = Depends(org_settings_calle
     if not a:
         raise HTTPException(404, "There is no such server on its way in")
     return _view(request, c, a)
+
+
+@router.get("/{attach_id}/script")
+def script(attach_id: int, request: Request, c: Caller = Depends(org_settings_caller)):
+    """The set-up script, filled in for this server. It holds no secret: the code is asked for when it runs."""
+    r = request.app.state.repo
+    r._expire_attach()
+    a = _run(lambda: r._attach(attach_id))
+    r.log(c.account.username, "set-up script for a site server downloaded", f"{a['site']}, {a['node']}", category="admin", site=a["site"])
+    return Response(_script(request, a), media_type="application/x-sh", headers={"Content-Disposition": f'attachment; filename="sisal-site-{a["node"]}.sh"'})
 
 
 class StartIn(BaseModel):

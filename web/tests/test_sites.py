@@ -52,7 +52,7 @@ def account(app, username):
 
 # ------------------------------------------------------------------ what a site admin sees
 def test_me_lists_the_sites(erik, maja):
-    assert erik.me["account"]["every_site"] and erik.me["account"]["sites"] == ["Site North", "Site South"]
+    assert erik.me["account"]["every_site"] and erik.me["account"]["sites"] == ["Site North", "Site South", "Site East"]
     assert not maja.me["account"]["every_site"] and maja.me["account"]["sites"] == ["Site South"]
 
 
@@ -427,7 +427,7 @@ def test_host_and_user_get_what_each_site_offers(app):
     u = client(app, PUBLIC)
     h = {"X-CSRF-Token": sign_in(u, "anna")["csrf"]}
     app.state.repo.set_site_policy(account(app, "adm-maja"), "Site South", {"host_preregister": False})
-    assert u.get("/api/user/guests").json()["sites"] == ["Site North"]
+    assert u.get("/api/user/guests").json()["sites"] == ["Site North", "Site East"]
     at = u.get("/api/user/catalog").json()["zones_at"]
     assert "Harbour" in at["Site South"] and "Harbour" not in at["Site North"]
     ask = {"zone": "Harbour", "reason": "Safety round"}
