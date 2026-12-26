@@ -53,6 +53,11 @@ The demo keeps all data in memory, and it starts over each time the server resta
 | `adm-lisa` (admin only) | admin | none | | `B3RG4-ADM1N-K8W2R-2026Q` |
 | `adm-maja` (admin + settings, Site South only) | admin | none | | `M4JA8-S0VTH-W3KQ2-2026Q` |
 | `adm-sara` (issuer, Site North) | admin | none | | `S4RA7-GVARD-N7KQ2-2026Q` |
+| `adm-nils` (issuer, Site North) | admin | none | | `N1RS6-GVARD-K2WQ7-2026Q` |
+| `adm-elin` (issuer, Site North) | admin | none | | `E3RN5-GVARD-P8KQ2-2026Q` |
+| `adm-amir` (issuer, Site North) | admin | none | | `AM1R7-GVARD-T4KQ9-2026Q` |
+| `adm-tove` (issuer, Site North) | admin | none | | `T0VE2-GVARD-H6KQ3-2026Q` |
+| `adm-karl` (issuer, Site North) | admin | none | | `KAR12-GVARD-W5KQ8-2026Q` |
 
 Admins have no password. On the admin site, choose "Use your enrolment code", register a passkey, and sign in with it. Each code works once. Demo codes last 30 days; real codes last 30 minutes.
 
@@ -79,6 +84,60 @@ Every change is shown to the account holder under **My account → Recent change
 | Enrolment code | Register | Replace lost methods | Step-up |
 | --- | --- | --- | --- |
 | ![](docs/screenshots/40-enrol-code.png) | ![](docs/screenshots/41-enrol-admin.png) | ![](docs/screenshots/44-code-issued.png) | ![](docs/screenshots/46-step-up.png) |
+
+## Switching user, and quick login
+
+Several people can be signed in in the same browser, for example at a desk. One of them uses it, and the others are **locked**.
+
+1. **Switch user**, in the header of every page, locks the open session and shows who is signed in. The page is loaded again, so nothing of the first person's is left on the screen, also not in other tabs.
+2. Whoever is next chooses their name and proves **their own** second factor: passkey, QR code or app code. Their session goes on, without a password. Somebody new signs in as usual and joins the list.
+3. Nobody gets back in without a second factor, not even the person who just left.
+
+| Who is signed in | Confirm it's you | One more is signed in |
+|---|---|---|
+| ![The list of signed-in users](docs/screenshots/146-switch-user.png) | ![Passkey, QR code or app code](docs/screenshots/147-switch-user-confirm.png) | ![Switch user in the header](docs/screenshots/148-more-signed-in.png) |
+
+- **Sign out** ends the session of whoever uses the browser, and the others stay in the list. **Sign out everyone** ends all.
+- **Time limits:** a locked session does not end from inactivity, but it always ends at the absolute limit, counted from the sign-in. When nobody uses the browser for as long as the inactivity limit, everybody in it is signed out.
+- The public site and the admin site have a list each.
+- Locking, unlocking and wrong tries are in the security log.
+
+### Second factor by QR code
+
+**Scan a QR code with your phone** is on the sign-in page, when switching user, when a method is confirmed again, and when a passkey is registered. The browser itself shows the code (the passkey standard's *hybrid* transport), and the phone approves with fingerprint, face or PIN. So it is as safe against false sign-in pages as every other passkey: the phone proves over Bluetooth that it is near, and the passkey only answers the real site.
+
+- The phone needs a passkey for the site first: choose **Register on your phone with a QR code** when you use your enrolment code, or **On your phone, with a QR code** under My account.
+- **Bluetooth and internet** must be on, on both the computer and the phone. The computer must reach `cable.ua5v.com` (Android) and `cable.auth.com` (iPhone), see [Microsoft's list](https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-enable-authenticator-passkey).
+- The button is a hint to the browser. Some browsers and Windows show their ordinary choice first, where the phone is one of the lines.
+
+### Quick login screen for issuers
+
+A computer at a desk can show up to **six issuers in a grid**, each with a QR code beside their name. The issuer scans their own code, approves on the phone, and the computer opens. **Switch user** on that computer leads to the same screen, where everyone who is signed in there has a green mark.
+
+| Log in | Switch user |
+|---|---|
+| ![Six names with QR codes](docs/screenshots/150-quick-login.png) | ![Two of them are signed in](docs/screenshots/153-quick-login-switch.png) |
+| **After the scan** | **On the phone** |
+| ![Approve on your phone](docs/screenshots/152-quick-login-scanned.png) | <img src="docs/screenshots/151-quick-login-phone.png" alt="Approve on the phone" width="260"> |
+
+The grid has three columns and two rows on an ordinary screen, and two columns on a narrow or upright one.
+
+**Set it up** under **Settings > Quick login screens**, as an admin with the setup right at the site:
+
+1. Add a screen: name, site, and one to six issuers in the order of the grid.
+2. Sign in on the computer at the desk, open the same page there, and choose **Use this computer**.
+3. Sign out. The computer shows the screen from now on, also after a restart.
+
+![Settings for the quick login screens](docs/screenshots/149-quick-login-settings.png)
+
+- **What the phone needs:** a passkey for the admin site, and a way to reach the admin site. **In the production set-up nginx lets only devices with a client certificate reach it**, so the phone needs one too, for example from your device management, and the internal network or VPN. Without that, use **Other ways to sign in** and the browser's QR code: the phone then never opens the site.
+- **Only issuers** can be on a screen, never full admins. Someone whose right ends or who is blocked disappears at once.
+- **Only a connected computer** shows the names and gets codes. **Disconnect** it if it is moved or stolen. The connection signs nobody in.
+- **A code** works once, for one person, on the screen that shows it. It is replaced every minute, and lasts at most 90 seconds, or two minutes after the scan. The passkey is the proof: the code alone opens nothing.
+- **What it cannot do:** unlike the browser's own QR code, it does not prove that the phone is near the screen. Someone at the desk could send a picture of a code to an issuer and ask them to approve. The phone therefore shows which screen it is and says to approve only when standing in front of it. Tell the issuers.
+- A screen that nobody uses signs everybody out after the inactivity limit, as usual.
+
+Rules: `sisal_web/quick.py`, and [`db/quick_login.sql`](../db/quick_login.md) for the database. Demo: "Reception" at Site North has six issuers. Each needs a passkey first, with their enrolment code. A real phone cannot reach a demo on `localhost`, so this has been tested with a simulated phone, **not yet with a real one**. The same goes for the browser's QR code.
 
 ## ID card preview and printing
 
@@ -634,7 +693,7 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 
 - **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
 - **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
-- **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
 | Installation check | Database | E-mail |
 |:---:|:---:|:---:|
@@ -680,6 +739,7 @@ One admin asks, and another carries it out with the recovery key, within 24 hour
 **What has been stopped stays stopped.** Otherwise an old backup would open doors for a stolen card:
 
 - Cards that have ended or are held, blocks, access that ended early, revoked keys and clearances, and answers about consent stay as they are now.
+- A [quick login screen](#quick-login-screen-for-issuers) comes back with its name and people, but never with an old computer. One that is connected now stays connected, and one that was deleted must be connected again.
 - Guests whose details have been deleted stay deleted. A second approver that is on stays on.
 - The security log, the door log and the other histories are not turned back.
 - Accounts keep the sign-in methods and admin rights they have now. The switch **Also put back sign-in methods and admin rights** changes that, for when accounts are what went wrong. A stolen passkey that was removed then works again.
@@ -720,6 +780,12 @@ Administration > Security log shows who did what, from where, when and how it we
 |---|---|
 | ![](docs/screenshots/109-log-refused.png) | ![](docs/screenshots/108-log-retention.png) |
 
+## Signed releases and tampering alarm
+
+SISAL can be delivered as a signed container image. The server refuses to start an image that is not signed with your key, and nothing in the container can be changed while it runs. Every hour SISAL also compares its pages and code with the signed list of checksums. If something differs, every admin sees a red warning, and the security log and the log server get an alarm. **[docs/RELEASES.md](docs/RELEASES.md)** says how to make a key and a release, and what this cannot see.
+
+![A changed page raises an alarm](docs/screenshots/171-release-changed.png)
+
 ## Security dashboard
 
 Administration > Security dashboard shows what needs attention as panels. **The role decides which panels exist**, on the server, so data never reaches someone without the right:
@@ -730,6 +796,7 @@ Administration > Security dashboard shows what needs attention as panels. **The 
 | Open security reports | | yes | yes |
 | Held cards, lost and stolen cards | own site | yes | yes |
 | Denied at doors (24 h), blocked people, locked and failing sign-ins, failed and refused from the security log (24 h), sign-in method changes | | yes | yes |
+| Pages and code, compared with the signed release | | yes, for every site | yes, for every site |
 | Emergency sign-ins to review, personnummer reads, card verification keys, installation check | | | yes |
 
 **Each admin chooses** which of their panels to show and in what order ("Choose panels"). An admin with the setup right also sets the default for each role. A role never gets panels beyond its rights, and if someone's role changes, panels they may no longer see disappear at once.
@@ -777,6 +844,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 **Sessions**
 - The session cookie is a random token named `__Host-sisal`, with `HttpOnly`, `Secure`, `SameSite=Strict` and no `Domain`. The server stores only its hash. The token is replaced at every step up, and on logout it is dropped on the server.
 - Inactivity limits: 15 minutes on the public site, 10 minutes on the admin site. Absolute limits: 8 hours and 4 hours (1 hour for emergency accounts). Blocking a person signs them out everywhere at once.
+- Several people can be signed in in one browser, but only one session is open. No token opens a locked one: it takes its owner's second factor, and gets a new token. See [Switching user](#switching-user-and-quick-login).
 - CSRF protection: an `Origin` and `Sec-Fetch-Site` check, a per-session token in a header, and JSON-only requests.
 
 **Separation**
@@ -788,27 +856,29 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 - Every database call uses TLS 1.3 with `sslmode=verify-full` and client-certificate login (`deploy/postgresql.md`). The app checks `pg_stat_ssl` when it starts.
 - There are two database logins, `app_user` and `app_admin`, and neither owns a table, so row-level security always applies. `app.actor_id` and `app.admin_session` are set per transaction with `SET LOCAL`.
 - Names, personnummer and TOTP secrets are encrypted with AES-256-GCM, and the ciphertext is bound to its table, column and row. The format is byte-compatible with `DataKey` in `sisal_keys.py`. Personnummer is searched through a blind index (HMAC). Showing one needs a stated reason, and every reading is logged. A search sends the words in the body, so they never land in an address or a log. After four searches in an hour for a number that only differs from a masked one in its hidden digits, that admin cannot search by personnummer for an hour.
+- Pages and code are compared with a signed release, and the container is read-only ([Signed releases](#signed-releases-and-tampering-alarm)).
 - The security log cannot be changed, and is copied to another server over TLS ([Security log](#security-log-nis2)).
 - Strict CSP (`script-src 'self'`), HSTS preload, `frame-ancestors 'none'`, `no-referrer`, `no-store` on API responses, and no public API docs.
 
 ## Tests
 
 ```bash
-python -m pytest -q tests                                        # security, rule, card, schedule, picture, guest, scan, enrolment, logo, verification, issuer, site, backup and security log tests, with a software passkey
+python -m pytest -q tests                                        # security, rule, card, schedule, picture, guest, scan, enrolment, logo, verification, issuer, site, user switching, quick login, backup and security log tests, with a software passkey
 SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS tests against real PostgreSQL
 ```
 
 ## Not done yet (before production)
 
 1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
-2. **Shared session store.** Sessions are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
+2. **Shared session store.** Sessions, and the codes on the quick login screens, are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
 4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
 5. **OAuth for the consent mailbox**, so that Microsoft 365 can be used, and consent by SMS.
 6. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
 7. **Backup page for PostgreSQL.** The full backup of the database works with `backup_db.py`. The page, and the separate backup of settings and accounts, need `PgRepo`.
 8. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-9. **An independent penetration test before launch**, as the design concept recommends.
+9. **An outside check of the server**, such as Wazuh. SISAL checks its own files, but someone with root can also change the check ([docs/RELEASES.md](docs/RELEASES.md#what-it-cannot-see)).
+10. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 
@@ -822,6 +892,7 @@ deploy/kong/        Kong OSS config, ready for a future partner API
 deploy/systemd/     hardened service unit, and the backup of the database with its timer
 deploy/postgresql.md TLS and pg_hba setup
 deploy/demo-smoke-test.sh  checks a built demo image
-Dockerfile, compose.demo.yml  the demo in a container
+deploy/release-smoke-test.sh  makes a signed release, and checks that changed ones are refused
+Dockerfile          the demo and the release image; compose.demo.yml starts the demo
 tests/              pytest, including a software WebAuthn authenticator
 ```

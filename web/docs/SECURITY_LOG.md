@@ -28,12 +28,12 @@ Two things that are often said are not in the regulation:
 
 | Kind | Examples |
 |---|---|
-| Sign-in | Signed in and out, failed sign-in and why, account locked, sign-in methods and enrolment codes |
+| Sign-in | Signed in and out, session locked and unlocked when switching user, approved on a quick login screen, failed sign-in and why, account locked, sign-in methods and enrolment codes |
 | Refused | Calls without a sign-in or a right, the wrong portal, cross-site calls, unknown hosts, wrong API keys, too many attempts |
 | Change | Cards, pictures for cards, access, blocks, clearances and settings, with the old and new value for the security policy |
 | Admin action | Everything else that is changed on the admin site, so that no use of admin rights is missed |
 | Look-up | A person, their pictures, a card, guest list, issuing schedule, approval list, security report or the log is opened, a personnummer is shown, an identity check is done, or a system reads guests |
-| System | Start and stop, server errors, deleted old entries, problems with the log itself, backups that were made or failed |
+| System | Start and stop, server errors, deleted old entries, problems with the log itself, backups that were made or failed, pages or code that [do not match the release](RELEASES.md) |
 
 Each entry has a number, the time in UTC, the account or system, the IP address, the portal (public or admin), the result, a short detail and, when it concerns one site, that site. **An admin of a site reads the entries of that site.** Entries without a site, or about several, are only for admins of every site. So are the export and the retention time.
 

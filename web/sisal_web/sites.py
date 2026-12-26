@@ -497,5 +497,6 @@ class SiteRules:
         """The site of the person, card, visit or schedule in an address like /people/{pid}, for entries written by EdgeMiddleware."""
         find = {"pid": lambda i: self._home(i), "card_id": lambda i: next((self._home(c.person_id) for c in self.cards if c.id == i), None),
                 "vid": lambda i: next((v.site for v in self.visits if v.id == i), None),
+                "screen_id": lambda i: next((s.site for s in self.quick_screens if s.id == i), None),
                 "schedule_id": lambda i: next((s.site for s in self.schedules if s.id == i), None)}
         return next((find[k](int(v)) for k, v in params.items() if k in find and str(v).isdigit()), None)

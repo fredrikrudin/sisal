@@ -6,7 +6,7 @@ When the full backup of the database is made, how long it is kept, and how each 
 |---|---|
 | Runs in | Central database, script 31 |
 | Needs | [admin_accounts](admin_accounts.md), [security_log](security_log.md) and [sites](sites.md). **Set `app.actor_id` first**, or the script fails |
-| Next | – |
+| Next | [release_integrity](release_integrity.md) |
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f backup.sql
@@ -82,7 +82,7 @@ cd /opt/sisal-web && .venv/bin/python -m sisal_web.backup_db restore /var/backup
 
 On a new server, first create the roles (`app_user`, `app_admin`, `app_sync`, `app_scan`, `app_api`, `app_backup` and the logins). A backup of one database does not have them.
 
-> **Old data opens doors.** Cards, blocks and admin rights are as they were when the backup was made. Before anyone uses the database, go through the copy of the security log on the log server from that time on, and end or block again what was stopped since. The restore in the web app does this by itself, this one does not.
+> **Old data opens doors.** Cards, blocks and admin rights are as they were when the backup was made. Before anyone uses the database, go through the copy of the security log on the log server from that time on, and end or block again what was stopped since. Disconnect the [quick login screens](quick_login.md) and connect them again, since a computer that was connected then would be connected now. The restore in the web app does this by itself, this one does not.
 
 ## Good to know
 

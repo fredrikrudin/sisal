@@ -19,6 +19,10 @@ type Dash = { role: "issuer" | "admin" | "setup"; shown: string[]; own_choice: b
   role_defaults: Record<string, string[]> | null; role_panels: Record<string, Panel[]> | null; panels: Record<string, any> }   // eslint-disable-line @typescript-eslint/no-explicit-any
 const ROLE = { issuer: "Issuer", admin: "Admin", setup: "Admin with setup right" }
 
+/** What the check of pages and code found (STATUSES in integrity.py). */
+const RELEASE: Record<string, string> = { ok: "Matches the release", changed: "Files have been changed", old: "An old release is running",
+  no_release: "No release registered", bad_signature: "The release is not signed correctly", not_set_up: "Not set up" }
+
 /** The main number of a panel, coloured when it is not zero. */
 function Big({ n, tone }: { n: number; tone?: "warn" | "bad" }) {
   return <div className={`text-3xl font-semibold tabular-nums ${n && tone === "bad" ? "text-destructive" : n && tone === "warn" ? "text-warning" : ""}`}>{n}</div>
@@ -49,6 +53,11 @@ function Body({ id, d }: { id: string; d: any }) {  // eslint-disable-line @type
       {!d.whole && <Badge variant="destructive" className="mb-2">The log has been changed</Badge>}
       <List items={d.addresses} render={(x) => <div className="flex justify-between"><span className="font-mono text-xs">{x.ip}</span><span className="tabular-nums">{x.count}</span></div>} />
       <Link to="/admin/log" className="text-primary mt-2 inline-block text-sm underline-offset-2 hover:underline">Security log</Link></>
+    case "release": return <><StatusBadge status={d.status === "ok" ? "pass" : d.status === "not_set_up" ? "warn" : "fail"} label={RELEASE[d.status] ?? d.status} />
+      <p className="text-muted-foreground mt-2 text-xs">{d.status === "not_set_up" ? "This installation was not started from a signed release, so a changed page would not be noticed."
+        : <>{d.version && `Version ${d.version}, ${d.files} files. `}Checked {fmtTime(d.at)}.{d.status === "ok" && d.last_bad && ` Last problem ${fmtTime(d.last_bad)}.`}</>}</p>
+      {d.problem && <p className="mt-2 text-sm">{d.problem}. Treat it as an incident.</p>}
+      {d.count > 0 && <ul className="mt-2 grid gap-1 text-xs">{(["changed", "missing", "added"] as const).flatMap((k) => (d[k] as string[]).map((f) => <li key={k + f} className="break-all"><span className="text-destructive">{k}</span> <span className="font-mono">{f}</span></li>))}</ul>}</>
     case "factors": return <><Big n={d.count} /><p className="text-muted-foreground -mt-1 mb-2 text-xs">{d.recoveries} replaced after loss</p>
       <List items={d.items} render={(x) => <><span className="font-mono">{x.account}</span>: {x.what}<div className="text-muted-foreground text-xs">{fmtTime(x.at)}, by {x.by}</div></>} /></>
     case "emergency": return <><Big n={d.count} tone="bad" /><List items={d.items} render={(x) => <><span className="font-mono">{x.account}</span><div className="text-muted-foreground text-xs">{fmtTime(x.at)}: {x.reason}</div></>} />

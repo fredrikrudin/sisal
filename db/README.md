@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 31")]
+  central[("Central database<br/>scripts 1 to 32")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -75,7 +75,9 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 27 | [sites](sites.md) | Settings, zones, blocks, log, e-mail and admins per site |
 | 28 | [issuing_schedule](issuing_schedule.md) | Timetable for larger issuings, and invitations, a setting |
 | 29 | [org_agreement](org_agreement.md) | Agreement of a whole organisation (GDPR, NIS2), and consents that are shown but optional |
+| 30 | [quick_login](quick_login.md) | Quick login screens: up to six issuers sign in with a QR code beside their name |
 | 31 | [backup](backup.md) | When the full backup is made, and how each one went |
+| 32 | [release_integrity](release_integrity.md) | Signed releases, and the checks of pages and code against them |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 

@@ -1,9 +1,11 @@
-/** The frame around every signed-in page: menu, name, idle timer and sign-out. The menus are set in main.tsx. */
+/** The frame around every signed-in page: menu, name, idle timer, switch user and sign-out. The menus are set in main.tsx. */
 
 import { useEffect, useState, type ReactNode } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
-import { FileCheck, Info, LogOut, ShieldCheck, Timer, UserRound } from "lucide-react"
+import { FileCheck, Info, LogOut, ShieldAlert, ShieldCheck, Timer, UserRound, UsersRound } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -24,7 +26,7 @@ export const youGroup = (base: string): NavGroup => ({ label: "You and SISAL", i
 ] })
 
 /** The first letters of the first two names. */
-function initials(name: string) {
+export function initials(name: string) {
   return name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()
 }
 
@@ -46,9 +48,9 @@ function SessionTimer({ seconds }: { seconds?: number }) {
   )
 }
 
-/** Menu and header. tools is shown beside the badge. When view changes, the page is loaded again. Asks the server for /me on every page change, which also counts as activity. */
+/** Menu and header. tools is shown beside the badge. When view or the user changes, the page is loaded again. Asks the server for /me on every page change, which also counts as activity. */
 export function AppShell({ product, groups, badge, tools, view }: { product: string; groups: NavGroup[]; badge?: ReactNode; tools?: ReactNode; view?: string }) {
-  const { me, logout, refresh } = useAuth()
+  const { me, logout, refresh, switchUser } = useAuth()
   const { pathname } = useLocation()
   useEffect(() => { void refresh() }, [pathname, refresh])   // keeps the idle timer honest
   const name = me?.account?.name ?? ""
@@ -106,12 +108,25 @@ export function AppShell({ product, groups, badge, tools, view }: { product: str
           {tools}
           <div className="ml-auto flex items-center gap-3">
             <SessionTimer seconds={me?.expires_in} />
+            <Button variant="ghost" size="sm" onClick={() => void switchUser().catch(() => refresh())}
+              title="Locks your session, so that somebody else can sign in. You stay signed in.">
+              <UsersRound /> <span className="max-sm:sr-only">Switch user</span>
+              {!!me?.others_count && <Badge variant="secondary" aria-label={`${me.others_count} more signed in`}>+{me.others_count}</Badge>}
+            </Button>
             <Button variant="ghost" size="sm" onClick={() => void logout()}>
               <LogOut /> Sign out
             </Button>
           </div>
         </header>
-        <main key={view} className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+        {me?.tampered && (
+          <Alert variant="destructive" className="mx-4 mt-4 w-auto md:mx-8">
+            <ShieldAlert />
+            <AlertTitle>SISAL may have been tampered with</AlertTitle>
+            <AlertDescription>Its pages or code do not match the signed release. Do not enter personal data, and tell whoever is responsible for the server now.
+              {me.account?.every_site && me.account.admin_role === "admin" && " The files are named on the Security dashboard, under Pages and code."}</AlertDescription>
+          </Alert>
+        )}
+        <main key={`${me?.account?.username} ${view ?? ""}`} className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
           <Outlet />
         </main>
       </SidebarInset>

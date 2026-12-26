@@ -15,14 +15,15 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import auth, backup_file, backup_state, replies
+from . import auth, backup_file, backup_state, integrity, replies
 from .config import Settings
 from .crypto import KeyRing
 from .repo import DemoRepo
+from .quick import QuickCodes
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, backup, branding, consent, customer, scan, schedule, settings as settings_view, user, verify
+from .views import admin, backup, branding, consent, customer, quick, scan, schedule, settings as settings_view, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -51,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="SISAL", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)  # no public API docs
     app.state.settings = s
     app.state.sessions = SessionStore()
+    app.state.quick = QuickCodes()
     app.state.limiter = RateLimiter(s.login_attempts_per_15min, 15 * 60)
     app.state.scan_limiter = RateLimiter(30, 60)        # card checks per IP and minute
     app.state.verify_limiter = RateLimiter(600, 60)     # per verification client and minute
@@ -78,8 +80,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
+    if s.release_dir:
+        app.state.repo.releases = integrity.read_folder(s.release_dir)
+    app.state.guard = integrity.Guard(app.state.repo, s.release_key_file)
+
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, scan.router, consent.router, branding.public, branding.setup, verify.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
@@ -109,7 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 async def _clean_up(app: FastAPI) -> None:
     """Every hour: end expired cards, delete the details of guests, the issuing schedules, the pictures, the log entries and the sessions whose time is
-    up, and check that the log is whole.
+    up, and check that the log is whole and that the pages and the code are those of the signed release.
     An error in one job does not stop the others, and the next hour tries again."""
     repo = app.state.repo
     jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old issuing schedules could not be deleted", repo.delete_old_schedules), ("Old pictures could not be deleted", repo.delete_old_photos),
@@ -117,7 +123,8 @@ async def _clean_up(app: FastAPI) -> None:
             ("Old references for consent by e-mail could not be deleted", repo.delete_old_reply_refs),
             ("Old backups could not be deleted", repo.delete_old_backups),
             ("Old sessions could not be removed", app.state.sessions.drop_expired),
-            ("The security log could not be checked", lambda: _check_log(repo)))
+            ("The security log could not be checked", lambda: _check_log(repo)),
+            ("The pages and the code could not be checked", lambda: app.state.guard.check(always_save=True)))
     while True:
         for problem, job in jobs:
             try:
