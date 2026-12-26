@@ -62,6 +62,8 @@ JSON back                     repo errors become HTTP codes in the view
 
 **Several users in one browser:** `POST /api/auth/switch` parks the session (`SessionStore.park()`) and puts an `anon` one in its place, in the same `group`. A parked session has no token. `/api/auth/resume/…` gives it a new one after its owner's second factor. Calls that a page makes by itself use `current(request, touch=False)`, so they do not count as activity.
 
+**The emergency account** is the exception: its first security key gives `mfa` with `Session.first_key` set, and the other key of the same pair gives `full`.
+
 Changing sign-in methods also needs a factor proven in the last 5 minutes (`Session.fresh()`).
 
 ## Map of the Python code (`web/sisal_web/`)
@@ -75,6 +77,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `deps.py` | The `…_caller` dependencies: who is calling, and may they |
 | `auth.py` | Sign-in, second factors, passkeys, enrolment, step-up, switching user |
 | `quick.py` | `QuickRules`, part of `DemoRepo`: the quick login screens and who is on them. `QuickCodes`: the QR codes, in memory |
+| `emergency.py` | `EmergencyRules`, part of `DemoRepo`: the emergency account, its key pairs, and who confirms them |
 | `repo.py` | `DemoRepo`: data model and business rules |
 | `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
 | `schedule.py` | `ScheduleRules`, part of `DemoRepo`: the issuing schedule, its bookings and when an invitation may be sent |
@@ -86,6 +89,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `branding.py` | Turns an uploaded logo into safe PNGs |
 | `photos.py` | Checks a picture for the card and makes the JPEG that is stored |
 | `seclog.py` | The security log: entries, hash chain, retention, and the copy to a log server |
+| `integrity.py` | Compares pages and code with the signed release |
 | `secdash.py` | Panels on the security dashboard, and which role sees which |
 | `install.py` | Installation check, and the database and e-mail tests |
 | `mailer.py` | The ticket to a guest, the notice to the person they visit, the consent for a card, and the invitation to get a card with its calendar entry |
@@ -99,7 +103,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
-`tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
+`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
 
 ## Conventions
 
@@ -113,6 +117,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. `consent_required()` says which parts must be ticked. An optional part without a tick is saved as `unticked`: never show or count it as a yes, nor as a refusal. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
 - **The organisation's agreement** is looked up live with `org_agreement(org_of(person_id))`. Never copy it to a person, and never let it stand for their consent.
 - **Quick login screens:** ask `quick_people()` every time, never the stored list, so that a right that ends counts at once. The code never signs anyone in without `proven_by_passkey()`.
+- **The emergency account** signs in only through `_emergency_key()` in `auth.py`, with both keys of a pair. A new way to sign in, or to add a sign-in method, must refuse `admin_kind == "emergency"`. When you count the admins who can look after the system, leave it out.
 - **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.

@@ -4,10 +4,10 @@ name: Demo image
 # workflow takes the repository's visibility, and a public package can't be made private again.
 on:
   pull_request:
-    paths: ["web/**", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
+    paths: ["web/**", "tools/sisal_release.py", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
   push:
     branches: [main]
-    paths: ["web/**", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
+    paths: ["web/**", "tools/sisal_release.py", "LICENSE", "THIRD-PARTY-NOTICES.md", ".github/workflows/demo-image.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,3 +27,4 @@ jobs:
       - run: docker build -f web/Dockerfile --target test .
       - run: docker build -f web/Dockerfile --target demo -t sisal-demo .
       - run: web/deploy/demo-smoke-test.sh sisal-demo
+      - run: web/deploy/release-smoke-test.sh

@@ -85,6 +85,67 @@ Every change is shown to the account holder under **My account → Recent change
 | --- | --- | --- | --- |
 | ![](docs/screenshots/40-enrol-code.png) | ![](docs/screenshots/41-enrol-admin.png) | ![](docs/screenshots/44-code-issued.png) | ![](docs/screenshots/46-step-up.png) |
 
+## Emergency account (break the glass)
+
+For the day when no admin can sign in: lost passkeys, rights that have ended, or admins who have left. The first admin of every site with the setup right is asked about it at their first sign-in, and can say "Not now". It is always under **Settings > Emergency account**.
+
+| At the first set-up | Register a pair |
+|:---:|:---:|
+| ![Set up an emergency account?](docs/screenshots/186-emergency-step.png) | ![Where each key will be kept](docs/screenshots/187-emergency-register.png) |
+
+**Both security keys of a pair are needed together.** There is no password and no code. The private half of a key never leaves the key, and SISAL only stores the public half and where the key is kept.
+
+```mermaid
+sequenceDiagram
+  participant A as Admin
+  participant S as SISAL
+  participant B as Another admin
+  A->>S: Responsible person, two places, key A, key B
+  S-->>B: The pair waits, at most 7 days
+  B->>S: Confirm
+  Note over A,B: The keys go to two places, with two people
+  A->>S: Emergency: reason, first key and its PIN
+  A->>S: The other key and its PIN, within 10 minutes
+  S-->>B: The use waits for a review
+```
+
+### Setting it up
+
+1. **Buy four security keys** (FIDO2, with a PIN), so two pairs. If one key is lost its pair is useless, and the other pair is the spare.
+2. **Set a different PIN on each key**, with the maker's tool. Put each PIN in a sealed envelope, not in the same place as its key.
+3. **Register both pairs** under Settings > Emergency account. Passkeys that are copied between devices, for example on a phone, are refused. The two keys of a pair must be kept in different places.
+4. **Let another admin confirm** each pair. They should ask whoever registered it, face to face or by phone.
+5. **Leave the keys** with different people, away from the server. Whoever needs the account must also reach the admin site: if it asks for a **client certificate**, keep a computer or smart card that has one.
+6. **Test every key** with "Test a key", now and every 90 days. It signs nobody in.
+
+Choose a responsible person who is not one of the everyday admins. The emergency account cannot give its own responsible person a new sign-in code, and that person can neither handle the keys nor review the use. While they are blocked the account does not work.
+
+![Two key pairs in use](docs/screenshots/189-emergency-page.png)
+
+### Using it
+
+On the admin sign-in page, choose **Nobody can sign in? Use the emergency account**.
+
+| The reason, and the first key | The second key |
+|:---:|:---:|
+| ![Reason and first key](docs/screenshots/190-emergency-sign-in.png) | ![The other key](docs/screenshots/191-emergency-second-key.png) |
+
+Then help the ordinary admins back in, and sign out:
+
+- **They have lost their passkeys:** open the person and choose **Replace lost methods**. They get an enrolment code, as always after an ID check.
+- **Nobody is left:** give somebody a new admin right, with settings and for every site. It normally waits for a second person. Only when no such admin has a right that still counts does it start at once, and the log says so. After that, two people are needed again.
+
+### Rules
+
+- It works at every site and may change settings, for **one hour** at most. It cannot be left signed in with "Switch user".
+- It **cannot change its own keys**, confirm a pair, or close itself, so one use leaves no way back in.
+- Every use is in the security log with its reason, and stays under **Settings > Admin rights** and on the dashboard until someone other than the responsible person has reviewed it. SISAL cannot know who held the keys, so the person writes their user name in the reason. **Do not review a use that was your own.**
+- Removing a pair and closing the account take one admin and count at once. The only pair in use cannot be removed.
+- It has **no end date**. The installation check warns when there is no account, only one pair, or a key that has not been used for 90 days, and fails when the responsible person is blocked.
+- **A restore** in the running system never changes the account or its keys. On a [new server from a backup](#on-a-new-server) the keys work as before, if the admin site has the same host name. A key only works for the host name it was registered at.
+
+Rules in the app: `sisal_web/emergency.py`. Database: [`db/emergency_account.sql`](../db/emergency_account.md).
+
 ## Switching user, and quick login
 
 Several people can be signed in in the same browser, for example at a desk. One of them uses it, and the others are **locked**.
@@ -693,7 +754,7 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 
 - **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
 - **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
-- **Installation check:** pass, warning, fail or info for each part: mode, HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, the emergency account and its keys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
 | Installation check | Database | E-mail |
 |:---:|:---:|:---:|
@@ -780,6 +841,12 @@ Administration > Security log shows who did what, from where, when and how it we
 |---|---|
 | ![](docs/screenshots/109-log-refused.png) | ![](docs/screenshots/108-log-retention.png) |
 
+## Signed releases and tampering alarm
+
+SISAL can be delivered as a signed container image. The server refuses to start an image that is not signed with your key, and nothing in the container can be changed while it runs. Every hour SISAL also compares its pages and code with the signed list of checksums. If something differs, every admin sees a red warning, and the security log and the log server get an alarm. **[docs/RELEASES.md](docs/RELEASES.md)** says how to make a key and a release, and what this cannot see.
+
+![A changed page raises an alarm](docs/screenshots/171-release-changed.png)
+
 ## Security dashboard
 
 Administration > Security dashboard shows what needs attention as panels. **The role decides which panels exist**, on the server, so data never reaches someone without the right:
@@ -790,6 +857,7 @@ Administration > Security dashboard shows what needs attention as panels. **The 
 | Open security reports | | yes | yes |
 | Held cards, lost and stolen cards | own site | yes | yes |
 | Denied at doors (24 h), blocked people, locked and failing sign-ins, failed and refused from the security log (24 h), sign-in method changes | | yes | yes |
+| Pages and code, compared with the signed release | | yes, for every site | yes, for every site |
 | Emergency sign-ins to review, personnummer reads, card verification keys, installation check | | | yes |
 
 **Each admin chooses** which of their panels to show and in what order ("Choose panels"). An admin with the setup right also sets the default for each role. A role never gets panels beyond its rights, and if someone's role changes, panels they may no longer see disappear at once.
@@ -843,12 +911,14 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 **Separation**
 - The admin site gets its own host name, open only to the internal network, with a client certificate checked by nginx. The admin and settings API returns 404 on the public host, and the other way round.
 - The admin code is in a separate JavaScript bundle that the public site never serves.
+- The [emergency account](#emergency-account-break-the-glass) takes two security keys together, is confirmed by a second admin, and cannot change its own keys.
 - Admin accounts are separate from ordinary logins, as `admin_accounts.sql` requires. Nobody approves their own request, blocks themselves, confirms a right they gave or received, or reviews their own emergency use.
 
 **Data and database**
 - Every database call uses TLS 1.3 with `sslmode=verify-full` and client-certificate login (`deploy/postgresql.md`). The app checks `pg_stat_ssl` when it starts.
 - There are two database logins, `app_user` and `app_admin`, and neither owns a table, so row-level security always applies. `app.actor_id` and `app.admin_session` are set per transaction with `SET LOCAL`.
 - Names, personnummer and TOTP secrets are encrypted with AES-256-GCM, and the ciphertext is bound to its table, column and row. The format is byte-compatible with `DataKey` in `sisal_keys.py`. Personnummer is searched through a blind index (HMAC). Showing one needs a stated reason, and every reading is logged. A search sends the words in the body, so they never land in an address or a log. After four searches in an hour for a number that only differs from a masked one in its hidden digits, that admin cannot search by personnummer for an hour.
+- Pages and code are compared with a signed release, and the container is read-only ([Signed releases](#signed-releases-and-tampering-alarm)).
 - The security log cannot be changed, and is copied to another server over TLS ([Security log](#security-log-nis2)).
 - Strict CSP (`script-src 'self'`), HSTS preload, `frame-ancestors 'none'`, `no-referrer`, `no-store` on API responses, and no public API docs.
 
@@ -869,7 +939,8 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 6. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
 7. **Backup page for PostgreSQL.** The full backup of the database works with `backup_db.py`. The page, and the separate backup of settings and accounts, need `PgRepo`.
 8. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
-9. **An independent penetration test before launch**, as the design concept recommends.
+9. **An outside check of the server**, such as Wazuh. SISAL checks its own files, but someone with root can also change the check ([docs/RELEASES.md](docs/RELEASES.md#what-it-cannot-see)).
+10. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 
@@ -883,6 +954,7 @@ deploy/kong/        Kong OSS config, ready for a future partner API
 deploy/systemd/     hardened service unit, and the backup of the database with its timer
 deploy/postgresql.md TLS and pg_hba setup
 deploy/demo-smoke-test.sh  checks a built demo image
-Dockerfile, compose.demo.yml  the demo in a container
+deploy/release-smoke-test.sh  makes a signed release, and checks that changed ones are refused
+Dockerfile          the demo and the release image; compose.demo.yml starts the demo
 tests/              pytest, including a software WebAuthn authenticator
 ```

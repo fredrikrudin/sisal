@@ -1,6 +1,6 @@
 -- Documentation: emergency_account.md
 -- CENTRAL database: the emergency admin account ("break the glass") and its pairs of security keys (PostgreSQL 15+)
--- Run after backup.sql, as the owner of the tables. Set app.actor_id first: the settings row is stamped.
+-- Run after release_integrity.sql, as the owner of the tables. Set app.actor_id first: the settings row is stamped.
 --
 -- Both keys of a pair are needed to sign in. The private half of a key never leaves the key, so only public keys are here.
 BEGIN;
