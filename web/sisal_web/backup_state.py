@@ -44,6 +44,7 @@ OWN = {"backup"}                          # the settings for backups. A restore 
 # Not in a backup: they belong to this run of the server. The security log and the ids are saved in their own way
 NOT_SAVED = {"keys", "seclog", "scan_base", "staff_base", "reply_skip", "reply_status", "backup_dir", "backup_key_waiting", "backup_request",
              "backup_errors",
+             "packages", "site_attach", "site_term",
              "releases", "release_checks"}     # a restore must never replace the signed releases; alarms are in the security log
 # Lists that other data points into, and what tells their rows apart. What was added after the backup stays
 STRUCTURE = {"locations": "id", "doors": "id", "groups": "id", "designs": "id", "providers": "id", "sites": "id", "zone_list": "name", "card_zones": "letter"}
@@ -194,6 +195,9 @@ def plan(repo, state: dict, accounts_too: bool) -> tuple[dict, dict]:
         new["permit_schemes"] = {**repo.permit_schemes, **new["permit_schemes"]}
         # Only people and companies that are missing are added; the others are not settings
         new["people"], new["orgs"] = {**new["people"], **repo.people}, {**new["orgs"], **repo.orgs}
+    # The key of a site server and how far it has come: a restore must neither cut off a server nor let an old one back in
+    servers = {x["id"]: x for x in repo.sites}
+    new["sites"] = [servers.get(x["id"], x) for x in new["sites"]]
     _accounts(repo, new, accounts_too, s)
     s.update(people=len(new["people"]) if full else None, cards=len(new["cards"]) if full else None,
              accounts=sum(a.provider is None for a in state["data"]["accounts"].values()))
