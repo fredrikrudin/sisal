@@ -340,3 +340,39 @@ def test_the_real_program_attaches_and_the_doors_obey(app, west, erik, karin, re
         signed = site.call("package", {"since": 0, "term": 1})
         with pytest.raises(module.sisal_keys.KeyError_):
             site.verified({**signed, "package": base64.b64encode(base64.b64decode(signed["package"]).replace(b'"full": true', b'"full": 1111')).decode()})
+
+
+# ------------------------------------------------------------------ the set-up script
+def test_the_script_is_filled_in_and_holds_no_secret(app, west, erik):
+    a = start(erik)
+    r = erik.c.get(f"{S}/{a['id']}/script")
+    assert r.status_code == 200 and "sisal-site-west-1.sh" in r.headers["content-disposition"]
+    text = r.text
+    assert a["code"] not in text and a["code"].replace("-", "") not in text
+    assert "NODE=west-1\n" in text and "SITE='Site West'\n" in text and "CENTRAL=https://admin.localhost\n" in text and app.state.repo.packages.root_hash in text
+    assert not __import__("re").search(r"^[^#]*@[A-Z_]+@", text.split("SISAL_END_OF_FILE")[0], __import__("re").M)
+    import hashlib
+    assert a["script"] == {"name": "sisal-site-west-1.sh", "sha256": hashlib.sha256(r.content).hexdigest()}
+    erik.post(f"/{a['id']}/drop")
+    assert erik.c.get(f"{S}/{a['id']}/script").status_code == 404
+    assert client(app, ADMIN).get(f"{S}/{a['id']}/script").status_code == 401
+
+
+def test_a_name_cannot_become_a_command(tmp_path):
+    import subprocess
+    from sisal_web import site_script
+    text = site_script.build("Bo's $(touch x) & `id`\nrm", "west-1", "https://a.example", "ab" * 32)
+    assert "\nrm" not in text.split("umask")[0]                                  # the name stays on its line in the comment
+    f = tmp_path / "s.sh"
+    f.write_text("SITE=" + text.split("\nSITE=")[1].split("\nCENTRAL=")[0] + '\nprintf %s "$SITE"')
+    assert subprocess.run(["bash", str(f)], cwd=tmp_path, capture_output=True, text=True).stdout == "Bo's $(touch x) & `id`\nrm" and not (tmp_path / "x").exists()
+    f.write_text(text)
+    assert subprocess.run(["bash", "-n", str(f)]).returncode == 0
+
+
+def test_the_script_has_every_file_the_program_needs():
+    """Also a script for the site database that is added later."""
+    import re
+    from sisal_web import site_script
+    program = site_script.content("sisal_site.py")
+    assert set(re.findall(r'"(\w+\.sql)"', program)) <= set(site_script.FILES)
