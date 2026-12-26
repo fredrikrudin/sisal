@@ -205,7 +205,7 @@ export function Sites() {
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
   return (
     <>
-      <PageHeader title="Sites" description="Each site has its own database and keeps working offline for a limited time. Blocks are always sent first."
+      <PageHeader title="Sites" description="Each site has its own database and keeps working offline for a limited time. Site servers shows how each one is doing."
         actions={data.every_site ? <Button onClick={() => setAdd(true)}><Plus /> Add site</Button> : undefined} />
       <Card className="py-0"><Table>
         <TableHeader><TableRow><TableHead>Site</TableHead><TableHead>Server</TableHead><TableHead>Last sync</TableHead><TableHead className="text-right">Waiting changes</TableHead><TableHead className="text-right">Status</TableHead></TableRow></TableHeader>
