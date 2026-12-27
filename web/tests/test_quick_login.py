@@ -1,5 +1,6 @@
 """The quick login screen: who may be on it, which computer shows it, and that only the right passkey signs in."""
 import base64
+import re
 from datetime import timedelta
 
 import pytest
@@ -9,6 +10,8 @@ from test_security import _enroll_admin, _passkey_sign_in
 from test_switch_user import me, post
 
 from sisal_web import backup_state
+from sisal_web.config import Settings
+from sisal_web.main import create_app
 from sisal_web.repo import DemoRepo
 
 URL = "/api/settings/quick-screens"
@@ -22,10 +25,10 @@ def send(c, path, body=None):
 class Desk:
     """A computer connected as the screen Reception, with adm-sara and adm-nils who have a passkey, and a phone."""
 
-    def __init__(self, app):
-        self.app, self.pc, self.phone = app, client(app, ADMIN), client(app, ADMIN)
-        self.erik = _enroll_admin(client(app, ADMIN))
-        self.keys = {u: _enroll_admin(client(app, ADMIN), u) for u in ("adm-sara", "adm-nils")}
+    def __init__(self, app, admin_site=lambda app: client(app, ADMIN)):
+        self.app, self.pc, self.phone = app, admin_site(app), admin_site(app)
+        self.erik = _enroll_admin(admin_site(app))
+        self.keys = {u: _enroll_admin(admin_site(app), u) for u in ("adm-sara", "adm-nils")}
         _passkey_sign_in(self.pc, self.erik, ADMIN)
         self.screen = self.pc.get(URL).json()["screens"][0]
         assert send(self.pc, f"{URL}/{self.screen['id']}/connect").status_code == 200
@@ -246,3 +249,74 @@ def test_a_restore_ends_the_codes(desk):
     code = desk.code("adm-sara")
     desk.app.state.quick.drop_all()
     assert desk.approve(code, desk.keys["adm-sara"]).status_code == 410
+
+
+# ------------------------------------------------------------------ the host for phones
+PHONE = "https://phone.admin.localhost"
+
+
+@pytest.fixture
+def phones():
+    """An installation where the admin site needs a client certificate, and phones have a host of their own."""
+    return create_app(Settings(phone_host="phone.admin.localhost", require_admin_client_cert=True, trusted_proxies=("testclient",)))
+
+
+def with_cert(app):
+    c = client(app, ADMIN)
+    c.headers["X-SSL-Client-Verify"] = "SUCCESS"                    # nginx says so
+    return c
+
+
+def test_a_phone_without_a_certificate_can_approve(phones):
+    desk = Desk(phones, with_cert)
+    key = desk.keys["adm-sara"]
+    link = next(p["link"] for p in desk.codes()["people"] if p["id"] == desk.id("adm-sara"))
+    base, code = link.split("/quick#")
+    assert base == PHONE
+    phone = client(phones, PHONE)
+    o = phone.post(f"/api/auth/{OPEN}", json={"code": code})
+    assert o.json()["name"] == "Sara Lund" and '"rpId": "admin.localhost"' in o.json()["options"]
+    wrong = phone.post(f"/api/auth/{APPROVE}", json={"code": code, "credential": key.get(o.json()["options"], ADMIN)})
+    assert wrong.status_code == 401                                 # an answer made on the admin host does not count here
+    o = phone.post(f"/api/auth/{OPEN}", json={"code": code}).json()["options"]
+    r = phone.post(f"/api/auth/{APPROVE}", json={"code": code, "credential": key.get(o, PHONE)})
+    assert r.status_code == 200, r.text
+    assert not r.cookies and not phone.cookies
+    assert post(desk.pc, POLL).json()["stage"] == "full"
+    assert desk.pc.post(f"/api/auth/{OPEN}", json={"code": code}).status_code == 404      # one way in, not two
+
+
+def test_an_answer_from_the_phone_host_does_not_sign_in_on_the_admin_host(phones):
+    c = with_cert(phones)
+    key = _enroll_admin(c)
+    o = c.post("/api/auth/passkey/options").json()
+    r = c.post("/api/auth/passkey/verify", json={"credential": key.get(o["options"], PHONE)}, headers={"X-CSRF-Token": o["csrf"]})
+    assert r.status_code == 401
+
+
+def test_nothing_else_is_on_the_phone_host(phones):
+    """Every address of the app, also those that are added later."""
+    phone = client(phones, PHONE)
+    phone.headers["X-SSL-Client-Verify"] = "SUCCESS"
+    open_ = set()
+    addresses = phones.openapi()["paths"]
+    assert len(addresses) > 100
+    for template, methods in addresses.items():
+        path = re.sub(r"\{[^}]+\}", "1", template)
+        for method in map(str.upper, methods):
+            if phone.request(method, path, json={} if method == "POST" else None).status_code != 404:
+                open_.add((method, path))
+    assert open_ == {("POST", "/api/auth/quick/open"), ("POST", "/api/auth/quick/approve"), ("GET", "/api/branding")}
+    for path in ("/", "/admin", "/settings/quick-screens", "/quick/x", "/api/auth/quick/open/", "/api/auth/quick/poll", "/assets/../api/admin/people"):
+        assert phone.get(path).status_code == 404, path
+
+
+def test_the_admin_host_still_needs_the_certificate(phones):
+    c = client(phones, ADMIN)
+    assert c.get("/api/auth/me").status_code == 403 and c.get("/quick").status_code == 403
+
+
+@pytest.mark.parametrize("host", ["phone.example.com", "admin.localhost", "phoneadmin.localhost", "localhost"])
+def test_the_phone_host_must_be_under_the_admin_host(host):
+    with pytest.raises(RuntimeError, match="SISAL_PHONE_HOST"):
+        Settings(phone_host=host).check()

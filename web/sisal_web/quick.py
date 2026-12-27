@@ -3,7 +3,7 @@
     Screen      an admin chooses the name, the site and the issuers (Settings > Quick login screens), and connects the computer
                 while signed in on it. The computer then has a cookie of its own. Only such a computer shows the names or can
                 make codes, so nobody can put up a false screen somewhere else and collect sign-ins with it.
-    Code        the QR code is a link to /quick on the admin site with a random code. It works once, for one issuer, for the
+    Code        the QR code is a link to /quick on the host for phones (or the admin site) with a random code. It works once, for one issuer, for the
                 browser that asked for it, and for CODE_LIFE. The screen gets new ones every NEW_CODES.
     Phone       the issuer scans, sees which screen it is, and approves with their own passkey. The phone itself is not signed in.
     Sign-in     the screen asks every other second if somebody has approved, and opens. If that person was already signed in there

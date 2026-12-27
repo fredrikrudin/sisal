@@ -11,17 +11,10 @@ import { Label } from "@/components/ui/label"
 import { api, setCsrf } from "@/lib/api"
 import { useAuth, type Other } from "@/lib/auth"
 import { CompanyLogo } from "@/lib/branding"
-import { registerPasskey, resumeWithPasskey, signInWithPasskey } from "@/lib/webauthn"
+import { passkeyError, registerPasskey, resumeWithPasskey, signInWithPasskey } from "@/lib/webauthn"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { initials } from "./app-shell"
 import { ErrorNote } from "./bits"
-
-/** A cancelled or timed-out passkey prompt gets a plain message; other errors keep their own. */
-export function passkeyError(e: unknown) {
-  const err = e as Error
-  if (err.name === "NotAllowedError") return "The passkey request was cancelled or timed out."
-  return err.message
-}
 
 /** The centred card that every sign-in step is shown in. */
 function Frame({ title, description, children, footer }: {

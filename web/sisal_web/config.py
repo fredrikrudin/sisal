@@ -26,6 +26,7 @@ class Settings:
     mode: str = "demo"                      # demo = in-memory sample data, production = PostgreSQL
     public_host: str = "localhost"          # customer and user views
     admin_host: str = "admin.localhost"     # admin and setup/settings views, internal network only
+    phone_host: str | None = None           # only the page where a phone approves a quick login. No client certificate. None = the admin host
     rp_name: str = "SISAL Secure Identity System Authentication and Logon"
     scheme: str = "https"                   # http only for local development on localhost
     port: int = 443                         # the port the browser sees
@@ -91,6 +92,7 @@ class Settings:
             mode=_env("SISAL_MODE", "demo"),
             public_host=_env("SISAL_PUBLIC_HOST", cls.public_host),
             admin_host=_env("SISAL_ADMIN_HOST", cls.admin_host),
+            phone_host=_env("SISAL_PHONE_HOST") or None,
             scheme=_env("SISAL_SCHEME", "https"),
             port=int(_env("SISAL_PORT", "443")),
             trusted_proxies=tuple(p.strip() for p in _env("SISAL_TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if p.strip()),
@@ -133,8 +135,10 @@ class Settings:
             raise RuntimeError("SISAL_MODE must be demo or production")
         if self.public_host == self.admin_host:
             raise RuntimeError("Admin and public views must use different host names")
+        if self.phone_host and (not self.phone_host.endswith("." + self.admin_host) or self.phone_host == self.public_host):
+            raise RuntimeError("SISAL_PHONE_HOST must be a name under SISAL_ADMIN_HOST, such as phone.<admin host>, or the admin passkeys do not work there")
         if self.scheme != "https" and not all(h == "localhost" or h.endswith(".localhost")
-                                              for h in (self.public_host, self.admin_host)):
+                                              for h in (self.public_host, self.admin_host, self.phone_host or "localhost")):
             raise RuntimeError("Plain http is only allowed on localhost")
         if bool(self.restore_file) != bool(self.restore_key_file):
             raise RuntimeError("SISAL_RESTORE_FILE and SISAL_RESTORE_KEY_FILE belong together")

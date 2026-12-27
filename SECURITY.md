@@ -79,6 +79,7 @@ Details: [Switching user, and quick login](web/README.md#switching-user-and-quic
 | Admin pages have their own host name and their own code. The public site answers "not found" for them | App, Set-up |
 | nginx lets in only the internal network, and only devices with a client certificate | Set-up |
 | The app refuses admin calls without that certificate when the setting is on, and does not start in production with it off | App |
+| One page can be opened to phones without a certificate: the approval of a quick login. It has its own host name, also only on the internal network, where everything else answers "not found" and nobody can sign in | App, Set-up |
 | Admin accounts are separate from ordinary ones, and end by themselves | App, Database |
 | A new or wider admin right waits for a second person. Nobody gives more than they have | App, Database |
 | Issuers, such as guards, can only do desk work at their own site. They see no full personnummer | App |
