@@ -251,7 +251,7 @@ The [design concept](../../docs/SISAL_design_concept.docx), figure 3, has eight 
 
 1. **Rule first,** as a method on `DemoRepo` in `repo.py`. Take the `VerifyClient`, and answer only for `client.sites`. Log a change as `api:<name>`.
 2. **Endpoint** in [`views/verify.py`](../sisal_web/views/verify.py) with `Depends(verify_client)`, which checks the key and the limit. Give every field a maximum length.
-3. **A right of its own** when the answer holds personal data or the call changes something. It needs a dependency like `guest_client`, a field in `VerifyClientIn` and its line in `add_verify_client()` (`views/settings.py`), and a switch in [`verify-clients.tsx`](../frontend/src/admin/verify-clients.tsx).
+3. **A right of its own** when the answer holds personal data or the call changes something. It needs a dependency like `guest_client` in `views/verify.py`, and a line in `SCOPES` in [`api_keys.py`](../sisal_web/api_keys.py), in [`shared/api-keys.tsx`](../frontend/src/shared/api-keys.tsx) and in `valid_key_scopes()` in [`db/api_keys.sql`](../../db/api_keys.md).
 4. **A line in `READS`** in `security.py` if it shows personal data, so that it is logged.
 5. **Never** a name or personnummer as input for finding a person, and no answer that shows whether an unknown person exists.
 6. **Tests** in `tests/test_security.py`: without a key, without the right, for another site, and too large.
