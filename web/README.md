@@ -139,7 +139,7 @@ The grid has three columns and two rows on an ordinary screen, and two columns o
 
 #### What phones can reach
 
-The admin host lets in only devices with a client certificate. The approval page therefore has **a host name of its own**, such as `phone.admin.sisal.example.com`, and the admin host stays as closed as before.
+The admin host lets in only devices with a client certificate. The approval page therefore has **a host name of its own**, such as `phone.admin.sisal.example.com`, and the admin host stays as closed as before: in production SISAL does not start unless `SISAL_REQUIRE_ADMIN_CLIENT_CERT=1`.
 
 ```mermaid
 flowchart LR
@@ -867,7 +867,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 - CSRF protection: an `Origin` and `Sec-Fetch-Site` check, a per-session token in a header, and JSON-only requests.
 
 **Separation**
-- The admin site gets its own host name, open only to the internal network, with a client certificate checked by nginx. The admin and settings API returns 404 on the public host, and the other way round.
+- The admin site gets its own host name, open only to the internal network, with a client certificate checked by nginx. The app does not start in production unless `SISAL_REQUIRE_ADMIN_CLIENT_CERT=1`, and then refuses admin calls that nginx has not checked. The admin and settings API returns 404 on the public host, and the other way round.
 - Phones reach one page without a client certificate, on a host of its own: the approval of a quick login ([what phones can reach](#what-phones-can-reach)).
 - The admin code is in a separate JavaScript bundle that the public site never serves.
 - Admin accounts are separate from ordinary logins, as `admin_accounts.sql` requires. Nobody approves their own request, blocks themselves, confirms a right they gave or received, or reviews their own emergency use.
