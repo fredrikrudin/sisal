@@ -352,6 +352,16 @@ def test_production_refuses_weak_settings():
         Settings(public_host="a.example.com", admin_host="b.example.com", scheme="http").check()
 
 
+def test_production_needs_a_client_certificate_for_admins(monkeypatch):
+    rest = dict(mode="production", db_ca_file="ca.crt", data_key_base="data-keys", db_cert_file="web.crt", db_key_file="web.key")
+    with pytest.raises(RuntimeError, match="SISAL_REQUIRE_ADMIN_CLIENT_CERT"):
+        Settings(**rest).check()
+    Settings(**rest, require_admin_client_cert=True).check()
+    Settings().check()                                          # the demo does without
+    monkeypatch.setenv("SISAL_REQUIRE_ADMIN_CLIENT_CERT", "1")          # as in deploy/postgresql.md
+    assert Settings.from_env().require_admin_client_cert
+
+
 def test_public_passkey_does_not_work_on_admin_site(app):
     pub, adm = client(app, PUBLIC), client(app, ADMIN)
     _enroll_admin(adm)
