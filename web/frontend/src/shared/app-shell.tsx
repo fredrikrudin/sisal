@@ -108,7 +108,7 @@ export function AppShell({ product, groups, badge, tools, view }: { product: str
           {tools}
           <div className="ml-auto flex items-center gap-3">
             <SessionTimer seconds={me?.expires_in} />
-            {me?.account?.admin_kind !== "emergency" && <Button variant="ghost" size="sm" onClick={() => void switchUser().catch(() => refresh())}
+            {me?.portal !== "site" && me?.account?.admin_kind !== "emergency" && <Button variant="ghost" size="sm" onClick={() => void switchUser().catch(() => refresh())}
               title="Locks your session, so that somebody else can sign in. You stay signed in.">
               <UsersRound /> <span className="max-sm:sr-only">Switch user</span>
               {!!me?.others_count && <Badge variant="secondary" aria-label={`${me.others_count} more signed in`}>+{me.others_count}</Badge>}

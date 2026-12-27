@@ -28,8 +28,8 @@ def _h(token: str) -> bytes:
 @dataclass
 class Session:
     """One sign-in on one site. The stage decides what it may do."""
-    account_id: int | None
-    portal: str                        # 'public' | 'admin'
+    account_id: int | str | None       # a uuid as text on a site server
+    portal: str                        # 'public' | 'admin' | 'site' (sisal_siteadmin)
     stage: str                         # 'anon' | 'mfa' | 'enroll' | 'full'
     idle: timedelta
     max_age: timedelta

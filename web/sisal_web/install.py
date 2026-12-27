@@ -252,6 +252,17 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
                         "A throwaway demo key made at start" if demo else "SISAL_DATA_KEY_BASE is not set",
                         "Create keys with tools/sisal_keys.py and set SISAL_DATA_KEY_BASE"))
 
+    # what the site servers trust
+    signer, fix = repo.packages, "Make one with tools/sisal_keys.py, and set SISAL_PACKAGE_KEY_BASE and SISAL_PACKAGE_ROOT_FILE (docs/SITE_SERVER.md)"
+    if not signer:
+        c.append(_check("packages", "Keys", "Certificate that signs what the sites get", WARN if demo else FAIL, "None, so no site server can be attached", fix))
+    else:
+        ends = signer.cert.not_valid_after_utc
+        soon = ends - datetime.now(timezone.utc) < timedelta(days=30)
+        c.append(_check("packages", "Keys", "Certificate that signs what the sites get", FAIL if not signer.valid else WARN if soon or signer.demo else PASS,
+                        f"{signer.node}, valid to {ends:%Y-%m-%d}" + (". Made at the start, for the demo" if signer.demo else ""),
+                        fix if not signer.valid or soon or signer.demo else ""))
+
     # e-mail
     sites = [l["name"] for l in repo.locations if l.get("code")]
     for site in [None, *(x for x in sites if x in repo.site_smtp)]:

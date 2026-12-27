@@ -52,7 +52,7 @@ def account(app, username):
 
 # ------------------------------------------------------------------ what a site admin sees
 def test_me_lists_the_sites(erik, maja):
-    assert erik.me["account"]["every_site"] and erik.me["account"]["sites"] == ["Site North", "Site South"]
+    assert erik.me["account"]["every_site"] and erik.me["account"]["sites"] == ["Site North", "Site South", "Site East"]
     assert not maja.me["account"]["every_site"] and maja.me["account"]["sites"] == ["Site South"]
 
 
@@ -217,7 +217,7 @@ def test_what_is_the_same_everywhere_needs_an_admin_of_every_site(app, maja):
 
 def test_settings_page_shows_own_site(maja):
     s = maja.get("/api/settings").json()
-    assert {d["name"] for d in s["doors"]} == {"B1 turnstile"} and s["groups"] == [] and [x["name"] for x in s["sites"]] == ["Site South"]
+    assert {d["name"] for d in s["doors"]} == {"B1 turnstile", "B1 reception"} and s["groups"] == [] and [x["name"] for x in s["sites"]] == ["Site South"]
     assert {g["account"] for g in s["admin_rights"]} == {"adm-maja"} and s["emergency_sessions"] == [] and "Harbour" in {z["name"] for z in s["zones"]}
     assert [o["owner"] for o in maja.get("/api/settings/permits").json()] == ["site:Site South"]
     assert maja.post("/api/settings/permits/site:Site North", {"levels": []}).status_code == 404
@@ -427,7 +427,7 @@ def test_host_and_user_get_what_each_site_offers(app):
     u = client(app, PUBLIC)
     h = {"X-CSRF-Token": sign_in(u, "anna")["csrf"]}
     app.state.repo.set_site_policy(account(app, "adm-maja"), "Site South", {"host_preregister": False})
-    assert u.get("/api/user/guests").json()["sites"] == ["Site North"]
+    assert u.get("/api/user/guests").json()["sites"] == ["Site North", "Site East"]
     at = u.get("/api/user/catalog").json()["zones_at"]
     assert "Harbour" in at["Site South"] and "Harbour" not in at["Site North"]
     ask = {"zone": "Harbour", "reason": "Safety round"}

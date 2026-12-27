@@ -23,7 +23,9 @@ from .quick import QuickCodes
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, backup, branding, consent, customer, emergency, quick, scan, schedule, settings as settings_view, user, verify
+from .site_link import PackageSigner
+from .site_pretend import start_demo, sync_all
+from .views import admin, backup, branding, consent, customer, emergency, quick, scan, schedule, settings as settings_view, site_link, site_offline, site_visits, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -42,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Run the hourly jobs and the copy of the security log for as long as the app runs."""
         app.state.repo.log("system", "SISAL started", s.mode, category="system")
         app.state.log_copy.start()
-        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app)), asyncio.create_task(_back_up(app))]
+        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app)), asyncio.create_task(_back_up(app)), asyncio.create_task(_sync_pretend(app)), asyncio.create_task(_watch_sites(app))]
         yield
         for job in jobs:
             job.cancel()
@@ -78,6 +80,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.repo.policy.update(user_idle=s.user_idle_minutes, user_max=s.user_max_hours,
                                      admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
 
+    app.state.repo.packages = PackageSigner.from_files(s.node, s.package_key_base, s.package_root_file, os.environ.get("SISAL_KEY_PASS", "").encode()) \
+        if s.package_key_base else PackageSigner.for_demo()
+    app.state.pretend = {}                         # demo: attach id -> PretendSite
+    if s.mode == "demo" and not s.restore_file:
+        start_demo(app.state.repo, app.state.pretend)
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     if s.release_dir:
@@ -85,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.guard = integrity.Guard(app.state.repo, s.release_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, emergency.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, emergency.router, site_link.router, site_link.machine, site_offline.router, site_visits.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
@@ -118,7 +125,7 @@ async def _clean_up(app: FastAPI) -> None:
     up, and check that the log is whole and that the pages and the code are those of the signed release.
     An error in one job does not stop the others, and the next hour tries again."""
     repo = app.state.repo
-    jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old issuing schedules could not be deleted", repo.delete_old_schedules), ("Old pictures could not be deleted", repo.delete_old_photos),
+    jobs = (("Expired cards could not be ended", repo.end_expired_cards), ("Old guest details could not be deleted", repo.delete_old_guests), ("Old offline visits could not be deleted", repo.delete_old_site_visits), ("Old issuing schedules could not be deleted", repo.delete_old_schedules), ("Old pictures could not be deleted", repo.delete_old_photos),
             ("Old log entries could not be deleted", repo.delete_old_log),
             ("Old references for consent by e-mail could not be deleted", repo.delete_old_reply_refs),
             ("Old backups could not be deleted", repo.delete_old_backups),
@@ -154,6 +161,26 @@ async def _back_up(app: FastAPI) -> None:
                 await asyncio.to_thread(repo.make_backup, scope)
         except Exception:
             log.exception("The scheduled backup failed")
+
+
+async def _watch_sites(app: FastAPI) -> None:
+    """Every minute: notice sites that are lost or back (site_offline.py)."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await asyncio.to_thread(app.state.repo.watch_sites)
+        except Exception:
+            log.exception("The site servers could not be watched")
+
+
+async def _sync_pretend(app: FastAPI) -> None:
+    """Demo only: every few seconds, let the pretend site servers fetch their packages."""
+    while True:
+        await asyncio.sleep(3)
+        try:
+            await asyncio.to_thread(sync_all, app.state.pretend)
+        except Exception:
+            log.exception("The pretend site servers could not sync")
 
 
 def _start_from_backup(repo, path: str, key_path: str) -> None:

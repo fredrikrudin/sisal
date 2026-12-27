@@ -352,6 +352,16 @@ def test_production_refuses_weak_settings():
         Settings(public_host="a.example.com", admin_host="b.example.com", scheme="http").check()
 
 
+def test_production_needs_a_client_certificate_for_admins(monkeypatch):
+    rest = dict(mode="production", db_ca_file="ca.crt", data_key_base="data-keys", db_cert_file="web.crt", db_key_file="web.key")
+    with pytest.raises(RuntimeError, match="SISAL_REQUIRE_ADMIN_CLIENT_CERT"):
+        Settings(**rest).check()
+    Settings(**rest, require_admin_client_cert=True).check()
+    Settings().check()                                          # the demo does without
+    monkeypatch.setenv("SISAL_REQUIRE_ADMIN_CLIENT_CERT", "1")          # as in deploy/postgresql.md
+    assert Settings.from_env().require_admin_client_cert
+
+
 def test_public_passkey_does_not_work_on_admin_site(app):
     pub, adm = client(app, PUBLIC), client(app, ADMIN)
     _enroll_admin(adm)
@@ -1061,6 +1071,7 @@ def test_database_smtp_and_install_check(app):
     chk = c.get("/api/settings/install-check").json()
     ids = {x["id"]: x["status"] for x in chk["checks"]}
     assert ids["mode"] == "warn" and ids["hosts"] == "pass" and ids["keys"] == "warn" and ids["demo-secrets"] == "warn"
+    assert ids["packages"] == "warn"                                  # a certificate made at the start
     assert set(chk["summary"]) == {"pass", "warn", "fail", "info"}
     ic, ih = _issuer(app)
     assert ic.get("/api/settings/install-check").status_code == 403
@@ -1467,7 +1478,7 @@ def test_each_site_has_its_own_mail_server_or_the_default(app, monkeypatch):
     assert save(site="Site South", host="south.example.se", from_addr="south@example.se", password="south-pw").json()["password_set"]
     assert save(site="Nowhere", host="x.example.se").status_code == 404 and save(site="Site North", host=None).status_code == 400
     assert c.get("/api/settings/smtp", params={"site": "Site North"}).json()["uses_default"]
-    assert [x["own"] for x in c.get("/api/settings/smtp/sites").json()] == [False, True]
+    assert [x["own"] for x in c.get("/api/settings/smtp/sites").json()] == [False, True, False]
     pub, ph = _anna(app)
     for site in ("Site North", "Site South"):
         assert pub.post("/api/user/guests", json=_pre(site=site), headers=ph).status_code == 200

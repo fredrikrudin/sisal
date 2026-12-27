@@ -8,6 +8,7 @@ the application's roles, so use a server that holds nothing else. Only databases
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import re
@@ -19,6 +20,7 @@ import pytest
 
 DB = Path(__file__).resolve().parent.parent
 ORDER = re.findall(r"^\| \d+ \| \[(\w+)\]\(\1\.md\)", (DB / "README.md").read_text(encoding="utf-8"), re.M)
+SITE_ORDER = ["site_database", "site_offline_local", "site_admin", "site_visitors"]     # each site's own database
 OPTIONS = "-c client_min_messages=warning -c sisal.node=central-1"
 SETUP = 1                                             # the actor that the set-up runs as
 # Who signs in to the database as what. Members of the roles, as in a real installation, and never the owner of a table
@@ -63,7 +65,8 @@ def templates():
                 con.execute(f"GRANT {role} TO sisal_test_{login}")
             fill(con)
         with connect(site) as con:
-            run_script(con, DB / "site_database.sql")
+            for name in SITE_ORDER:
+                run_script(con, DB / f"{name}.sql")
         yield central, site
         for name in (central, site):
             server.execute(f"DROP DATABASE {name} WITH (FORCE)")
@@ -179,12 +182,24 @@ class World:
         return self.hand_over(card)
 
     # ---- a site with doors
-    def connect_site(self) -> None:
-        """Connect the site database as the server at NORTH: added by one admin, activated by another."""
+    def primary(self) -> None:
+        """Make this central server the primary."""
         self.owner("INSERT INTO central_node VALUES (1,'central-1','\\x01',1)")
         self.owner("INSERT INTO central_term (term, node_id, reason, started_at) VALUES (1,1,'first',now())")
-        self.admin(ADMIN_A, "SELECT add_site(1,10,'\\x01')")
-        self.admin(ADMIN_B, "SELECT set_site(1,'active',1,'ok')")
+
+    def connect_site(self) -> None:
+        """Connect the site database as the server at NORTH."""
+        self.primary()
+        self.attach_site()
+
+    def attach_site(self) -> None:
+        """Attach the server: started and confirmed by one admin, approved by another. The messages from the server are made up."""
+        key, code = b"key of north-1", hashlib.sha256(b"code").digest()
+        a = self.admin(ADMIN_A, "SELECT start_site_attach(10,'north-1',%s)", code)[0][0]
+        self.job("SELECT site_attach_hello(%s,'north-1',%s,'10.1.2.3')", code, key)
+        self.job("SELECT save_site_checks(%s,%s,%s)", a, key, json.dumps([{"id": str(i), "status": "pass"} for i in range(10)]))
+        self.admin(ADMIN_A, "SELECT confirm_site_attach(%s,%s)", a, hashlib.sha256(key).digest()[:10])
+        self.admin(ADMIN_B, "SELECT approve_site_attach(%s,1)", a)
         self.site.execute("INSERT INTO site_config (site_ref) VALUES (%s)", self.owner("SELECT public_ref FROM location WHERE id = 10")[0])
 
     def sync(self) -> int:

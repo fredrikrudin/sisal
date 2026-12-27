@@ -11,7 +11,7 @@ export type Other = { ref: string; username: string; name: string; methods: Meth
 /** The answer from GET /api/auth/me. Which parts are present depends on the stage. */
 export type Me = {
   stage: "anon" | "mfa" | "enroll" | "full"
-  portal: "public" | "admin"
+  portal: "public" | "admin" | "site"               // site: the admin site on a site's own server
   csrf?: string
   methods?: Methods
   others?: Other[]                                   // on the sign-in page: who else is signed in in this browser

@@ -43,8 +43,11 @@ def headers(portal: str | None) -> dict[str, str]:
 
 # Addresses that take a picture, and so a larger request than the rest: at most 2 MB, sent as base64
 PICTURES = {"/api/settings/branding/logo", "/api/admin/photos"}
+# For machines: no cookie, so the checks for browsers do not apply. The value is the largest request
+MACHINES = {"/api/verify/": 4096, "/api/site/": 65536}
 PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
+ADMIN_ONLY = (*ADMIN_PREFIXES, "/api/site/")
 # Look-ups of protected data that go in the security log. The repo itself logs shown personnummer, identity checks and
 # staff scans.
 SEARCH = "/api/admin/people/search"        # a POST that changes nothing: the search words must not be in the address
@@ -83,6 +86,22 @@ def _deny(status: int, msg: str) -> Response:
     for k, v in HEADERS.items():
         r.headers[k] = v
     return r
+
+
+def refuse_write(request: Request, own_origin: str, limit: int) -> Response | None:
+    """The checks of a change that comes from a browser, or None when it may go on. The admin site of a site server uses it too.
+    The browser says where the request comes from; cross-site writes are refused before the CSRF token is even looked at."""
+    if request.headers.get("origin") != own_origin:
+        return _deny(403, "Cross-site request refused")
+    if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
+        return _deny(403, "Cross-site request refused")
+    has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
+    if has_body and not request.headers.get("content-type", "").startswith("application/json"):
+        return _deny(415, "Send JSON")
+    size = request.headers.get("content-length")
+    if "transfer-encoding" in request.headers or (size and (not size.isdigit() or int(size) > limit)):
+        return _deny(413, "Too large")
+    return None
 
 
 class EdgeMiddleware(BaseHTTPMiddleware):
@@ -147,12 +166,13 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             repo.log(o.who, READS[route], self._what(request), category="read", site=site)
 
     async def _answer(self, request: Request, call_next):
-        """The checks, in order. /api/verify/ is for machines with a key, so it has rules of its own."""
+        """The checks, in order. /api/verify/ and /api/site/ are for machines with a key, so they have rules of their own."""
         s, path = self.s, request.url.path
+        machine = next((limit for p, limit in MACHINES.items() if path.startswith(p)), None)
         portal = portal_of(request, s)
         if portal is None:
             return _deny(421, "Unknown host")
-        if portal == "public" and path.startswith(ADMIN_PREFIXES):
+        if portal == "public" and path.startswith(ADMIN_ONLY):
             return _deny(404, "Not found")
         if portal == "admin" and path.startswith(PUBLIC_PREFIXES):
             return _deny(404, "Not found")
@@ -160,29 +180,17 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             peer = request.client.host if request.client else ""
             if peer not in s.trusted_proxies or request.headers.get("x-ssl-client-verify") != "SUCCESS":
                 return _deny(403, "A valid client certificate is required")
-        if request.method in UNSAFE and path.startswith("/api/verify/"):
-            # Machine API: a bearer key per system, never a cookie, so Origin/CSRF do not apply. JSON only.
+        if request.method in UNSAFE and machine:
+            # Machine API: a bearer key per system or a signed message per site server, never a cookie, so Origin/CSRF do not apply. JSON only.
             if not request.headers.get("content-type", "").startswith("application/json"):
                 return _deny(415, "Send JSON")
             size = request.headers.get("content-length", "0")
-            if not size.isdigit() or int(size) > 4096 or "transfer-encoding" in request.headers:
+            if not size.isdigit() or int(size) > machine or "transfer-encoding" in request.headers:
                 return _deny(413, "Too large")
         elif request.method in UNSAFE:
-            # The browser says where the request comes from; cross-site writes are refused
-            # before the CSRF token is even looked at.
-            origin = request.headers.get("origin")
-            if origin != s.origin(request.headers["host"].split(":")[0]):
-                return _deny(403, "Cross-site request refused")
-            if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
-                return _deny(403, "Cross-site request refused")
-            ctype = request.headers.get("content-type", "")
-            has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
-            if has_body and not ctype.startswith("application/json"):
-                return _deny(415, "Send JSON")
-            size = request.headers.get("content-length")
             limit = 3 * 1024 * 1024 if path in PICTURES else 64 * 1024
-            if "transfer-encoding" in request.headers or (size and (not size.isdigit() or int(size) > limit)):
-                return _deny(413, "Too large")
+            if no := refuse_write(request, s.origin(request.headers["host"].split(":")[0]), limit):
+                return no
         request.state.portal = portal
         request.state.ip = client_ip(request, s)
         response = await call_next(request)
