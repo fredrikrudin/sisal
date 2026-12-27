@@ -62,7 +62,7 @@ END $$;
 -- p_informed: staff showed the visitor how their details are used, looked at an ID document, and the visitor agreed
 CREATE FUNCTION register_visit(p_by uuid, p_card uuid, p_name text, p_host text, p_informed boolean) RETURNS uuid LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE s staff := need_visit_staff(p_by); k visitor_card; v visit; two boolean := (SELECT second FROM visitor_rule);
+DECLARE s staff := need_visit_staff(p_by); k visitor_card; v visit; two boolean := (SELECT second FROM visitor_rule); t timestamptz := clock_timestamp();
 BEGIN
   SELECT * INTO k FROM visitor_card WHERE card_ref = p_card FOR UPDATE;
   IF k.card_ref IS NULL THEN RAISE EXCEPTION 'That is not one of the visitor cards of this site'; END IF;
@@ -71,7 +71,7 @@ BEGIN
   IF p_informed IS NOT TRUE THEN RAISE EXCEPTION 'Check the visitor''s ID, and tell them how their details are used'; END IF;
   INSERT INTO visit (card_ref, card_no, name, host, made_by, made_person, valid_from, valid_to)
   VALUES (k.card_ref, k.card_no, need_text(p_name, 'Write the visitor''s name'), need_text(p_host, 'Write who they visit'), s.username, s.person_ref,
-          CASE WHEN NOT two THEN clock_timestamp() END, CASE WHEN NOT two THEN clock_timestamp() + interval '12 hours' END) RETURNING * INTO v;
+          CASE WHEN NOT two THEN t END, CASE WHEN NOT two THEN t + interval '12 hours' END) RETURNING * INTO v;
   PERFORM add_staff_event(s.username, CASE WHEN two THEN 'visitor registered, waits for approval' ELSE 'visitor card handed out' END, k.card_no || ', visit ' || v.visit_ref);
   RETURN v.visit_ref;
 END $$;

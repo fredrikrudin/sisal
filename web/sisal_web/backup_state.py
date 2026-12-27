@@ -35,7 +35,7 @@ SCOPES = ("full", "settings")
 
 # ------------------------------------------------------------------ what belongs where
 SETTINGS = {"locations", "zone_list", "doors", "groups", "designs", "card_zones", "card_text", "branding", "logo", "providers", "sites",
-            "site_policy", "site_policy_org", "own_directory", "smtp", "site_smtp", "reply_mail", "dashboard_prefs", "dashboard_defaults",
+            "site_policy", "site_policy_org", "own_directory", "smtp", "site_smtp", "site_alarm", "reply_mail", "dashboard_prefs", "dashboard_defaults",
             "permit_schemes", "issuer_zones", "policy", "verify_clients", "quick_screens"}
 ACCOUNTS = {"accounts", "admin_rights"}
 DATA = {"people", "cards", "photos", "rights", "requests", "visits", "orgs", "schedules", "permit_clearances", "directory_links", "security_reports"}
@@ -46,7 +46,7 @@ OWN = {"backup", "emergency"}             # the settings for backups, and the ke
 # Not in a backup: they belong to this run of the server. The security log and the ids are saved in their own way
 NOT_SAVED = {"keys", "seclog", "scan_base", "staff_base", "reply_skip", "reply_status", "backup_dir", "backup_key_waiting", "backup_request",
              "backup_errors",
-             "packages", "site_attach", "site_term",
+             "packages", "site_attach", "site_term", "site_alarm_mail", "site_alarm_told",
              "releases", "release_checks"}     # a restore must never replace the signed releases; alarms are in the security log
 # Lists that other data points into, and what tells their rows apart. What was added after the backup stays
 STRUCTURE = {"locations": "id", "doors": "id", "groups": "id", "designs": "id", "providers": "id", "sites": "id", "zone_list": "name", "card_zones": "letter"}

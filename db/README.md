@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 36")]
+  central[("Central database<br/>scripts 1 to 37")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -83,6 +83,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 34 | [site_attach](site_attach.md) | Attach a site server: one-time code, checks, its number, a second admin |
 | 35 | [site_offline](site_offline.md) | Sites without contact: states, alarms, stopped cards they do not know about, coming back |
 | 36 | [site_staff](site_staff.md) | Tells each site who may sign in to its own admin site, and the visitor cards for when it is offline |
+| 37 | [site_alarm](site_alarm.md) | Alarm by e-mail when a site is lost: an option, who gets it, and what waits to be sent |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one: run first |
 | – | [site_offline_local](site_offline_local.md) | **Each site's own database**, second: pauses, when doors stop, the clock |
 | – | [site_admin](site_admin.md) | **Each site's own database**, third: who may sign in to the site's own admin site, and what they may stop |

@@ -29,6 +29,7 @@ from .personnummer import parse as parse_pnr
 from .quick import QuickRules
 from .schedule import WEEK_STARTS, ScheduleRules
 from .seclog import RETENTION, SecurityLog
+from .site_alarm import SiteAlarm
 from .site_link import SiteLink
 from .site_offline import SiteOffline
 from .site_visits import SiteVisits
@@ -346,7 +347,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, EmergencyRules, SiteOffline, SiteLink):
+class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, EmergencyRules, SiteAlarm, SiteOffline, SiteLink):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -398,6 +399,7 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
         self.init_site_link()
         self.init_site_offline()
         self.init_site_visits()
+        self.init_site_alarm()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said
@@ -1573,11 +1575,11 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
         if not (self.everywhere(admin) if site is None else self.place_in_scope(admin, site)):
             raise LookupError("No such site")
 
-    def log_mail(self, kind: str, status: str, error: str | None = None, site: str | None = None) -> None:
-        """One line on the page Sent e-mail. error is one of SISAL's own texts, never the server's, because servers
+    def log_mail(self, kind: str, status: str, error: str | None = None, site: str | None = None, own: bool | None = None) -> None:
+        """One line on the page Sent e-mail. own: through the site's own server, when it is not the one that applies. error is one of SISAL's own texts, never the server's, because servers
         repeat the address in their answers. The latest 1,000 are kept."""
         self.mail_log.append({"id": self.next_id(), "at": now(), "kind": kind, "status": status, "error": error, "site": site,
-                              "server": "own" if site in self.site_smtp else "default"})
+                              "server": "own" if (site in self.site_smtp if own is None else own) else "default"})
         del self.mail_log[:-1000]
 
     def close_security_report(self, admin: Account, report_id: int, outcome: str) -> dict:

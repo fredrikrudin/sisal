@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import auth, backup_file, backup_state, integrity, replies
+from . import auth, backup_file, backup_state, integrity, mailer, replies
 from .config import Settings
 from .crypto import KeyRing
 from .repo import DemoRepo
@@ -164,11 +164,12 @@ async def _back_up(app: FastAPI) -> None:
 
 
 async def _watch_sites(app: FastAPI) -> None:
-    """Every minute: notice sites that are lost or back (site_offline.py)."""
+    """Every minute: notice sites that are lost or back (site_offline.py), and send the alarm by e-mail to those who chose it."""
     while True:
         await asyncio.sleep(60)
         try:
             await asyncio.to_thread(app.state.repo.watch_sites)
+            await asyncio.to_thread(mailer.send_site_alarms, app.state.repo)
         except Exception:
             log.exception("The site servers could not be watched")
 

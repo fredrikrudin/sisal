@@ -25,7 +25,7 @@ Sites that cannot be reached: how central notices, which stopped cards still ope
 
 The other states of `site_node` (`pending`, `paused`, `retired`) and `first sync` are shown as they are.
 
-`watch_sites(from)` is called by the application every minute and says each thing once. `from` is when the application started, so that no site is blamed for silence while central itself was down. `plan_site_outage()` keeps the alarm about the site quiet for up to 72 hours. Warnings about stopped cards always come.
+`watch_sites(from)` is called by the application every minute and says each thing once. `from` is when the application started, so that no site is blamed for silence while central itself was down. `plan_site_outage()` keeps the alarm about the site quiet for up to 72 hours. Warnings about stopped cards always come. [site_alarm](site_alarm.md) replaces it, so that those who chose it also get a mail.
 
 ## A stopped card at a site without contact
 
