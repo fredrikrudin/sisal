@@ -98,7 +98,7 @@ def test_a_card_stopped_while_the_site_is_offline(app, maja):
     a = post(f"/api/admin/cards/{c.id}/stop", reason="stolen")
     assert a.status_code == 200, a.text
     x, = a.json()["open_at"]
-    assert (x["site"], x["doors"], x["why"], x["told"]) == (SOUTH, ["B1 turnstile"], "stolen", None)
+    assert (x["site"], x["doors"], x["why"], x["told"]) == (SOUTH, ["B1 reception", "B1 turnstile"], "stolen", None)
     assert r.still_open(s)[0]["until"] == s["last_sync"] + timedelta(hours=24)        # the door's limit, from the latest package
     assert maja.c.get(f"/api/admin/people/{c.person_id}").json()["open_at"][0]["card_no"] == c.card_no
     r.watch_sites()
@@ -126,7 +126,7 @@ def test_a_block_and_lost_access_count_too(app):
 def test_a_site_in_contact_is_no_news(app):
     r, c = app.state.repo, card_of(app, "Anna Lindqvist")
     c.status, c.end_reason = "ended", "lost"
-    assert r.open_elsewhere(c.person_id) == [] and r.still_open(site_row(app, "Site North"))
+    assert "Site North" not in {x["site"] for x in r.open_elsewhere(c.person_id)} and r.still_open(site_row(app, "Site North"))
 
 
 def test_a_package_without_an_answer_counts(app):
@@ -222,7 +222,7 @@ def test_the_real_site_works_offline_and_catches_up(app, west, erik, karin, real
         quiet(s, minutes=20)
         assert [x["doors"] for x in r.unreached(s)] == [["West entrance"]] and door() == "allow"
         # The guard stops it there
-        con.execute("INSERT INTO local_card_block (card_ref, reason) VALUES (%s,'phone call')", (c.credential_ref,))
+        con.execute("INSERT INTO local_card_block (card_ref, reason, made_by) VALUES (%s,'phone call','guard')", (c.credential_ref,))
         assert door() == "card_blocked"
         con.execute("DELETE FROM local_card_block")
         # A clock that is turned back does not keep the doors open, and neither does time

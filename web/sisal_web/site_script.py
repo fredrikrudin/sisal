@@ -17,8 +17,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 # What goes into the script, and where each file is in the repository. In an image they lie in sisal_web/site_files/ (Dockerfile),
 # where the check against the signed release covers them too
-FILES = {"sisal_site.py": "tools", "sisal_keys.py": "tools", "site_requirements.txt": "tools", "site_database.sql": "db",
-         "site_offline_local.sql": "db"}
+FILES = {"sisal_site.py": "tools", "sisal_keys.py": "tools", "site_requirements.txt": "tools", "site_database.sql": "db", "site_offline_local.sql": "db",
+         "site_admin.sql": "db", "site_visitors.sql": "db"}
 UNIT = {"sisal-site.service": "web/deploy/systemd"}
 END = "SISAL_END_OF_FILE"                # ends each file inside the script
 

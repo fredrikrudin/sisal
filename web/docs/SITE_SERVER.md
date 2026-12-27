@@ -102,6 +102,8 @@ It installs what is missing, makes the user `sisal-site` and the database `sisal
 
 ## On the server afterwards
 
+The staff at the site can follow the server and stop cards on [the site's own admin pages](SITE_ADMIN.md). On the server itself:
+
 ```bash
 systemctl status sisal-site                # is it running?
 journalctl -u sisal-site                   # contact with SISAL, and errors
@@ -128,10 +130,12 @@ For a system that the script does not know. Run as root, from a copy of the repo
 ```bash
 useradd --system --user-group --no-create-home --home-dir /opt/sisal-site sisal-site
 runuser -u postgres -- createuser sisal-site
+runuser -u postgres -- createuser --no-login site_web
 runuser -u postgres -- createdb --owner sisal-site --encoding UTF8 --template template0 sisal_site
 install -d /opt/sisal-site /etc/sisal
 install -d -m 700 -o sisal-site -g sisal-site /etc/sisal/site
-install -m 644 tools/sisal_site.py tools/sisal_keys.py tools/site_requirements.txt db/site_database.sql db/site_offline_local.sql /opt/sisal-site/
+install -m 644 tools/sisal_site.py tools/sisal_keys.py tools/site_requirements.txt \
+  db/site_database.sql db/site_offline_local.sql db/site_admin.sql db/site_visitors.sql /opt/sisal-site/
 python3 -m venv /opt/sisal-site/venv
 /opt/sisal-site/venv/bin/pip install --require-hashes --only-binary :all: -r /opt/sisal-site/site_requirements.txt
 install -m 644 web/deploy/systemd/sisal-site.service /etc/systemd/system/
@@ -163,6 +167,7 @@ SISAL does not start if they do not belong together. **Settings > Installation c
 
 - **Data from the real database.** The rules are in [`db/site_attach.sql`](../../db/site_attach.md) and tested there, but the web app is not connected to PostgreSQL yet.
 - **Replacing or removing** an attached server from the web page.
+- **The site's own admin pages** are a program of their own that the script does not install. See [The admin site of a site](SITE_ADMIN.md).
 - **The door controllers.** They must call `check_card()` in the [site database](../../db/site_database.md).
 - **Updating the program** at the sites from SISAL. Run a new script on the server instead: it replaces the program and keeps the rest.
 

@@ -217,7 +217,7 @@ def test_what_is_the_same_everywhere_needs_an_admin_of_every_site(app, maja):
 
 def test_settings_page_shows_own_site(maja):
     s = maja.get("/api/settings").json()
-    assert {d["name"] for d in s["doors"]} == {"B1 turnstile"} and s["groups"] == [] and [x["name"] for x in s["sites"]] == ["Site South"]
+    assert {d["name"] for d in s["doors"]} == {"B1 turnstile", "B1 reception"} and s["groups"] == [] and [x["name"] for x in s["sites"]] == ["Site South"]
     assert {g["account"] for g in s["admin_rights"]} == {"adm-maja"} and s["emergency_sessions"] == [] and "Harbour" in {z["name"] for z in s["zones"]}
     assert [o["owner"] for o in maja.get("/api/settings/permits").json()] == ["site:Site South"]
     assert maja.post("/api/settings/permits/site:Site North", {"levels": []}).status_code == 404

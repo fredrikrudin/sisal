@@ -406,6 +406,20 @@ If somebody turns back the clock of a site server to keep old access alive, ever
 
 Demo: Site South starts without contact. Stop Omar Haddad's card, and look under **Site servers**, where you can also put the cable back. The demo's site servers are pretend ones inside the web app. The real program, `tools/sisal_site.py`, follows the same rules with a real PostgreSQL. Rules: `sisal_web/site_offline.py`, and for the databases [`site_offline.sql`](../db/site_offline.md) and [`site_offline_local.sql`](../db/site_offline_local.md).
 
+### The site's own admin site, and visitor cards
+
+Each site can have its own small admin site, on the server at the site. It works when central SISAL cannot be reached. Staff there see when the doors stop, check a card, and stop it at that site. While the site is offline, two of them can also let a visitor into common areas for up to 12 hours with a card that was prepared in advance. They cannot give any other access.
+
+| The site is offline | The visitor's card, at the site |
+|---|---|
+| ![The overview at the site](docs/screenshots/232-site-offline.png) | ![A visitor card that is out](docs/screenshots/239-site-visitor-here.png) |
+
+Afterwards an admin reviews each visit in central, under **Offline visits**. That is also where the blank cards are added:
+
+![Offline visits](docs/screenshots/242-offline-visits.png)
+
+[The admin site of a site](docs/SITE_ADMIN.md) has the whole guide: every page, who may do what, how to try it and how to install it. Rules: `sisal_web/site_visits.py`, and for the databases [`site_admin.sql`](../db/site_admin.md), [`site_visitors.sql`](../db/site_visitors.md) and [`site_staff.sql`](../db/site_staff.md).
+
 ## Issuer role (guard or helpdesk)
 
 An **issuer** is an admin account with a narrower role, for a guard or the helpdesk at one site. It signs in with a passkey like every admin.

@@ -105,6 +105,7 @@ as_pg 'SELECT 1' >/dev/null || stop "PostgreSQL does not answer on this computer
 [ -n "$(as_pg "SELECT 1 FROM pg_database WHERE datname = '$DB'")" ] || as_pg "CREATE DATABASE $DB OWNER \"$WHO\" TEMPLATE template0 ENCODING 'UTF8'"
 as_pg "REVOKE ALL ON DATABASE $DB FROM PUBLIC"
 # Roles that a script for the site database needs are made here
+[ -n "$(as_pg "SELECT 1 FROM pg_roles WHERE rolname = 'site_web'")" ] || as_pg "CREATE ROLE site_web NOLOGIN"          # site_admin.sql
 as_site psql -X -q -d "$DB" -Atc 'SELECT 1' >/dev/null || stop "$WHO cannot open $DB. PostgreSQL must allow local sign-in with peer (pg_hba.conf)"
 echo "Ready"
 

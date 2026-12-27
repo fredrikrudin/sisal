@@ -88,6 +88,22 @@ def _deny(status: int, msg: str) -> Response:
     return r
 
 
+def refuse_write(request: Request, own_origin: str, limit: int) -> Response | None:
+    """The checks of a change that comes from a browser, or None when it may go on. The admin site of a site server uses it too.
+    The browser says where the request comes from; cross-site writes are refused before the CSRF token is even looked at."""
+    if request.headers.get("origin") != own_origin:
+        return _deny(403, "Cross-site request refused")
+    if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
+        return _deny(403, "Cross-site request refused")
+    has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
+    if has_body and not request.headers.get("content-type", "").startswith("application/json"):
+        return _deny(415, "Send JSON")
+    size = request.headers.get("content-length")
+    if "transfer-encoding" in request.headers or (size and (not size.isdigit() or int(size) > limit)):
+        return _deny(413, "Too large")
+    return None
+
+
 class EdgeMiddleware(BaseHTTPMiddleware):
     """Runs before every endpoint: known host, right API for the host, client certificate, same origin, JSON only
     and size limits. Sets request.state.portal and request.state.ip, and adds the security headers to the answer.
@@ -172,21 +188,9 @@ class EdgeMiddleware(BaseHTTPMiddleware):
             if not size.isdigit() or int(size) > machine or "transfer-encoding" in request.headers:
                 return _deny(413, "Too large")
         elif request.method in UNSAFE:
-            # The browser says where the request comes from; cross-site writes are refused
-            # before the CSRF token is even looked at.
-            origin = request.headers.get("origin")
-            if origin != s.origin(request.headers["host"].split(":")[0]):
-                return _deny(403, "Cross-site request refused")
-            if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
-                return _deny(403, "Cross-site request refused")
-            ctype = request.headers.get("content-type", "")
-            has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
-            if has_body and not ctype.startswith("application/json"):
-                return _deny(415, "Send JSON")
-            size = request.headers.get("content-length")
             limit = 3 * 1024 * 1024 if path in PICTURES else 64 * 1024
-            if "transfer-encoding" in request.headers or (size and (not size.isdigit() or int(size) > limit)):
-                return _deny(413, "Too large")
+            if no := refuse_write(request, s.origin(request.headers["host"].split(":")[0]), limit):
+                return no
         request.state.portal = portal
         request.state.ip = client_ip(request, s)
         response = await call_next(request)

@@ -21,7 +21,7 @@ COPY web/requirements.txt ./
 RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
 COPY web/sisal_web/ sisal_web/
 # What the set-up script for a site server carries (sisal_web/site_script.py)
-COPY tools/sisal_site.py tools/sisal_keys.py tools/site_requirements.txt db/site_database.sql db/site_offline_local.sql web/deploy/systemd/sisal-site.service sisal_web/site_files/
+COPY tools/sisal_site.py tools/sisal_keys.py tools/site_requirements.txt db/site_database.sql db/site_offline_local.sql db/site_admin.sql db/site_visitors.sql web/deploy/systemd/sisal-site.service sisal_web/site_files/
 
 # docker build -f web/Dockerfile --target test .   runs the test suite and is not part of the demo image
 FROM app AS test

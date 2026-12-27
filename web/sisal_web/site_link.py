@@ -451,7 +451,7 @@ class SiteLink:
         full = since != s["version"] or term != self.site_term
         self._site_rows[s["id"]] = rows
         return {"site": self.location_ref(s["name"]), "node": self.packages.node, "term": self.site_term, "full": full, "since": 0 if full else s["version"], "version": s["version"],
-                "made_at": now().timestamp(), "changes": changes if full else []}
+                "made_at": now().timestamp(), "changes": changes if full else [], "site_admin": self.site_admin_data(s["name"])}
 
     def site_synced(self, message: str, signature: str) -> dict:
         """The site says what it has after a package. The first time it is right, the server is attached."""

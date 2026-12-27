@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import random
+import secrets
+import uuid
 from datetime import time, timedelta
 
 from argon2 import PasswordHasher
@@ -123,6 +125,14 @@ def seed(repo: DemoRepo) -> None:
         {"id": 2, "name": "Site South", "node": "south-1", "last_sync": t - timedelta(hours=3), "pending": 14, "status": "late"},
         {"id": 3, "name": "Site East", "node": None, "last_sync": None, "pending": 0, "status": "not connected"},
     ]
+    # Blank cards for when a site cannot reach SISAL, and a visit from the last time that Site North could not
+    repo.visitor_cards = [{"ref": str(uuid.uuid4()), "site": site, "card_no": f"V-{letter}0{i}", "qr_ref": secrets.token_hex(12).upper(), "added_by": "adm-erik",
+                           "added_at": t - timedelta(days=60), "retired_at": None} for site, letter in (("Site North", "N"), ("Site South", "S")) for i in (1, 2, 3)]
+    ref, start = str(uuid.uuid4()), t - timedelta(hours=26)
+    enc = lambda f, x: repo.keys.active.encrypt(x, f"site_visit.{f}_enc:{ref}")
+    repo.site_visits = [{"ref": ref, "site": "Site North", "card": repo.visitor_cards[0]["ref"], "card_no": "V-N01", "name_enc": enc("name", "Ulla Provsson"), "host_enc": enc("host", "Anna Lindqvist"),
+                         "key_id": repo.keys.active_id, "made_by": "adm-sara", "approved_by": "adm-karin", "from": start, "to": start + timedelta(hours=12), "ended": start + timedelta(hours=3),
+                         "returned": True, "received": start + timedelta(hours=5), "reviewed_by": None, "reviewed_at": None, "in_order": None, "note": None}]
 
     anna = repo.add_person("Anna Lindqvist", "19850412-2386", "employee", "Site North")
     erik = repo.add_person("Erik Holm", "19790101-1234", "employee", "Site North")
@@ -293,3 +303,6 @@ def seed(repo: DemoRepo) -> None:
         repo.admin_rights.append({"id": len(repo.admin_rights) + 1, "account": username, "role": "issuer", "setup": False, "sites": ["Site North"],
                                   "valid_to": until(username), "given_by": "adm-erik", "confirmed_by": "adm-lisa", "status": "active"})
     repo.save_quick_screen(erik_adm, None, "Reception", "Site North", ["adm-sara", "adm-nils", "adm-elin", "adm-amir", "adm-tove", "adm-karl"])
+    # The doors to the common areas, which every guest may open. Last, so that the made-up history above has only the others
+    repo.doors += [{"id": i, "name": f"{b} reception", "kind": "door", "zone": "Common areas", "place": f"Building {b}", "min_factors": 1, "max_offline_hours": 24, "status": "online"}
+                   for i, b in ((8, "A1"), (9, "B1"))]

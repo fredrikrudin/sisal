@@ -11,6 +11,8 @@
 !tools/site_requirements.txt
 !db/site_database.sql
 !db/site_offline_local.sql
+!db/site_admin.sql
+!db/site_visitors.sql
 !web/deploy/systemd/sisal-site.service
 !web/tests/
 !web/frontend/

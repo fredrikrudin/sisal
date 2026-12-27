@@ -113,9 +113,9 @@ Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The 
 6. `id06_data.sql`: ID06 information
 7. `data_access_rights.sql`: rights to the data itself (row-level security)
 8. `access_groups_and_site_sync.sql`: access groups, labels, blocks, site sync
-9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `quick_login.sql`, `backup.sql`, `release_integrity.sql`, `site_attach.sql`, `site_offline.sql`
+9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `quick_login.sql`, `backup.sql`, `release_integrity.sql`, `site_attach.sql`, `site_offline.sql`, `site_staff.sql`
 
-`site_database.sql` and then `site_offline_local.sql` run in each site's own database.
+`site_database.sql`, `site_offline_local.sql`, `site_admin.sql` and `site_visitors.sql` run in each site's own database, in that order.
 
 ## Getting started
 

@@ -1,7 +1,7 @@
 """The scripts themselves: complete, documented and safe to call. That they run at all is checked by the `templates` fixture."""
 from __future__ import annotations
 
-from conftest import DB, ORDER
+from conftest import DB, ORDER, SITE_ORDER
 
 # These only answer what the caller may do, and the row rules use them. A new one here needs a good reason
 ROW_RULES = {"me", "my_account", "my_scopes", "effective_data_roles", "may_at", "may_everywhere", "may_person", "may_see_right_at", "may_give",
@@ -11,7 +11,7 @@ SCRIPTS = {p.stem for p in DB.glob("*.sql")}
 
 def test_every_script_is_in_the_run_order():
     assert len(ORDER) == len(set(ORDER))
-    assert set(ORDER) == SCRIPTS - {"site_database", "site_offline_local"}          # each site's own database
+    assert set(ORDER) == SCRIPTS - set(SITE_ORDER)
 
 
 def test_every_script_has_a_document():
