@@ -15,7 +15,7 @@ All names, numbers and codes in the pictures are made up.
 The web demo shows all of this with sample data. The real database is not connected yet.
 
 - **ID cards:** order, approve, print and hand over, with an ID check. Standard and temporary cards, and a [driver permit](web/README.md#driver-permits) as a card of its own.
-- **Card checks:** anyone can scan the QR code to see if a card is active. Other systems ask through an [API](web/README.md#card-verification-api).
+- **Card checks:** anyone can scan the QR code to see if a card is active. Other systems ask through an [API](web/docs/API.md).
 - **Guests:** pre-registration by the host, a temporary card that ends with the visit, parking, and e-mail to guest and host. [Read more](web/README.md#guests).
 - **USB scanners** (Zebra, Symbol, Honeywell): scan to check or reissue a card, to compare a passport or driving licence used as ID, and, as an option, to check guests in and out. [Read more](web/README.md#scanning-with-a-usb-scanner).
 - **Pictures** for the card: taken with a USB camera at the desk, or imported. Reissue with the stored picture or a new one. [Read more](web/README.md#the-picture-on-the-card).
@@ -91,6 +91,10 @@ flowchart TB
 | [`tools/sisal_site.py`](tools/sisal_site.py) | The program on the server at each site. It fetches signed packages and keeps the site database up to date. [Read more](web/docs/SITE_SERVER.md) |
 | [`tools/sisal_release.py`](tools/sisal_release.py) | Builds, signs, checks and starts a release. [Read more](web/docs/RELEASES.md) |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
+
+### API and connections to other systems
+
+[The SISAL API](web/docs/API.md) describes how door systems, barriers, reception tablets and training systems call SISAL. [Connecting SISAL with other systems](web/docs/INTEGRATIONS.md) says how to do it step by step, which mail and log servers SISAL connects to, and what is not built, such as HR and sign-in with Entra ID.
 
 ### Security
 

@@ -58,6 +58,8 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/verify/v1/…` | both | `verify_client` | Systems with a key |
 | `/api/verify/v1/guests`, `/vehicle` | both | `guest_client` | Systems whose key has the scope `guests` |
 
+Every address, with what it takes, is in [API_INTERNAL.md](API_INTERNAL.md). The ones for other systems are described in [API.md](API.md).
+
 ### Session stages
 
 `anon` → `mfa` (password accepted) → `full` (second factor accepted). An enrolment code gives `enroll` instead, which can only register one sign-in method. Only `full` opens a view. The token is replaced at every step.
@@ -140,10 +142,12 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 **A new admin function**
 
 1. Write the rule as a method on `DemoRepo`. Raise errors as above, and log the change.
-2. Add the endpoint in `views/admin.py` with the right dependency, and a pydantic model with limits on every field.
+2. Add the endpoint in `views/admin.py` with the right dependency, and a pydantic model with limits on every field. Then run `python docs/list-api.py`, which writes [the list of addresses](API_INTERNAL.md).
 3. Add the page or button in `frontend/src/admin/`, and the route in `admin/main.tsx`.
 4. Test the rule and who may not use it in `tests/test_security.py`.
 5. Make the same change in `db/`, with its `.md` and a test in `db/tests/`.
+
+**A new address for other systems, or a system that SISAL calls:** see [INTEGRATIONS.md](INTEGRATIONS.md#for-developers).
 
 **A new setting in the security policy:** the default in `DemoRepo.__init__`, the limit in `update_policy()`, the field in `PolicyIn` (`views/settings.py`), and the switch or number in `SecurityPolicy` (`admin/settings-pages.tsx`).
 

@@ -15,7 +15,7 @@ This is the web front end for SISAL (Secure Identity System Authentication and L
 | **Admin** | **Setup and settings** |
 | ![The admin overview](docs/screenshots/11-admin-dashboard.png) | ![Places and zones](docs/screenshots/14-settings-places.png) |
 
-Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on Uvicorn → **PostgreSQL** over TLS 1.3 with client certificates. Kong OSS can be added later for partner APIs (see `deploy/kong/kong.yml`).
+Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on Uvicorn → **PostgreSQL** over TLS 1.3 with client certificates. Kong OSS can be added later for partner APIs ([a draft, not working yet](docs/INTEGRATIONS.md#from-outside-through-a-gateway)).
 
 ## Run the demo
 
@@ -508,6 +508,8 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 
 ## Card verification API
 
+> **All fields, answers, errors and limits are in [docs/API.md](docs/API.md).** How to connect a door system, a barrier, a training system or a mail server is in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
 There are two ways to check a card:
 
 - **People** scan the QR code with a phone. That opens the public scan page (`/scan/<code>`), described above. No key or sign-in is needed.
@@ -533,7 +535,7 @@ Content-Type: application/json
 - The printed card number is never accepted as input, because it is easy to guess.
 - `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
-- Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). nginx answers 404 for it on the public host. Never expose it on the open public site without a gateway.
+- Keep this API on the internal network (the admin host) or behind [a gateway](docs/INTEGRATIONS.md#from-outside-through-a-gateway). nginx answers 404 for it on the public host. Never expose it on the open public site without a gateway.
 - A key can be limited to some sites. It then knows only the doors, guests and people of those sites. Whether a card is active is the same everywhere, except that someone who is blocked at all of the key's sites gets `"active": false`.
 - Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope and works for Site North.
 
@@ -684,7 +686,7 @@ The ticket helps the desk find the visit. It opens no doors. At the desk the e-m
 
 ### API for guests and vehicles
 
-The key needs the scope **guests** (Settings > Cards and sign-in). Give it to few systems, because the guest list holds names and phone numbers.
+The whole description is in [docs/API.md](docs/API.md#guests). The key needs the scope **guests** (Settings > Cards and sign-in). Give it to few systems, because the guest list holds names and phone numbers.
 
 ```
 GET /api/verify/v1/guests?site=Site%20North        (site is optional)
