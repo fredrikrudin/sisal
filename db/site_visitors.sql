@@ -62,7 +62,8 @@ END $$;
 -- p_informed: staff showed the visitor how their details are used, looked at an ID document, and the visitor agreed
 CREATE FUNCTION register_visit(p_by uuid, p_card uuid, p_name text, p_host text, p_informed boolean) RETURNS uuid LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE s staff := need_visit_staff(p_by); k visitor_card; v visit; two boolean := (SELECT second FROM visitor_rule); t timestamptz := clock_timestamp();
+DECLARE s staff := need_visit_staff(p_by); k visitor_card; v visit; two boolean := (SELECT second FROM visitor_rule);
+  t timestamptz := clock_timestamp();                 -- read once: two readings differ, and then the visit is longer than 12 hours
 BEGIN
   SELECT * INTO k FROM visitor_card WHERE card_ref = p_card FOR UPDATE;
   IF k.card_ref IS NULL THEN RAISE EXCEPTION 'That is not one of the visitor cards of this site'; END IF;
