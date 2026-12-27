@@ -85,7 +85,8 @@ def what(r: APIRoute) -> str:
     """The docstring on one line. A path in front, as in verify.py, is left out."""
     text = " ".join((r.endpoint.__doc__ or "").split())
     text = re.sub(r"^(GET|POST|DELETE) /api\S*, (?:optionally \S+ ?[^:]*: ?|)", "", text)
-    return (text[:1].upper() + text[1:]).replace("|", "\\|").replace("<", "&lt;")
+    text = "`".join(t if i % 2 else t.replace("<", "&lt;") for i, t in enumerate(text.split("`")))      # code is shown as it is
+    return (text[:1].upper() + text[1:]).replace("|", "\\|")
 
 
 def table(rows, who: dict) -> list[str]:

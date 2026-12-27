@@ -117,7 +117,7 @@ Admin host. Everyone is limited to their own sites. Code: [`sisal_web/views/admi
 | `POST /api/admin/requests/{qid}` | `approve` | Admin or issuer | Approve or deny an access request. |
 | `GET /api/admin/log` | `category`? (query), `problems`? (query), `q`? (query), `before`? (query) | Admin, not issuer | The security log, newest first, 200 entries at a time, and the latest 200 personnummer readings, as far as they concern the admin's sites. problems: only what failed or was refused. before: the entries older than this number. |
 | `GET /api/admin/log/status` |  | Admin, not issuer | Is the log whole, how long is it kept, and does the copy on the other server work? |
-| `GET /api/admin/log/export` |  | Setup admin of every site | The whole log as a file, one JSON object per line. `python -m sisal_web.seclog &lt;file>` checks it anywhere. |
+| `GET /api/admin/log/export` |  | Setup admin of every site | The whole log as a file, one JSON object per line. `python -m sisal_web.seclog <file>` checks it anywhere. |
 | `GET /api/admin/people/{pid}/photos` |  | Admin or issuer | The person's stored picture, and a new one that waits for approval. may_take: may this admin take a new one? Logged. |
 | `GET /api/admin/photos` |  | Admin or issuer | New pictures that no ordered card brings along for approval, each with the stored one to compare with. |
 | `POST /api/admin/photos` | `person_id`, `image`, `source`, `card_id`? | Admin or issuer | Store a picture that the desk has said yes to. The rules are in DemoRepo.add_photo(). |
