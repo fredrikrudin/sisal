@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from .api_keys import ApiKeyRules
 from .emergency import EmergencyRules
 from . import consent, passport, photos
 from .backups import BackupRules
@@ -207,8 +208,8 @@ class Enrolment:
 
 @dataclass
 class VerifyClient:
-    """A system allowed to verify cards: a door controller, a reception tablet, a partner gate.
-    Only the SHA-256 of its key is kept. Scope 'reason' also returns why a card is not active."""
+    """A system with an API key: a door controller, a reception tablet, a partner gate. scopes are its access rights, see
+    api_keys.SCOPES. Only the SHA-256 of its key is kept."""
     id: int
     name: str
     key_hash: bytes
@@ -217,8 +218,23 @@ class VerifyClient:
     created_at: datetime = field(default_factory=now)
     revoked_at: datetime | None = None
     last_used: datetime | None = None
-    checks: int = 0
+    checks: int = 0                   # calls that were let in
     sites: list[str] | None = None    # the sites it works for; None = every site
+    valid_to: date | None = None      # the last day; None = until it is revoked
+    holder_id: int | None = None      # who looks after it (api_keys.KeyHolder); None = the admins
+    reissued_at: datetime | None = None
+    old_hash: bytes | None = None     # the key before the latest reissue, which works until old_until
+    old_until: datetime | None = None
+
+    @property
+    def in_use(self) -> bool:
+        """Neither revoked nor past its last day."""
+        return self.revoked_at is None and (self.valid_to is None or self.valid_to >= today())
+
+    @property
+    def status(self) -> str:
+        """active, expired or revoked."""
+        return "revoked" if self.revoked_at else "active" if self.in_use else "expired"
 
 
 @dataclass
@@ -347,7 +363,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, EmergencyRules, SiteAlarm, SiteOffline, SiteLink):
+class DemoRepo(ApiKeyRules, SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, EmergencyRules, SiteAlarm, SiteOffline, SiteLink):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -400,6 +416,7 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
         self.init_site_offline()
         self.init_site_visits()
         self.init_site_alarm()
+        self.init_api_keys()
         self.emergency_sessions: list[dict] = []
         self.own_directory = {"tenant_id": None, "ad_domain": None}   # the own company; employees inherit it
         self.mail_log: list[dict] = []      # sent e-mail: time, kind, site, outcome. Never who, to whom or what it said
@@ -897,19 +914,23 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
         import hashlib
         return hashlib.sha256(b"sisal-verify:" + key.encode()).digest()
 
-    def add_verify_client(self, name: str, scopes: list[str], by: str, key: str | None = None,
-                          sites: list[str] | None = None) -> tuple[VerifyClient, str]:
-        """Register a system that may verify cards, for some sites or for all of them. Returns it with its key, which cannot be shown again."""
+    def add_verify_client(self, name: str, scopes: list[str], by: str, key: str | None = None, sites: list[str] | None = None,
+                          holder_id: int | None = None, valid_to: date | None = None) -> tuple[VerifyClient, str]:
+        """Register a system that may use the API, for some sites or for all of them. Returns it with its key, which cannot be shown again.
+        The caller has checked the rights with check_key_rights()."""
         key = key or "svk_" + secrets.token_urlsafe(32)
-        vc = VerifyClient(self.next_id(), name, self._key_hash(key), sorted(set(scopes) | {"verify"}), by, sites=sites)
+        vc = VerifyClient(self.next_id(), name, self._key_hash(key), scopes, by, sites=sites, holder_id=holder_id, valid_to=valid_to)
         self.verify_clients.append(vc)
-        self.log(by, "verification client added", f"{name} ({', '.join(vc.scopes)}), {', '.join(sites) if sites else 'every site'}", site=self._one(sites))
+        if holder_id is None:                         # otherwise the holder did it, and _accept() says so
+            self.log(by, "API key added", self._key_text(vc), site=self._one(sites))
         return vc, key
 
     def verify_client(self, key: str) -> VerifyClient | None:
-        """The system that owns this key, or None if it is unknown or revoked."""
+        """The system that owns this key, or None if it is unknown, revoked or past its last day. An old key works for as long as was
+        chosen when it was replaced."""
         h = self._key_hash(key)
-        return next((v for v in self.verify_clients if v.revoked_at is None and secrets.compare_digest(v.key_hash, h)), None)
+        return next((v for v in self.verify_clients if v.in_use and (secrets.compare_digest(v.key_hash, h)
+                     or (v.old_hash is not None and v.old_until > now() and secrets.compare_digest(v.old_hash, h)))), None)
 
     def verify_card(self, client: VerifyClient, qr: str | None, credential: str | None, door_id: int | None) -> dict:
         """The answer for POST /api/verify/v1/card. Give qr or credential, and optionally a door.
@@ -921,7 +942,6 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
         if result == "ok" and self.shut_out(c.person_id, client.sites):
             result = "blocked"
         ok = result == "ok"
-        client.last_used, client.checks = now(), client.checks + 1
         self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now(), "client": client.name})
         out = {"active": ok, "card_no": c.card_no if c else None, "checked_at": now().isoformat()}
         if "reason" in client.scopes:
@@ -2411,7 +2431,6 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
     # ---- guests and vehicles, for other systems (views/verify.py)
     def visits_open(self, client: VerifyClient, site: str | None) -> list[Visit]:
         """Every visit that has not ended, at one site or at all the sites that the system works for."""
-        client.last_used, client.checks = now(), client.checks + 1
         return [v for v in self.visits if not v.ended_at and site in (None, v.site) and (client.sites is None or v.site in client.sites)]
 
     def find_vehicle(self, client: VerifyClient, plate: str, site: str | None) -> Visit | None:

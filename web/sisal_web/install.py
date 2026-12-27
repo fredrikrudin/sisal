@@ -210,6 +210,11 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
     c.append(_check("mtls", "Network", "Client certificate on the admin host", PASS if s.require_admin_client_cert else WARN,
                     "Required" if s.require_admin_client_cert else "Not required",
                     "" if s.require_admin_client_cert else "Set SISAL_REQUIRE_ADMIN_CLIENT_CERT=1 and verify certificates in nginx"))
+    if s.phone_host or s.require_admin_client_cert:
+        c.append(_check("phones", "Network", "Phones and quick login", INFO,
+                        f"Phones reach only the approval page, at {s.origin(s.phone_host)}, without a client certificate" if s.phone_host
+                        else "Each phone needs a client certificate to approve a quick login",
+                        "Open it only to the internal network" if s.phone_host else "Or set SISAL_PHONE_HOST"))
     odd = [p for p in s.trusted_proxies if p not in ("127.0.0.1", "::1")]
     c.append(_check("proxies", "Network", "Trusted proxies", WARN if odd else PASS,
                     ", ".join(s.trusted_proxies), "Only the nginx address should be trusted" if odd else ""))

@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import {
-  Archive, BellRing, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, Siren, UserRoundSearch } from "lucide-react"
+  Archive, BellRing, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, Siren, UserRoundSearch, KeyRound, MailPlus, Contact, Webhook } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -29,7 +29,8 @@ import { ScannerTest } from "./scanner-test"
 import { OrgAgreementsPage } from "./org-agreements"
 import { EmergencyPage, EmergencyStep } from "./emergency"
 import { PermitLevelsPage } from "./permits"
-import { QuickLogin, QuickPhone } from "./quick-login"
+import { QuickPhone } from "@/phone/approve"
+import { QuickLogin } from "./quick-login"
 import { QuickScreens } from "./quick-screens"
 import { SchedulePage, Schedules } from "./schedule"
 import { SecurityDashboard } from "./secdash"
@@ -40,6 +41,7 @@ import { OfflineVisits } from "./offline-visits"
 import { SiteAlarmPage } from "./site-alarm"
 import { SiteStatusPage } from "./site-status"
 import { DirectoriesPage } from "./directories-page"
+import { ApiInvitations, ApiKeys, ApiOverview, ApiPeople } from "./api-keys"
 import { AttachServerPage } from "./attach-server"
 import { BackupPage } from "./backup"
 import { BrandingPage } from "./branding-page"
@@ -54,7 +56,7 @@ const EVERY_SITE_ONLY = ["/settings/emergency", "/settings/branding", "/settings
 function App() {
   const { me } = useAuth()
   const choice = useSiteChoice()
-  // What a phone opens when it scans a code on a quick login screen. The phone itself is not signed in
+  // What a phone opens when it scans a code on a quick login screen, when it has no host of its own. The phone is not signed in
   const path = useLocation().pathname
   if (path === "/quick") return <QuickPhone />
   if (!me) return <Loading />
@@ -94,7 +96,12 @@ function App() {
     ] },
   ]
   if (setup)
-    groups.push({ label: "Setup and settings", items: [
+    groups.push({ label: "API", items: [
+      { to: "/settings/api/overview", label: "API overview", icon: <Webhook /> },
+      { to: "/settings/api/keys", label: "API keys", icon: <KeyRound /> },
+      { to: "/settings/api/invitations", label: "Invitations", icon: <MailPlus /> },
+      { to: "/settings/api/people", label: "Key holders", icon: <Contact /> },
+    ] }, { label: "Setup and settings", items: [
       { to: "/settings/places", label: "Places and zones", icon: <Building2 /> },
       { to: "/settings/doors", label: "Doors", icon: <DoorClosed /> },
       { to: "/settings/groups", label: "Access groups", icon: <Layers /> },
@@ -148,6 +155,10 @@ function App() {
             <Route path="/settings/doors" element={<Doors />} />
             <Route path="/settings/groups" element={<Groups />} />
             <Route path="/settings/cards" element={<CardsAndLogins />} />
+            <Route path="/settings/api/overview" element={<ApiOverview />} />
+            <Route path="/settings/api/keys" element={<ApiKeys />} />
+            <Route path="/settings/api/invitations" element={<ApiInvitations />} />
+            <Route path="/settings/api/people" element={<ApiPeople />} />
             <Route path="/settings/branding" element={<BrandingPage />} />
             <Route path="/settings/directories" element={<DirectoriesPage />} />
             <Route path="/settings/permits" element={<PermitLevelsPage />} />

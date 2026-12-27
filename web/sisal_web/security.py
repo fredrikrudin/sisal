@@ -45,8 +45,11 @@ def headers(portal: str | None) -> dict[str, str]:
 PICTURES = {"/api/settings/branding/logo", "/api/admin/photos"}
 # For machines: no cookie, so the checks for browsers do not apply. The value is the largest request
 MACHINES = {"/api/verify/": 4096, "/api/site/": 65536}
-PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent")
+PUBLIC_PREFIXES = ("/api/user", "/api/customer", "/api/scan", "/api/consent", "/api/keys/")
 ADMIN_PREFIXES = ("/api/admin", "/api/settings")
+# All there is on the host for phones, which may be reached without a client certificate (config.phone_host). Add nothing that needs
+# or gives a session, and keep it the same as in deploy/nginx/sisal.conf
+PHONE_API = {("POST", "/api/auth/quick/open"), ("POST", "/api/auth/quick/approve"), ("GET", "/api/branding"), ("GET", "/api/branding/logo/web.png")}
 ADMIN_ONLY = (*ADMIN_PREFIXES, "/api/site/")
 # Look-ups of protected data that go in the security log. The repo itself logs shown personnummer, identity checks and
 # staff scans.
@@ -55,7 +58,7 @@ READS = {
     "/api/admin/people": "people listed", SEARCH: "people searched", "/api/admin/people/{pid}": "person opened", "/api/admin/cards/{card_id}": "card opened", "/api/admin/cards/{card_id}/consent": "consent opened",
     "/api/admin/people/{pid}/photos": "pictures opened", "/api/admin/photos": "pictures to review opened",
     "/api/admin/cards": "card queue opened", "/api/admin/requests": "access requests opened",
-    "/api/admin/guests": "guests opened", "/api/admin/schedules/{schedule_id}": "issuing schedule opened", "/api/admin/security-reports": "security reports opened", "/api/admin/log": "log opened",
+    "/api/settings/api-keys": "API keys and their holders opened", "/api/admin/guests": "guests opened", "/api/admin/schedules/{schedule_id}": "issuing schedule opened", "/api/admin/security-reports": "security reports opened", "/api/admin/log": "log opened",
     "/api/verify/v1/guests": "guests read by a system", "/api/verify/v1/vehicle": "vehicle looked up by a system",
 }
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
@@ -75,9 +78,14 @@ def client_ip(request: Request, s: Settings) -> str:
 
 
 def portal_of(request: Request, s: Settings) -> str | None:
-    """'public' or 'admin' from the Host header, or None for an unknown host."""
+    """'public', 'admin' or 'phone' from the Host header, or None for an unknown host."""
     host = (request.headers.get("host") or "").split(":")[0].lower()
-    return {s.public_host: "public", s.admin_host: "admin"}.get(host)
+    return {s.phone_host or "": "phone", s.public_host: "public", s.admin_host: "admin"}.get(host) if host else None
+
+
+def on_phone_host(method: str, path: str) -> bool:
+    """Is this one of the few things on the host for phones? nginx serves the page and the assets in production."""
+    return (method, path) in PHONE_API or (method == "GET" and (path in ("/quick", "/favicon.svg") or path.startswith("/assets/")))
 
 
 def _deny(status: int, msg: str) -> Response:
@@ -175,6 +183,8 @@ class EdgeMiddleware(BaseHTTPMiddleware):
         if portal == "public" and path.startswith(ADMIN_ONLY):
             return _deny(404, "Not found")
         if portal == "admin" and path.startswith(PUBLIC_PREFIXES):
+            return _deny(404, "Not found")
+        if portal == "phone" and not on_phone_host(request.method, path):
             return _deny(404, "Not found")
         if portal == "admin" and s.require_admin_client_cert:
             peer = request.client.host if request.client else ""

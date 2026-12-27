@@ -44,7 +44,7 @@ JSON back                     repo errors become HTTP codes in the view
 |---|---|---|---|
 | `/api/auth/…` | both | `current`, `any_full_caller`, `fresh_or_enroll` | Depends on the stage of the session |
 | `/api/auth/quick/codes`, `/poll` | admin | the cookie of a connected computer | A quick login screen, before anyone has signed in |
-| `/api/auth/quick/open`, `/approve` | admin | the code | A phone that scanned a code |
+| `/api/auth/quick/open`, `/approve` | phone, or admin without `SISAL_PHONE_HOST` | the code | A phone that scanned a code |
 | `/api/user/…` | public | `user_caller` | Card holders, own data only |
 | `/api/customer/…` | public | `customer_caller` | Partner companies, own company only |
 | `/api/scan/…` | public | none | Anyone with the QR code |
@@ -55,8 +55,11 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/settings/site-servers/…` | admin | `settings_caller`, and the repo asks for every site | Attaching a site server. Starting and approving need a fresh passkey |
 | `/api/site/v1/…` | admin | the signature of the message | The program on a site server |
 | `/api/branding` | both | none | Anyone: the sign-in page shows the logo |
-| `/api/verify/v1/…` | both | `verify_client` | Systems with a key |
-| `/api/verify/v1/guests`, `/vehicle` | both | `guest_client` | Systems whose key has the scope `guests` |
+| `/api/keys/open/…` | public | none, or the invitation link | Sign-up and sign-in for holders of API keys |
+| `/api/keys/…` | public | `holder_caller`, `fresh_holder` | Holders of API keys, own keys only |
+| `/api/verify/v1/…` | both | `verify_client` | Systems with a key. Each address asks for its own right: `card_client`, `vehicle_client`, `guest_client`, or in the endpoint |
+
+Every address, with what it takes, is in [API_INTERNAL.md](API_INTERNAL.md). The ones for other systems are described in [API.md](API.md).
 
 ### Session stages
 
@@ -84,6 +87,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
 | `site_alarm.py` | `SiteAlarm`, part of `DemoRepo`: the option to get the alarms about sites by e-mail, who gets them, and what waits to be sent. `mailer.py` makes the mail |
 | `site_offline.py` | `SiteOffline`, part of `DemoRepo`, in front of `SiteLink`: the state of each site server, the alarms, stopped cards that a site does not know about, and coming back |
+| `api_keys.py` | `ApiKeyRules`, part of `DemoRepo`: API keys with their access rights, invitations, and the people outside who look after keys |
 | `schedule.py` | `ScheduleRules`, part of `DemoRepo`: the issuing schedule, its bookings and when an invitation may be sent |
 | `seed.py` | Sample data and the demo accounts |
 | `crypto.py` | Field encryption and blind index, compatible with `tools/sisal_keys.py` |
@@ -125,7 +129,9 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Consent** is saved on the card with `answer_consent()`, and `consent_missing()` decides whether the card can be handed over. `consent_required()` says which parts must be ticked. An optional part without a tick is saved as `unticked`: never show or count it as a yes, nor as a refusal. Never change an earlier answer. What counts as a yes in an e-mail is decided only in `read_answer()` in `replies.py`: when in doubt, it is not a yes.
 - **The organisation's agreement** is looked up live with `org_agreement(org_of(person_id))`. Never copy it to a person, and never let it stand for their consent.
 - **Quick login screens:** ask `quick_people()` every time, never the stored list, so that a right that ends counts at once. The code never signs anyone in without `proven_by_passkey()`.
+- **The host for phones** has no client certificate, so it has only what is listed in `PHONE_API` in `security.py`, and the same in `deploy/nginx/sisal.conf`. A test fails if any other address answers there. Never add something that needs or gives a session.
 - **The emergency account** signs in only through `_emergency_key()` in `auth.py`, with both keys of a pair. A new way to sign in, or to add a sign-in method, must refuse `admin_kind == "emergency"`. When you count the admins who can look after the system, leave it out.
+- **Holders of API keys** are not accounts. They have their own cookie and session store (`app.state.key_sessions`), so a holder can never open another view. A new access right goes in `SCOPES` in `api_keys.py`, in `shared/api-keys.tsx`, in `valid_key_scopes()` in `db/api_keys.sql` and in [API.md](API.md#keys-and-rights), and needs a dependency in `views/verify.py`. Never return a key from an admin address when it has a holder.
 - **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
@@ -141,10 +147,12 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 **A new admin function**
 
 1. Write the rule as a method on `DemoRepo`. Raise errors as above, and log the change.
-2. Add the endpoint in `views/admin.py` with the right dependency, and a pydantic model with limits on every field.
+2. Add the endpoint in `views/admin.py` with the right dependency, and a pydantic model with limits on every field. Then run `python docs/list-api.py`, which writes [the list of addresses](API_INTERNAL.md).
 3. Add the page or button in `frontend/src/admin/`, and the route in `admin/main.tsx`.
 4. Test the rule and who may not use it in `tests/test_security.py`.
 5. Make the same change in `db/`, with its `.md` and a test in `db/tests/`.
+
+**A new address for other systems, or a system that SISAL calls:** see [INTEGRATIONS.md](INTEGRATIONS.md#for-developers).
 
 **A new setting in the security policy:** the default in `DemoRepo.__init__`, the limit in `update_policy()`, the field in `PolicyIn` (`views/settings.py`), and the switch or number in `SecurityPolicy` (`admin/settings-pages.tsx`).
 

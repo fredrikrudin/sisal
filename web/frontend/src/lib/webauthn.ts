@@ -6,7 +6,7 @@
  *  prevent. So the server does the same check whatever device the passkey is on. */
 
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
-import { api, setCsrf } from "./api"
+import { api, setCsrf, setKeyCsrf } from "./api"
 
 /** The options from the server. With byQr the browser is asked to go straight to the QR code for a phone. It is a hint: a
  *  browser that does not know it shows its ordinary choice, where the phone is one of the lines. */
@@ -49,6 +49,13 @@ export async function approveQuick(code: string, options: string) {
   return api.post<{ ok: boolean }>("/api/auth/quick/approve", { code, credential })
 }
 
+/** A cancelled or timed-out passkey prompt gets a plain message; other errors keep their own. */
+export function passkeyError(e: unknown) {
+  const err = e as Error
+  if (err.name === "NotAllowedError") return "The passkey request was cancelled or timed out."
+  return err.message
+}
+
 /** One of the two keys of a new pair for the emergency account. person_id is needed for the first pair only. */
 export async function registerEmergencyKey(place: string, second: boolean, personId?: number) {
   const { options } = await api.post<{ options: string }>("/api/settings/emergency/pair/options", { second, person_id: personId })
@@ -61,4 +68,22 @@ export async function testEmergencyKey() {
   const { options } = await api.post<{ options: string }>("/api/settings/emergency/test/options")
   const credential = await startAuthentication({ optionsJSON: parse(options) })
   return api.post<{ number: number; name: string; place: string }>("/api/settings/emergency/test/verify", { credential })
+}
+
+/** Use an invitation to an API key: registers the passkey and signs in. key is shown only now, and null for a new passkey. */
+export async function signUpForKey(link: string) {
+  const { options, csrf } = await api.post<{ options: string; csrf: string }>("/api/keys/open/sign-up/options", { link })
+  setKeyCsrf(csrf)
+  const credential = await startRegistration({ optionsJSON: parse(options) })
+  const r = await api.post<{ csrf: string; id: number | null; key: string | null }>("/api/keys/open/sign-up/verify", { link, credential })
+  setKeyCsrf(r.csrf)
+  return r
+}
+
+/** Sign in as a holder of API keys, also to prove again who it is before a new key. */
+export async function signInForKeys() {
+  const { options, csrf } = await api.post<{ options: string; csrf: string }>("/api/keys/open/sign-in/options")
+  setKeyCsrf(csrf)
+  const credential = await startAuthentication({ optionsJSON: parse(options) })
+  setKeyCsrf((await api.post<{ csrf: string }>("/api/keys/open/sign-in/verify", { credential })).csrf)
 }

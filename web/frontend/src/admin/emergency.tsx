@@ -14,9 +14,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
-import { registerEmergencyKey, testEmergencyKey } from "@/lib/webauthn"
+import { passkeyError, registerEmergencyKey, testEmergencyKey } from "@/lib/webauthn"
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
-import { passkeyError } from "@/shared/login"
 import { useFresh } from "./backup"
 import { Field, FormDialog } from "./sites"
 

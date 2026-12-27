@@ -115,10 +115,11 @@ def p_pnr(r, acc):
 
 
 def p_keys(r, acc):
-    """Active keys for the verification API, and those not used for 30 days."""
-    act = [v for v in r.verify_clients if not v.revoked_at and r.covers(acc, v.sites)]
-    stale = [v for v in act if not v.last_used or v.last_used < now() - timedelta(days=30)]
-    return {"active": len(act), "unused_30d": [v.name for v in stale]}
+    """API keys in use, those not used for 30 days, those that end within 30 days, and invitations nobody has answered."""
+    act = [v for v in r.keys_for(acc) if v.in_use]
+    stale = [v for v in act if (v.last_used or v.created_at) < now() - timedelta(days=30)]
+    return {"active": len(act), "unused_30d": [v.name for v in stale], "ends_30d": [v.name for v in act if v.valid_to and v.valid_to <= (now() + timedelta(days=30)).date()],
+            "invited": sum(r.invite_status(i) == "waiting" for i in r.invites_for(acc))}
 
 
 def p_install(r, acc, settings=None, log_copy=None, guard=None):
@@ -170,8 +171,8 @@ PANELS = {
                   "description": "Break-glass admin sessions nobody has reviewed"},
     "pnr":       {"title": "Personnummer reads, 7 days", "roles": {"setup"}, "fn": p_pnr,
                   "description": "Who read full personnummer, and why"},
-    "keys":      {"title": "Card verification keys", "roles": {"setup"}, "fn": p_keys,
-                  "description": "Active keys, and keys not used for 30 days"},
+    "keys":      {"title": "API keys", "roles": {"setup"}, "fn": p_keys,
+                  "description": "In use, not used for 30 days, and soon ending"},
     "install":   {"title": "Installation check", "roles": {"setup"}, "org": True, "fn": p_install,
                   "description": "Warnings and failures (no live connections)"},
 }

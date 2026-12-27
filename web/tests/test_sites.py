@@ -114,7 +114,7 @@ def test_security_dashboard_per_site(app, erik, maja):
     d = maja.get("/api/admin/secdash").json()
     assert {"emergency", "install"}.isdisjoint({p["id"] for p in d["available"]}) and d["role_defaults"] is None
     assert [x["username"] for x in d["panels"]["locked"]["locked"]] == ["omar"]
-    assert d["panels"]["keys"] == {"active": 0, "unused_30d": []}
+    assert d["panels"]["keys"] == {"active": 0, "unused_30d": [], "ends_30d": [], "invited": 0}
     assert {x["door"] for x in d["panels"]["denied"]["doors"]} <= {"B1 turnstile"}
     assert maja.post("/api/admin/secdash/prefs", {"panels": ["install"]}).status_code == 403
     assert maja.post("/api/admin/secdash/defaults", {"role": "admin", "panels": []}).status_code == 403
@@ -453,14 +453,14 @@ def test_system_key_for_one_site(app, erik, maja):
     r.people[card.person_id].blocked_sites = ["Site North"]
     out = ask(1).json()
     assert not out["active"] and out["result"] == "blocked" and not out["door"]["allowed"]
-    assert maja.post("/api/settings/verify-clients", {"name": "Everywhere"}).status_code == 400
-    assert maja.post("/api/settings/verify-clients", {"name": "North", "sites": ["Site North"]}).status_code == 400
-    key = maja.post("/api/settings/verify-clients", {"name": "South gate", "sites": ["Site South"], "guests": True}).json()["key"]
-    assert [v["name"] for v in maja.get("/api/settings/verify-clients").json()] == ["South gate"]
+    assert maja.post("/api/settings/api-keys", {"name": "Everywhere", "scopes": ["verify"]}).status_code == 400
+    assert maja.post("/api/settings/api-keys", {"name": "North", "scopes": ["verify"], "sites": ["Site North"]}).status_code == 400
+    key = maja.post("/api/settings/api-keys", {"name": "South gate", "sites": ["Site South"], "scopes": ["guests"]}).json()["key"]
+    assert [v["name"] for v in maja.get("/api/settings/api-keys").json()["keys"]] == ["South gate"]
     assert c.get("/api/verify/v1/guests", headers={"Authorization": f"Bearer {key}"}).json()["guests"] == []
     assert len(c.get("/api/verify/v1/guests", headers={"Authorization": f"Bearer {DEMO_GUEST_KEY}"}).json()["guests"]) == 2
-    other = next(v["id"] for v in erik.get("/api/settings/verify-clients").json() if v["name"].startswith("Reception"))
-    assert maja.post(f"/api/settings/verify-clients/{other}/revoke").status_code == 404
+    other = next(v["id"] for v in erik.get("/api/settings/api-keys").json()["keys"] if v["name"].startswith("Reception"))
+    assert maja.post(f"/api/settings/api-keys/{other}/revoke").status_code == 404
 
 
 def test_consent_mailbox_is_for_admins_of_every_site(app, erik, maja):

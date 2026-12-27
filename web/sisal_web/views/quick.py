@@ -3,6 +3,8 @@
     /api/settings/quick-screens…   an admin with the setup right chooses who is on the screens and connects the computers
     /api/auth/quick/codes, /poll   called by the connected computer, with its cookie
     /api/auth/quick/open, /approve called by the phone that scanned a code. It has no session: the code says what it is about
+
+The phone uses the host in config.phone_host, which has nothing else and needs no client certificate. Without one it uses the admin host.
 """
 from __future__ import annotations
 
@@ -114,7 +116,7 @@ def codes(request: Request, response: Response):
         _, s = new_session(request, response, None, "anon")
     _cookie(response, request.cookies[SCREEN_COOKIE])            # lasts as long as the screen is in use
     parked = {p.account_id for p in st.sessions.parked(s.group)}
-    base = st.settings.origin(st.settings.admin_host)
+    base = st.settings.origin(st.settings.phone_host or st.settings.admin_host)
     people = []
     for a in st.repo.quick_people(screen):
         link = f"{base}/quick#{st.quick.add(QuickCode(screen, screen.token_hash, a.id, s))}" if a.passkeys else None
@@ -153,7 +155,7 @@ class ApproveIn(CodeIn):
 def _scanned(request: Request, code: str) -> tuple[QuickCode, object]:
     """The code and its account, if both still count."""
     st = request.app.state
-    if request.state.portal != "admin":
+    if request.state.portal != ("phone" if st.settings.phone_host else "admin"):
         raise HTTPException(404, "Not found")
     if not st.scan_limiter.hit(f"quick:{request.state.ip}"):
         raise HTTPException(429, "Too many tries. Wait a minute")

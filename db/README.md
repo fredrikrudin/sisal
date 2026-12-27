@@ -11,8 +11,8 @@ flowchart LR
   user["Customer and user views"] -- app_user --> central
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
-  api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 37")]
+  api["API for other systems"] -- app_api --> central
+  central[("Central database<br/>scripts 1 to 38")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -84,6 +84,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 35 | [site_offline](site_offline.md) | Sites without contact: states, alarms, stopped cards they do not know about, coming back |
 | 36 | [site_staff](site_staff.md) | Tells each site who may sign in to its own admin site, and the visitor cards for when it is offline |
 | 37 | [site_alarm](site_alarm.md) | Alarm by e-mail when a site is lost: an option, who gets it, and what waits to be sent |
+| 38 | [api_keys](api_keys.md) | API keys with access rights and sites, invitations, and the people outside who look after keys |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one: run first |
 | – | [site_offline_local](site_offline_local.md) | **Each site's own database**, second: pauses, when doors stop, the clock |
 | – | [site_admin](site_admin.md) | **Each site's own database**, third: who may sign in to the site's own admin site, and what they may stop |
@@ -152,7 +153,7 @@ It must also have the trigger function `stamp_row()`, which fills in the common 
 | `app_sync` | Sync to the sites, nightly jobs | [data_access_rights](data_access_rights.md) |
 | `app_scan` | The public scan page | [card_scan](card_scan.md) |
 | `app_backup` | The program that makes the encrypted backups. Reads every table | [backup](backup.md) |
-| `app_api` | Other systems that ask about guests and vehicles | [guests](guests.md) |
+| `app_api` | Other systems that ask about guests and vehicles, and what their keys may do | [guests](guests.md), [api_keys](api_keys.md) |
 | `site_web` | The admin site of a site. Only in the **site's own** database: reads, and calls functions | [site_admin](site_admin.md) |
 
 ## Objects that later scripts replace

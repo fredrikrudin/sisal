@@ -31,6 +31,9 @@ expect 200 admin.localhost /
 expect 401 localhost       /api/user/overview
 expect 404 localhost       /api/admin/people
 expect 404 admin.localhost /api/user/overview
+expect 200 phone.admin.localhost /quick
+expect 404 phone.admin.localhost /
+expect 404 phone.admin.localhost /api/admin/people
 expect 421 sisal.example   /
 
 public=$(curl -fs -H 'Host: localhost' "$url/")

@@ -15,7 +15,7 @@ This is the web front end for SISAL (Secure Identity System Authentication and L
 | **Admin** | **Setup and settings** |
 | ![The admin overview](docs/screenshots/11-admin-dashboard.png) | ![Places and zones](docs/screenshots/14-settings-places.png) |
 
-Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on Uvicorn → **PostgreSQL** over TLS 1.3 with client certificates. Kong OSS can be added later for partner APIs (see `deploy/kong/kong.yml`).
+Stack: **React + shadcn/ui** (Tailwind 4, Vite) → **nginx** → **FastAPI** on Uvicorn → **PostgreSQL** over TLS 1.3 with client certificates. Kong OSS can be added later for partner APIs ([a draft, not working yet](docs/INTEGRATIONS.md#from-outside-through-a-gateway)).
 
 ## Run the demo
 
@@ -191,12 +191,31 @@ The grid has three columns and two rows on an ordinary screen, and two columns o
 
 ![Settings for the quick login screens](docs/screenshots/149-quick-login-settings.png)
 
-- **What the phone needs:** a passkey for the admin site, and a way to reach the admin site. **In the production set-up nginx lets only devices with a client certificate reach it**, so the phone needs one too, for example from your device management, and the internal network or VPN. Without that, use **Other ways to sign in** and the browser's QR code: the phone then never opens the site.
+- **What the phone needs:** a passkey for the admin site, and the internal network or VPN. It needs no client certificate, see [below](#what-phones-can-reach). A phone that is not on the network can use **Other ways to sign in** and the browser's QR code: it then never opens the site.
 - **Only issuers** can be on a screen, never full admins. Someone whose right ends or who is blocked disappears at once.
 - **Only a connected computer** shows the names and gets codes. **Disconnect** it if it is moved or stolen. The connection signs nobody in.
 - **A code** works once, for one person, on the screen that shows it. It is replaced every minute, and lasts at most 90 seconds, or two minutes after the scan. The passkey is the proof: the code alone opens nothing.
 - **What it cannot do:** unlike the browser's own QR code, it does not prove that the phone is near the screen. Someone at the desk could send a picture of a code to an issuer and ask them to approve. The phone therefore shows which screen it is and says to approve only when standing in front of it. Tell the issuers.
 - A screen that nobody uses signs everybody out after the inactivity limit, as usual.
+
+#### What phones can reach
+
+The admin host lets in only devices with a client certificate. The approval page therefore has **a host name of its own**, such as `phone.admin.sisal.example.com`, and the admin host stays as closed as before: in production SISAL does not start unless `SISAL_REQUIRE_ADMIN_CLIENT_CERT=1`.
+
+```mermaid
+flowchart LR
+  phone["Phone on the internal network,<br/>no client certificate"] -- "scan, approve" --> p["phone.admin…<br/>only the approval page"]
+  phone -. refused .-> a["admin…<br/>everything else"]
+  pc["Computer with a<br/>client certificate"] --> a
+  p --> app["SISAL"]
+  a --> app
+```
+
+- **Only this is there:** the page `/quick`, its files, the company logo, and the two calls that read a code and approve it. Everything else answers 404, in nginx and once more in the app. Nobody can sign in there, and it gives no cookie.
+- **The passkey is the same one**, since the name is under the admin host. An answer made on one of the two hosts does not count on the other.
+- **Set it up:** a DNS name under the admin host, a server certificate from a CA that the phones trust, the last server in [`sisal.conf`](deploy/nginx/sisal.conf), and `SISAL_PHONE_HOST` in the [app's environment](deploy/postgresql.md). Open it only to the network that the phones use.
+- **What it costs:** any device on that network can now reach this page. Without a code that is on a screen right now it learns only the company's name and logo. With one it learns the name of the issuer, the screen and the site.
+- **Leave it closed** by not setting `SISAL_PHONE_HOST`: the phones then use the admin host, and each needs a client certificate.
 
 Rules: `sisal_web/quick.py`, and [`db/quick_login.sql`](../db/quick_login.md) for the database. Demo: "Reception" at Site North has six issuers. Each needs a passkey first, with their enrolment code. A real phone cannot reach a demo on `localhost`, so this has been tested with a simulated phone, **not yet with a real one**. The same goes for the browser's QR code.
 
@@ -531,10 +550,12 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 
 ## Card verification API
 
+> **All fields, answers, errors and limits are in [docs/API.md](docs/API.md).** How to connect a door system, a barrier, a training system or a mail server is in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
 There are two ways to check a card:
 
 - **People** scan the QR code with a phone. That opens the public scan page (`/scan/<code>`), described above. No key or sign-in is needed.
-- **Systems** call the verification API. This covers door controllers, reception tablets and partner gates. Each system has its own key, which an admin with the setup right creates under **Setup and settings → Cards and sign-in → Systems that verify cards**. The key is shown once and only its hash is stored. It can be revoked at any time.
+- **Systems** call the verification API. This covers door controllers, reception tablets and partner gates. Each system has its own key, with its own rights and sites. See [API keys and invitations](#api-keys-and-invitations).
 
 ```
 POST /api/verify/v1/card
@@ -552,15 +573,58 @@ Content-Type: application/json
  "door": {"id": 2, "name": "Server room 102", "allowed": true, "factors_needed": 2}}
 ```
 
-- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `clearance` for a driver permit whose clearance has ended, `not_handed_over`, `unknown`).
+- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a key with the right **See the reason** also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `clearance` for a driver permit whose clearance has ended, `not_handed_over`, `unknown`).
 - The printed card number is never accepted as input, because it is easy to guess.
 - `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
-- Keep this API on the internal network (the admin host) or behind Kong (`deploy/kong/kong.yml`). nginx answers 404 for it on the public host. Never expose it on the open public site without a gateway.
+- Keep this API on the internal network (the admin host) or behind [a gateway](docs/INTEGRATIONS.md#from-outside-through-a-gateway). nginx answers 404 for it on the public host. Never expose it on the open public site without a gateway.
 - A key can be limited to some sites. It then knows only the doors, guests and people of those sites. Whether a card is active is the same everywhere, except that someone who is blocked at all of the key's sites gets `"active": false`.
-- Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope and works for Site North.
+- Demo key (demo only): `svk_demo-reception-tablet-2026`, which also sees why a card is not active, and works for Site North.
 
-![Systems that verify cards, with their rights](docs/screenshots/56-verify-clients.png)
+### API keys and invitations
+
+Everything about keys is in one place on the admin site: **Setup and settings > API**. It needs the setup right, and an admin of some sites sees and changes only what belongs to them.
+
+![The API overview: keys, invitations, access rights and sites](docs/screenshots/266-api-overview.png)
+
+| Page | For |
+|---|---|
+| **API overview** | How many keys work, which end soon, open invitations, and what the keys may do at each site |
+| **API keys** | Add, change, reissue and revoke |
+| **Invitations** | Invite somebody outside, send again, withdraw |
+| **Key holders** | Who has signed up. Send a link for a new passkey, or remove the person and all their keys |
+
+**Access rights.** A key can do only what is ticked: check cards, see why a card is not active, clear people for driver permits, look up guests' cars, or read guests. [What each one gives](docs/API.md#keys-and-rights).
+
+**Sites.** Every site, or one or more. Only an admin of every site can give a key for every site. Rights, sites and the last day can be changed later, and count at the next call.
+
+| Change rights and sites | All keys |
+|:---:|:---:|
+| ![Changing the rights, sites and last day of a key](docs/screenshots/267-api-change.png) | ![API keys](docs/screenshots/56-verify-clients.png) |
+
+**Inviting somebody.** There is no open form: only an invitation gives a key.
+
+1. The admin chooses the rights, the sites and how long the key lasts (1 to 730 days, usually 365), and types who it is for.
+2. SISAL mails a link that works once, for 7 days. Without a mail server the admin sees the link once, to hand over in another way.
+3. The person opens the link, registers a passkey, and sees the key once. The admin never sees it.
+4. On `https://<public host>/api-keys` they can later sign in, see their keys, get a new one or revoke.
+
+| Invite | Sign up | My API keys | Get a new key |
+|:---:|:---:|:---:|:---:|
+| ![Inviting somebody to a key](docs/screenshots/260-api-invite.png) | ![The sign-up page](docs/screenshots/262-api-sign-up.png) | ![The holder's own keys](docs/screenshots/264-api-my-keys.png) | ![Reissuing a key](docs/screenshots/263-api-reissue.png) |
+
+- **A new key** has the same rights, sites and last day. The holder chooses whether the old one stops at once, after 24 hours or after 7 days, and must have used the passkey in the last five minutes.
+- **The holder cannot** change rights, sites or the last day, and is not a user of SISAL.
+- **An invitation stops** if the admin who sent it loses the right to. Another admin can send it again.
+- **A lost passkey:** the admin sends a link that lasts 24 hours and replaces the older passkeys. The keys go on working. Call the person on a number you already know first: whoever has the link gets their keys.
+- **Personal data:** name and address are encrypted, and the log has only a number. They are deleted 90 days after the last key has ended, or at once with **Remove**. Invitations are deleted after 30 days.
+- A restore from a backup never brings back a revoked key, an old key or a removed person.
+
+| Invitations | Key holders |
+|:---:|:---:|
+| ![Invitations](docs/screenshots/265-api-invitations.png) | ![People with API keys](docs/screenshots/268-api-holders.png) |
+
+Code: `sisal_web/api_keys.py` and `views/api_keys.py`. Database: [`db/api_keys.sql`](../db/api_keys.md). The pictures are made by `docs/take-api-key-screenshots.mjs`, which also tests the whole way in a browser.
 
 ### Card types an issuer can issue
 
@@ -638,7 +702,7 @@ A driver permit is **its own card**, next to the ID card. It follows the agreed 
 
 ```
 POST /api/verify/v1/permit-clearance
-Authorization: Bearer svk_...            (a key with the driver permit scope, Settings > Cards and sign-in)
+Authorization: Bearer svk_...            (a key with the right Driver permit clearance, Settings > API)
 {"person": {"entra_object_id": "..."},   (or "ad_sid", or "system" + "external_id": a linked directory account)
  "owner": "site:Site North", "level": "B", "cleared": true, "valid_to": "2028-12-31"}
 ```
@@ -707,7 +771,7 @@ The ticket helps the desk find the visit. It opens no doors. At the desk the e-m
 
 ### API for guests and vehicles
 
-The key needs the scope **guests** (Settings > Cards and sign-in). Give it to few systems, because the guest list holds names and phone numbers.
+The whole description is in [docs/API.md](docs/API.md#guests). The key needs the right **Read guests** (Settings > API). Give it to few systems, because the guest list holds names and phone numbers. For cars only, **Look up vehicles** is enough.
 
 ```
 GET /api/verify/v1/guests?site=Site%20North        (site is optional)
@@ -941,7 +1005,7 @@ Administration > Security dashboard shows what needs attention as panels. **The 
 | Held cards, lost and stolen cards | own site | yes | yes |
 | Denied at doors (24 h), blocked people, locked and failing sign-ins, failed and refused from the security log (24 h), sign-in method changes | | yes | yes |
 | Pages and code, compared with the signed release | | yes, for every site | yes, for every site |
-| Emergency sign-ins to review, personnummer reads, card verification keys, installation check | | | yes |
+| Emergency sign-ins to review, personnummer reads, API keys, installation check | | | yes |
 
 **Each admin chooses** which of their panels to show and in what order ("Choose panels"). An admin with the setup right also sets the default for each role. A role never gets panels beyond its rights, and if someone's role changes, panels they may no longer see disappear at once.
 
@@ -993,6 +1057,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 
 **Separation**
 - The admin site gets its own host name, open only to the internal network, with a client certificate checked by nginx. The app does not start in production unless `SISAL_REQUIRE_ADMIN_CLIENT_CERT=1`, and then refuses admin calls that nginx has not checked. The admin and settings API returns 404 on the public host, and the other way round.
+- Phones reach one page without a client certificate, on a host of its own: the approval of a quick login ([what phones can reach](#what-phones-can-reach)).
 - The admin code is in a separate JavaScript bundle that the public site never serves.
 - The [emergency account](#emergency-account-break-the-glass) takes two security keys together, is confirmed by a second admin, and cannot change its own keys.
 - Admin accounts are separate from ordinary logins, as `admin_accounts.sql` requires. Nobody approves their own request, blocks themselves, confirms a right they gave or received, or reviews their own emergency use.
@@ -1032,8 +1097,8 @@ The [code guide](docs/CODE_GUIDE.md) explains how the parts work together and wh
 
 ```
 sisal_web/          FastAPI app: config, security, sessions, auth (MFA), crypto, db, repo, views/
-frontend/           React + shadcn/ui; index.html = public bundle, admin.html = admin bundle
-deploy/nginx/       nginx config for both hosts, headers and proxy snippets
+frontend/           React + shadcn/ui; index.html = public bundle, admin.html = admin bundle, phone.html = the page for phones
+deploy/nginx/       nginx config for the public, admin and phone hosts, headers and proxy snippets
 deploy/kong/        Kong OSS config, ready for a future partner API
 deploy/systemd/     hardened service unit, the backup of the database with its timer, and the service at a site
 deploy/postgresql.md TLS and pg_hba setup
