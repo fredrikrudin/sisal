@@ -589,12 +589,12 @@ Everything about keys is in one place on the admin site: **Setup and settings > 
 
 | Page | For |
 |---|---|
-| **API overview** | How many keys work, which end soon, open invitations, and what the keys may do at each site |
+| **API overview** | How many keys work, which end soon, who asks for access, and what the keys may do at each site. Open or close the registration |
 | **API keys** | Add, change, reissue and revoke |
 | **Invitations** | Invite somebody outside, send again, withdraw |
-| **Key holders** | Who has signed up. Send a link for a new passkey, or remove the person and all their keys |
+| **Key holders** | Who has signed up. Decide what their own keys may do, send a link for a new passkey, or remove the person and all their keys |
 
-**Access rights.** A key can do only what is ticked: check cards, see why a card is not active, clear people for driver permits, look up guests' cars, or read guests. [What each one gives](docs/API.md#keys-and-rights).
+**Access rights.** Every key can ask [if a card is active](docs/API.md#is-this-card-active), and gets only yes or no. Besides that, it can do only what is ticked: check cards, see why a card is not active, clear people for driver permits, look up guests' cars, or read guests. [What each one gives](docs/API.md#keys-and-rights).
 
 **Sites.** Every site, or one or more. Only an admin of every site can give a key for every site. Rights, sites and the last day can be changed later, and count at the next call.
 
@@ -602,7 +602,7 @@ Everything about keys is in one place on the admin site: **Setup and settings > 
 |:---:|:---:|
 | ![Changing the rights, sites and last day of a key](docs/screenshots/267-api-change.png) | ![API keys](docs/screenshots/56-verify-clients.png) |
 
-**Inviting somebody.** There is no open form: only an invitation gives a key.
+**Inviting somebody** gives them one key, with exactly the access that the admin chooses.
 
 1. The admin chooses the rights, the sites and how long the key lasts (1 to 730 days, usually 365), and types who it is for.
 2. SISAL mails a link that works once, for 7 days. Without a mail server the admin sees the link once, to hand over in another way.
@@ -624,7 +624,31 @@ Everything about keys is in one place on the admin site: **Setup and settings > 
 |:---:|:---:|
 | ![Invitations](docs/screenshots/265-api-invitations.png) | ![People with API keys](docs/screenshots/268-api-holders.png) |
 
-Code: `sisal_web/api_keys.py` and `views/api_keys.py`. Database: [`db/api_keys.sql`](../db/api_keys.md). The pictures are made by `docs/take-api-key-screenshots.mjs`, which also tests the whole way in a browser.
+### Registering without an invitation
+
+Anyone can get a key that only answers **is this card active, yes or no**:
+
+1. On `https://<public host>/api-keys`, choose **Register**, and write a name, a company and an e-mail address.
+2. Open the link in the mail. It works once, for 24 hours. Then register a passkey, which is used instead of a password.
+3. On **My API keys**, choose **New key**, copy it, and put it in the system. Revoke it on the same page.
+
+| Register | Make a key | My API keys |
+|:---:|:---:|:---:|
+| ![The registration page](docs/screenshots/269-api-register.png) | ![A new key, shown once](docs/screenshots/270-api-new-key.png) | ![My API keys, with how to use them](docs/screenshots/271-api-my-page.png) |
+
+**More than yes or no:** the person chooses **Ask for more** and writes why. An admin sees it on the API overview and the security dashboard, and answers under **Key holders** with rights, sites and a last day. It counts at once for every key that the person has made, and the person gets a mail. An admin of one site can give access there only.
+
+| Asking | Answering |
+|:---:|:---:|
+| ![Asking for more access](docs/screenshots/272-api-ask.png) | ![The admin decides](docs/screenshots/273-api-access.png) |
+
+- **SISAL checks the address, not who the person is.** Call the company on a number you already know before you give access.
+- A key lasts a year, and a person can have 10. An admin can revoke any of them, or remove the person.
+- **Closing the registration:** an admin of every site does it on the API overview. Keys that exist go on working.
+- The registration needs the default mail server (Settings > E-mail). In the demo without one, the link is shown on the page.
+- The page gives the same answer whether an address has an account or not, and sends at most one mail in ten minutes to each address.
+
+Code: `sisal_web/api_keys.py` and `views/api_keys.py`. Database: [`db/api_keys.sql`](../db/api_keys.md) and [`db/api_key_accounts.sql`](../db/api_key_accounts.md). The pictures are made by `docs/take-api-key-screenshots.mjs`, which also tests the whole way in a browser.
 
 ### Card types an issuer can issue
 

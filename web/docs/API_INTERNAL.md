@@ -81,11 +81,15 @@ Public host, with a cookie of its own. Own keys only. `/open/` is without sign-i
 | Address | Send | Who | What |
 |---|---|---|---|
 | `POST /api/keys/open/invitation` | `link` |  | What an invitation gives. Looking at it uses nothing up. |
+| `GET /api/keys/open/registration` |  |  | May people register by themselves? |
+| `POST /api/keys/open/register` | `name`, `email`, `company` |  | Register for API keys. A mail has the link that confirms the address. The answer is the same when the address already has an account. In the demo without a mail server, the link is in the answer. |
 | `POST /api/keys/open/sign-up/options` | `link` |  | Start registering the passkey for an invitation. |
 | `POST /api/keys/open/sign-up/verify` | `credential`, `link` |  | Use the invitation. The answer has the key, which is shown only now, and the holder is signed in. |
 | `POST /api/keys/open/sign-in/options` |  |  | Start a sign-in, or prove again who you are. |
 | `POST /api/keys/open/sign-in/verify` | `credential` |  | Finish it. A signature counter that does not go up may mean a copied passkey, so it is refused. |
-| `GET /api/keys/me` |  | Holder of API keys | Who I am, and my keys. |
+| `GET /api/keys/me` |  | Holder of API keys | Who I am, my keys, and what the keys that I make may do. |
+| `POST /api/keys/own` | `name` | Holder of API keys, fresh passkey | Make a key. It can ask if a card is active, and what an admin has let me do besides. It is shown only now. |
+| `POST /api/keys/ask` | `scopes`, `purpose` | Holder of API keys | Ask the admins for more access. A new question replaces the one before. |
 | `POST /api/keys/accept` | `link` | Holder of API keys, fresh passkey | Take one more key, from an invitation to somebody who has signed up before. The key is shown only now. |
 | `POST /api/keys/{key_id}/reissue` | `overlap` | Holder of API keys, fresh passkey | Get a new key in place of my old one. It is shown only now. |
 | `POST /api/keys/{key_id}/stop-old` |  | Holder of API keys | Stop the old key before its time, when the new one is in place. |
@@ -191,6 +195,8 @@ Admin host. A setup admin of some sites sees and changes only those. Code: [`sis
 | `POST /api/settings/api-keys/invitations` | `scopes`, `sites`?, `name`, `email`, `company`, `system`, `days`? | Setup admin | Invite somebody outside to sign up for a key and look after it. The mail has a link that works once, for a week. |
 | `POST /api/settings/api-keys/invitations/{invite_id}/renew` |  | Setup admin | Send an invitation again, with a new link. The old link stops working. |
 | `POST /api/settings/api-keys/invitations/{invite_id}/withdraw` |  | Setup admin | Take an invitation back. The link stops working at once. |
+| `POST /api/settings/api-keys/holders/{holder_id}/access` | `scopes`, `sites`?, `valid_to`? | Setup admin | Decide what the keys may do that a holder makes, and where. Without rights they only get yes or no. The holder gets a mail. |
+| `POST /api/settings/api-keys/registration` | `on` | Setup admin | Let people register by themselves, or stop it. Who has registered keeps their keys. For admins of every site. |
 | `POST /api/settings/api-keys/holders/{holder_id}/passkey` |  | Setup admin | Send a holder who has lost their passkey a link to register a new one. It works once, for a day. |
 | `POST /api/settings/api-keys/holders/{holder_id}/remove` |  | Setup admin | Revoke every key a person has, and delete their name, address and passkeys. |
 | `GET /api/settings/backup` |  | Setup admin of every site | Everything the page shows. Never a key. |
@@ -281,6 +287,7 @@ Described in [API.md](API.md). Code: [`sisal_web/views/verify.py`](../sisal_web/
 
 | Address | Send | Who | What |
 |---|---|---|---|
+| `POST /api/verify/v1/active` | `qr`?, `credential`? | Any key | Is this card active? The answer is only yes or no, also for a card that does not exist, and every key may ask. This is the only address here that nginx also serves on the public host. |
 | `POST /api/verify/v1/card` | `qr`?, `credential`?, `door`? | Key with `verify` | Check one card. See the module text for the answer. |
 | `POST /api/verify/v1/permit-clearance` | `person`, `owner`, `level`, `cleared`?, `valid_to`? | Key with `permit_clearance` | For a training system: the person passed (or lost) a driver permit level. Needs a key with the 'permit_clearance' scope. Logged as api:&lt;system name>. A lost level ends the permits that show it. |
 | `GET /api/verify/v1/guests` | `site`? (query) | Key with `guests` | Everyone who is here or expected, whom they visit and their vehicle. The status values are those of DemoRepo.visit_status(). |

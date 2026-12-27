@@ -1,4 +1,4 @@
-/** Takes the pictures of the API section and of the page for key holders (260 to 268) from a freshly started demo, as
+/** Takes the pictures of the API section and of the page for key holders (260 to 273) from a freshly started demo, as
  *  take-screenshots.mjs does for the rest. It is also a test of the whole flow in a real browser: it stops if a step does not work. */
 
 import { ADMIN, PUBLIC, browser, dialog, enrolAdmin, errors, open, shot, visitor } from "./screenshot-tools.mjs"
@@ -59,12 +59,12 @@ await button(kim, "Sign in with passkey").click()
 await kim.getByRole("heading", { name: "My API keys" }).waitFor()
 
 // The API section
-await invite("Lena Falk", "lena.falk@example.com", "Utbildarna AB", "Course system", ["Driver permit clearance"], "Site North")
+await invite("Lena Falk", "sofia.falk@example.com", "Utbildarna AB", "Course system", ["Driver permit clearance"], "Site North")
 await button(erik, "Done").click()
 await erik.getByText("Lena Falk").waitFor()
 await shot(erik, "265-api-invitations", { height: 620 })
 await open(erik, "/settings/api/overview", "API overview")
-await shot(erik, "266-api-overview", { height: 1120 })
+await shot(erik, "266-api-overview", { height: 1420 })
 await open(erik, "/settings/api/keys", "API keys")
 await erik.getByText("Barrier at the south gate").waitFor()
 await shot(erik, "56-verify-clients", { height: 700 })
@@ -75,7 +75,6 @@ await button(erik, "Save").click()
 await erik.getByText("Site North, Site South").waitFor()
 await open(erik, "/settings/api/people", "Key holders")
 await erik.getByText("kim.berg@example.com").waitFor()
-await shot(erik, "268-api-holders", { height: 460 })
 
 // Revoking stops the key at once
 await open(erik, "/settings/api/keys", "API keys")
@@ -85,6 +84,49 @@ await erik.getByText("revoked").waitFor()
 check(await status(second) === 401, "the key should have stopped")
 await kim.reload()
 await kim.getByText("revoked").waitFor()
+
+// Sofia registers without an invitation. The demo has no mail server, so the link is on the page
+const sofia = await visitor(PUBLIC)
+const active = async (key, qr) => (await fetch(`${PUBLIC}/api/verify/v1/active`, {
+  method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ qr }) }))
+await sofia.goto("/api-keys")
+await sofia.getByRole("link", { name: "Register" }).click()
+for (const [label, text] of [["Name", "Sofia Ek"], ["Company", "Ek Bevakning AB"], ["E-mail", "sofia.ek@example.com"]]) await sofia.getByLabel(label, { exact: true }).fill(text)
+await shot(sofia, "269-api-register", { height: 860 })
+await button(sofia, "Register").click()
+await sofia.getByRole("link", { name: "Confirm the address" }).click()
+await button(sofia, "Register passkey").click()
+await sofia.getByRole("heading", { name: "My API keys" }).waitFor()
+await button(sofia, "New key").click()
+await sofia.getByLabel("System that will use it").fill("Gate at the construction site")
+await button(sofia, "Create key").click()
+await dialog(sofia).getByText("Copy the key now").waitFor()
+const own = await dialog(sofia).locator("code").first().innerText()
+await shot(sofia, "270-api-new-key", { target: dialog(sofia) })
+await button(sofia, "I have saved it").click()
+const no = await active(own, "A".repeat(24))
+check(no.status === 200 && await no.text() === '{"active":false}' && await status(own) === 403, "a new key should get only yes or no")
+await shot(sofia, "271-api-my-page", { height: 1130 })
+await button(sofia, "Ask for more").click()
+await dialog(sofia).getByRole("checkbox", { name: /^Look up vehicles/ }).check()
+await dialog(sofia).getByLabel(/^What do you need it for/).fill("The barrier at the south gate should open for your guests.")
+await shot(sofia, "272-api-ask", { target: dialog(sofia) })
+await button(sofia, "Send").click()
+await sofia.getByText("You have asked for: Look up vehicles").waitFor()
+await open(erik, "/settings/api/people", "Key holders")
+await erik.getByRole("button", { name: "Access of Sofia Ek" }).click()
+await dialog(erik).getByRole("checkbox", { name: /^Look up vehicles/ }).check()
+await dialog(erik).getByRole("checkbox", { name: "Site South" }).check()
+await shot(erik, "273-api-access", { target: dialog(erik), height: 1150 })
+await button(erik, "Give access").click()
+await dialog(erik).waitFor({ state: "detached" })
+check(await status(own) === 200, "the key should have the new right")
+await shot(erik, "268-api-holders", { height: 520 })
+await sofia.reload()
+await sofia.getByRole("button", { name: "Revoke" }).click()
+await button(sofia, "Revoke the key").click()
+await sofia.getByText("revoked").waitFor()
+check((await active(own, "A".repeat(24))).status === 401, "the key should have stopped")
 
 await browser.close()
 if (errors.length) { console.error(errors); process.exit(1) }

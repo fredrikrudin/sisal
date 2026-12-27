@@ -39,7 +39,7 @@ Keys and links are stored **only as SHA-256**, and no role can read even that. O
 | `vehicles` | Ask if a car belongs to a guest, without names |
 | `guests` | Read guests, with names and phone numbers. Also gives `vehicles` |
 
-`valid_key_scopes()` checks them. A key has at least one.
+`valid_key_scopes()` checks them. A key without any can still ask if a card is active, since [api_key_accounts](api_key_accounts.md).
 
 ## Functions for admins (`app_admin`)
 

@@ -3,7 +3,7 @@
 
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
-import { Ban, Contact, KeyRound, MailPlus, Pencil, Plus, RefreshCw, TriangleAlert } from "lucide-react"
+import { Ban, Contact, KeyRound, ListChecks, MailPlus, Pencil, Plus, RefreshCw, TriangleAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
-import { type ApiKey, Ends, NewKey, Overlap, RIGHTS, Rights, Secret, where } from "@/shared/api-keys"
+import { type ApiKey, Ends, NewKey, Overlap, RightBoxes, RIGHTS, Rights, Secret, where } from "@/shared/api-keys"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge } from "@/shared/bits"
 
 type Key = ApiKey & { created_by: string; holder: { id: number; name: string; company: string } | null }
@@ -20,10 +20,13 @@ type Invite = {
   id: number; kind: "key" | "passkey"; name: string; email: string; company: string; system: string; scopes: string[]; sites: string[] | null; days: number
   invited_by: string; created_at: string; expires_at: string; status: "waiting" | "used" | "withdrawn" | "expired" | "stopped"; mail: string | null
 }
-type Holder = { id: number; name: string; email: string; company: string; since: string; invited_by: string; last_seen: string; keys: number }
+type Holder = {
+  id: number; name: string; email: string; company: string; since: string; invited_by: string | null; last_seen: string; keys: number
+  scopes: string[]; sites: string[] | null; valid_to: string | null; wanted: string[]; purpose: string | null
+}
 type Data = {
   keys: Key[]; invitations: Invite[]; holders: Holder[]; scopes: string[]; every_site: boolean; sites: string[]; max_days: number
-  address: string; holder_page: string
+  address: string; holder_page: string; registration: boolean; can_mail: boolean
 }
 type What = { scopes: string[]; sites: string[] | null }
 
@@ -46,20 +49,12 @@ function useChange(reload: () => Promise<unknown>) {
 /** What a key may do and where: the same two questions for a new key, an invitation and a change. */
 function RightsForm({ data, value, onChange }: { data: Data; value: What; onChange: (v: What) => void }) {
   const { scopes, sites } = value
-  function toggle(s: string, on: boolean) {
-    const next = on ? [...scopes, s, ...(s === "reason" ? ["verify"] : [])] : scopes.filter((x) => x !== s && !(s === "verify" && x === "reason"))
-    onChange({ ...value, scopes: data.scopes.filter((x) => next.includes(x)) })
-  }
   return (
     <>
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Access rights</legend>
-        {data.scopes.map((s) => (
-          <label key={s} className="flex items-start gap-3 text-sm">
-            <input type="checkbox" className="accent-primary mt-0.5 size-4 shrink-0" checked={scopes.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
-            <span><span className="font-medium">{RIGHTS[s]?.label ?? s}</span><span className="text-muted-foreground block">{RIGHTS[s]?.text}</span></span>
-          </label>
-        ))}
+        <p className="text-muted-foreground text-sm">Every key can ask if a card is active, and gets only yes or no. Tick what it needs besides.</p>
+        <RightBoxes all={data.scopes} scopes={scopes} onChange={(x) => onChange({ ...value, scopes: x })} />
       </fieldset>
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Works at</legend>
@@ -72,7 +67,7 @@ function RightsForm({ data, value, onChange }: { data: Data; value: What; onChan
     </>
   )
 }
-const chosen = (w: What) => w.scopes.length > 0 && (w.sites === null || w.sites.length > 0)
+const chosen = (w: What) => (w.sites === null || w.sites.length > 0)
 /** Nothing is chosen from the start, so that nobody gives more than they meant to. With one site there is nothing to choose. */
 const nothing = (d: Data): What => ({ scopes: [], sites: d.sites.length === 1 && !d.every_site ? d.sites : [] })
 
@@ -94,26 +89,32 @@ function Confirm({ title, text, action, busy, err, onYes, onClose }: { title: st
 // ------------------------------------------------------------------ overview
 /** In short: how many keys, what needs a look, and which rights are given at which site. */
 export function ApiOverview() {
-  const { data, error } = useKeys()
+  const { data, error, reload } = useKeys()
+  const { err, busy, run } = useChange(reload)
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
   const active = data.keys.filter((k) => k.status === "active"), waiting = data.invitations.filter((i) => i.status === "waiting").length
   const idle = (k: Key) => new Date(k.last_used ?? k.created_at).getTime() < Date.now() - 30 * DAY
+  const asked = data.holders.filter((h) => h.wanted.length)
   const look = active.filter((k) => soon(k) || idle(k))
   const count = (scope: string, site: string | null) => active.filter((k) => k.scopes.includes(scope) && (site === null ? k.sites === null : k.sites?.includes(site))).length
   const cell = (n: number) => <TableCell className="text-right tabular-nums">{n || <span className="text-muted-foreground">–</span>}</TableCell>
   return (
     <>
       <PageHeader title="API overview" description="Other systems ask SISAL through the API. Each has a key of its own, with access rights and sites." />
+      <ErrorNote message={err} />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label="Keys in use" value={active.length} hint={`${data.keys.length - active.length} ended`} icon={<KeyRound />} />
         <Stat label="Invitations waiting" value={waiting} icon={<MailPlus />} />
         <Stat label="Key holders" value={data.holders.length} hint="People outside who look after a key" icon={<Contact />} />
       </div>
       <div className="grid gap-6">
+        {!!asked.length && <Section title="Asks for access" action={<Button asChild size="sm"><Link to="/settings/api/people">Answer</Link></Button>}>
+          <ul className="grid gap-2 text-sm">{asked.map((h) => <li key={h.id}><span className="font-medium">{h.name}, {h.company}</span>: {h.wanted.map((s) => RIGHTS[s]?.label ?? s).join(", ")}</li>)}</ul>
+        </Section>}
         {!!look.length && <Section title="Needs a look" action={<Button asChild size="sm" variant="outline"><Link to="/settings/api/keys">All keys</Link></Button>}>
           <ul className="grid gap-2 text-sm">{look.map((k) => <li key={k.id} className="flex items-center gap-2"><TriangleAlert className="text-warning size-4 shrink-0" /><span><span className="font-medium">{k.name}</span>: {soon(k) ? `ends ${fmtDate(k.valid_to!)}` : "not used for 30 days"}</span></li>)}</ul>
         </Section>}
-        <Section title="Access rights and sites" description="How many keys in use have each right, and where. A key for every site is counted only in the first column.">
+        <Section title="Access rights and sites" description="Every key can ask if a card is active, and gets only yes or no. This is how many can do more, and where. A key for every site is counted only in the first column.">
           <Table>
             <TableHeader><TableRow><TableHead>Access right</TableHead>{data.every_site && <TableHead className="text-right">Every site</TableHead>}{data.sites.map((s) => <TableHead key={s} className="text-right">{s}</TableHead>)}</TableRow></TableHeader>
             <TableBody>{data.scopes.map((s) => (
@@ -122,10 +123,15 @@ export function ApiOverview() {
             ))}</TableBody>
           </Table>
         </Section>
+        <Section title="Registration" action={data.every_site && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => api.post("/api/settings/api-keys/registration", { on: !data.registration }))}>{data.registration ? "Close" : "Open"}</Button>}>
+          <p className="text-sm">{data.registration ? "Open. Anyone who confirms an e-mail address can make a key, which gets only yes or no until an admin gives more access." : "Closed. Only invitations give a new person a key. Who has registered keeps theirs."}</p>
+          {data.registration && !data.can_mail && <p className="text-warning mt-2 text-sm">No default mail server is set up, so nobody can confirm an address. Set one up under Settings &gt; E-mail.</p>}
+        </Section>
         <Section title="Addresses">
           <dl className="grid gap-3 text-sm">
             <div><dt className="text-muted-foreground">The API, for systems on the internal network</dt><dd><code className="break-all">{data.address}</code></dd></div>
-            <div><dt className="text-muted-foreground">The page where holders look after their keys</dt><dd><code className="break-all">{data.holder_page}</code></dd></div>
+            <div><dt className="text-muted-foreground">Yes or no about a card, also from outside</dt><dd><code className="break-all">{data.holder_page.replace(/\/api-keys$/, "/api/verify/v1/active")}</code></dd></div>
+            <div><dt className="text-muted-foreground">The page where people register and look after their keys</dt><dd><code className="break-all">{data.holder_page}</code></dd></div>
           </dl>
         </Section>
       </div>
@@ -157,7 +163,7 @@ export function ApiKeys() {
               <TableCell className={soon(k) ? "text-warning" : ""}><Ends k={k} /></TableCell>
               <TableCell>{k.last_used ? fmtTime(k.last_used) : "Never"}<div className="text-muted-foreground text-xs">{k.calls} calls</div></TableCell>
               <TableCell className="text-right">{k.status !== "revoked" && <div className="flex justify-end">
-                <Button variant="ghost" size="icon" title="Change" aria-label={`Change ${k.name}`} onClick={() => show("change", k)}><Pencil /></Button>
+                {!k.own && <Button variant="ghost" size="icon" title="Change" aria-label={`Change ${k.name}`} onClick={() => show("change", k)}><Pencil /></Button>}
                 {!k.holder && k.status === "active" && <Button variant="ghost" size="icon" title="Get a new key" aria-label={`New key for ${k.name}`} onClick={() => show("reissue", k)}><RefreshCw /></Button>}
                 <Button variant="ghost" size="icon" title="Revoke" aria-label={`Revoke ${k.name}`} onClick={() => show("revoke", k)}><Ban /></Button>
               </div>}</TableCell>
@@ -298,21 +304,24 @@ export function ApiPeople() {
   const { data, error, reload } = useKeys()
   const [sent, setSent] = useState<(Invite & { link: string | null }) | null>(null)
   const [remove, setRemove] = useState<Holder | null>(null)
+  const [access, setAccess] = useState<Holder | null>(null)
   const { err, busy, run, clear } = useChange(reload)
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
   return (
     <>
-      <PageHeader title="Key holders" description="People outside who signed up for an API key. They have no SISAL account, and reach only their own keys. They are deleted 90 days after their last key ended." />
+      <PageHeader title="Key holders" description="People outside who registered or were invited. They have no SISAL account, and reach only their own keys. They are deleted 90 days after their last key ended." />
       <ErrorNote message={remove ? null : err} />
       <Card className="py-0">
         <Table>
-          <TableHeader><TableRow><TableHead>Person</TableHead><TableHead>Company</TableHead><TableHead className="text-right">Keys in use</TableHead><TableHead>Signed up</TableHead><TableHead>Last sign-in</TableHead><TableHead /></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Person</TableHead><TableHead>Keys they make may</TableHead><TableHead className="text-right">Keys</TableHead><TableHead>Signed up</TableHead><TableHead>Last sign-in</TableHead><TableHead /></TableRow></TableHeader>
           <TableBody>{data.holders.map((h) => (
             <TableRow key={h.id}>
-              <TableCell><span className="font-medium">{h.name}</span><div className="text-muted-foreground text-xs">{h.email}</div></TableCell>
-              <TableCell>{h.company}</TableCell><TableCell className="text-right tabular-nums">{h.keys}</TableCell>
-              <TableCell>{fmtDate(h.since)}<div className="text-muted-foreground text-xs">invited by {h.invited_by}</div></TableCell><TableCell>{fmtTime(h.last_seen)}</TableCell>
-              <TableCell className="text-right"><div className="flex justify-end gap-1">
+              <TableCell className="whitespace-normal"><span className="font-medium">{h.name}</span>, {h.company}<div className="text-muted-foreground text-xs">{h.email}</div></TableCell>
+              <TableCell className="max-w-64 whitespace-normal"><Rights scopes={h.scopes} />{h.valid_to && <div className="text-muted-foreground mt-1 text-xs">{where(h.sites)}, to {fmtDate(h.valid_to)}</div>}
+                {!!h.wanted.length && <div className="text-warning mt-1 text-xs">Asks for: {h.wanted.map((s) => RIGHTS[s]?.label ?? s).join(", ")}</div>}</TableCell><TableCell className="text-right tabular-nums">{h.keys}</TableCell>
+              <TableCell>{fmtDate(h.since)}<div className="text-muted-foreground text-xs">{h.invited_by ? `invited by ${h.invited_by}` : "registered"}</div></TableCell><TableCell>{fmtTime(h.last_seen)}</TableCell>
+              <TableCell className="text-right"><div className="flex flex-wrap justify-end gap-1">
+                <Button size="sm" variant={h.wanted.length ? "default" : "ghost"} aria-label={`Access of ${h.name}`} onClick={() => { clear(); setAccess(h) }}><ListChecks /> {h.wanted.length ? "Answer" : "Access"}</Button>
                 <Button size="sm" variant="ghost" disabled={busy} title="When the person has lost their passkey. Call them on a number you know first." onClick={() => void run(async () => setSent(await api.post(`/api/settings/api-keys/holders/${h.id}/passkey`)))}><RefreshCw /> New passkey link</Button>
                 <Button size="sm" variant="ghost" onClick={() => { clear(); setRemove(h) }}><Ban /> Remove</Button>
               </div></TableCell>
@@ -322,8 +331,33 @@ export function ApiPeople() {
         {!data.holders.length && <Empty>Nobody has signed up yet.</Empty>}
       </Card>
       {sent && <Sent i={sent} onClose={() => setSent(null)} />}
+      {access && <AccessDialog data={data} h={access} reload={reload} onClose={() => setAccess(null)} />}
       {remove && <Confirm title={`Remove ${remove.name}?`} text="Every key they have is revoked at once, and their name, address and passkey are deleted. This cannot be undone." action="Remove and revoke" busy={busy} err={err}
         onClose={() => setRemove(null)} onYes={() => void run(() => api.post(`/api/settings/api-keys/holders/${remove.id}/remove`)).then((ok) => ok && setRemove(null))} />}
     </>
+  )
+}
+
+/** Decide what the keys may do that a holder makes. Nothing that they asked for is ticked in advance: the admin decides. */
+function AccessDialog({ data, h, reload, onClose }: { data: Data; h: Holder; reload: () => Promise<unknown>; onClose: () => void }) {
+  const [what, setWhat] = useState<What>(h.scopes.length ? { scopes: h.scopes, sites: h.sites } : nothing(data))
+  const [to, setTo] = useState(h.valid_to ?? inDays(365))
+  const { err, busy, run } = useChange(reload)
+  const save = (body: object) => void run(() => api.post(`/api/settings/api-keys/holders/${h.id}/access`, body)).then((ok) => ok && onClose())
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}><DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-xl">
+      <DialogHeader><DialogTitle>Access of {h.name}, {h.company}</DialogTitle><DialogDescription>For every key that they make themselves. It counts at the next call, and they get a mail. A key from an invitation keeps its own access.</DialogDescription></DialogHeader>
+      <ErrorNote message={err} />
+      <div className="grid gap-5">
+        {!!h.wanted.length && <div className="bg-muted rounded-md p-3 text-sm"><p className="font-medium">Asks for: {h.wanted.map((s) => RIGHTS[s]?.label ?? s).join(", ")}</p><p className="mt-1 break-words">{h.purpose}</p>
+          <p className="text-muted-foreground mt-2 text-xs">SISAL has checked the e-mail address, but not who the person is. Call the company on a number you already know first.</p></div>}
+        <RightsForm data={data} value={what} onChange={setWhat} />
+        <Field id="ato" label="Last day of the access" hint="Afterwards the keys only get yes or no."><Input id="ato" type="date" className="w-44" value={to} min={inDays(0)} max={inDays(data.max_days)} onChange={(e) => setTo(e.target.value)} /></Field>
+      </div>
+      <DialogFooter>
+        {(!!h.wanted.length || !!h.scopes.length) && <Button variant="outline" disabled={busy} onClick={() => save({ scopes: [], sites: null })}>Only yes or no</Button>}
+        <Button disabled={busy || !what.scopes.length || !chosen(what) || !to} onClick={() => save({ ...what, valid_to: to })}>Give access</Button>
+      </DialogFooter>
+    </DialogContent></Dialog>
   )
 }

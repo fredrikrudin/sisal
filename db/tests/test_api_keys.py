@@ -48,7 +48,7 @@ def test_rights_and_sites(world, refused):
             world.admin(SITE_ADMIN, CHANGE, k, "Wider", ["verify"], sites)
     with refused("Not allowed"):
         world.admin(ISSUER_1, ADD, "Mine", h("b"), ["verify"], [NORTH], None)
-    for scopes in ([], ["reason"], ["everything"], None):
+    for scopes in (["reason"], ["everything"], None):
         with refused("scopes"):
             world.admin(ADMIN_A, ADD, "Strange", h("b"), scopes, None, None)
     world.admin(ADMIN_A, CHANGE, k, "Both gates", ["vehicles"], [NORTH, SOUTH])

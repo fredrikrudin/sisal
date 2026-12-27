@@ -1,6 +1,6 @@
 """API keys, from both sides. The rules are in ../api_keys.py.
 
-    router   /api/keys/…               public host: whoever is invited signs up, and looks after their own keys
+    router   /api/keys/…               public host: whoever is invited or registers signs up, and looks after their own keys
     setup    /api/settings/api-keys/…  admin host: every key, invitation and holder
 
 Holders are not SISAL users. They have a cookie and a session store of their own (app.state.key_sessions), so a holder's session can
@@ -11,17 +11,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from webauthn import (generate_authentication_options, generate_registration_options, options_to_json, verify_authentication_response,
                       verify_registration_response)
 from webauthn.helpers import base64url_to_bytes
 from webauthn.helpers.structs import AuthenticatorSelectionCriteria, ResidentKeyRequirement, UserVerificationRequirement
 
-from ..api_keys import MAX_DAYS, OVERLAP_HOURS, SCOPES, KeyHolder
+from ..api_keys import MAX_DAYS, MAX_OWN, OVERLAP_HOURS, SCOPES, KeyHolder
 from ..auth import rp
 from ..deps import Caller, settings_caller
-from ..mailer import send_key_invite
+from ..mailer import send_key_access, send_key_account, send_key_invite
 from ..repo import Passkey, now
 from ..seclog import origin
 from ..security import UNSAFE, csrf_ok
@@ -114,7 +114,46 @@ def invitation(body: LinkIn, request: Request):
     r = request.app.state.repo
     i = _run(lambda: r.invite_by_link(body.link))
     return {"kind": i.kind, "name": r.invite_name(i), "email": r.invite_email(i), "company": i.company, "system": i.system, "scopes": i.scopes, "sites": i.sites,
-            "days": i.days, "expires_at": i.expires_at.isoformat(), "known": i.kind == "key" and r.invited_holder(i) is not None}
+            "days": i.days, "expires_at": i.expires_at.isoformat(), "known": i.kind != "passkey" and r.invited_holder(i) is not None}
+
+
+class RegisterIn(BaseModel):
+    """Who registers."""
+    name: str = Field(max_length=100)
+    email: str = Field(max_length=254)
+    company: str = Field(max_length=100)
+
+
+def _can_mail(st) -> bool:
+    """Is there a default mail server? Without one nobody can confirm an address, except in the demo."""
+    return bool(st.repo.smtp_for(None).get("host"))
+
+
+@router.get("/open/registration")
+def registration(request: Request):
+    """May people register by themselves?"""
+    st = request.app.state
+    return {"open": st.repo.policy["key_registration"] and (_can_mail(st) or st.settings.mode == "demo")}
+
+
+@router.post("/open/register")
+def register(body: RegisterIn, request: Request, tasks: BackgroundTasks):
+    """Register for API keys. A mail has the link that confirms the address. The answer is the same when the address already has an
+    account. In the demo without a mail server, the link is in the answer."""
+    _limit(request, "register")
+    st = request.app.state
+    if not _can_mail(st) and st.settings.mode != "demo":
+        raise HTTPException(503, "Registration is closed, because SISAL cannot send e-mail")
+    name, email, company = _run(lambda: st.repo.check_registration(body.name, body.email, body.company))
+    # One mail every ten minutes to an address, so that nobody can fill somebody's mailbox. The answer does not say so
+    if not st.register_limiter.hit(st.repo.keys.active.blind_index(email.lower(), "key_holder.email").hex()):
+        return {"ok": True, "demo_link": None}
+    out = _run(lambda: st.repo.register_holder(name, email, company))
+    link = out[1] if out else None
+    if _can_mail(st):
+        tasks.add_task(send_key_account, st.repo, email, link)
+        link = None
+    return {"ok": True, "demo_link": link}
 
 
 @router.post("/open/sign-up/options")
@@ -124,8 +163,8 @@ def sign_up_options(body: LinkIn, request: Request, response: Response):
     st = request.app.state
     i = _run(lambda: st.repo.invite_by_link(body.link))
     h = st.repo.invited_holder(i)
-    if i.kind == "key" and h:
-        raise HTTPException(403, "You already have a passkey here. Sign in with it to accept the invitation")
+    if i.kind != "passkey" and h:
+        raise HTTPException(403, "You already have a passkey here. Sign in with it")
     opts = generate_registration_options(
         rp_id=rp(request)[0], rp_name=st.settings.rp_name, user_name=f"{st.repo.invite_email(i)} (API keys)", user_display_name=st.repo.invite_name(i),
         user_id=(h.ref if h else i.ref).encode(),
@@ -194,17 +233,49 @@ def sign_in_verify(body: CredentialIn, request: Request, response: Response):
 def _key(v) -> dict:
     """A key for JSON. Never the key itself."""
     iso = lambda t: t.isoformat() if t else None
-    return {"id": v.id, "name": v.name, "scopes": v.scopes, "sites": v.sites, "status": v.status, "valid_to": iso(v.valid_to), "created_at": iso(v.created_at),
+    return {"id": v.id, "name": v.name, "own": v.own, "scopes": v.scopes, "sites": v.sites, "status": v.status, "valid_to": iso(v.valid_to), "created_at": iso(v.created_at),
             "reissued_at": iso(v.reissued_at), "old_until": iso(v.old_until) if v.in_use and v.old_until and v.old_until > now() else None,
             "last_used": iso(v.last_used), "calls": v.checks}
 
 
 @router.get("/me")
 def me(request: Request, c: HolderCaller = Depends(holder_caller)):
-    """Who I am, and my keys."""
+    """Who I am, my keys, and what the keys that I make may do."""
     r = request.app.state.repo
+    r.end_old_access()
     return {"csrf": c.session.csrf, "name": r.holder_name(c.holder), "email": r.holder_email(c.holder), "company": c.holder.company,
-            "fresh": c.session.fresh(), "keys": [_key(v) for v in r.keys_of(c.holder)]}
+            "fresh": c.session.fresh(), "keys": [_key(v) for v in r.keys_of(c.holder)],
+            "access": _access(c.holder), "rights": list(SCOPES), "max_own": MAX_OWN, "address": f"{r.scan_base}/api/verify/v1/active"}
+
+
+def _access(h: KeyHolder) -> dict:
+    """What the keys may do that the holder makes, and what they have asked for."""
+    return {"scopes": h.scopes, "sites": h.sites, "valid_to": h.valid_to.isoformat() if h.valid_to else None, "wanted": h.wanted}
+
+
+class OwnKeyIn(BaseModel):
+    """The name of the system that will use the key."""
+    name: str = Field(max_length=60)
+
+
+@router.post("/own")
+def make_key(body: OwnKeyIn, request: Request, c: HolderCaller = Depends(fresh_holder)):
+    """Make a key. It can ask if a card is active, and what an admin has let me do besides. It is shown only now."""
+    v, key = _run(lambda: request.app.state.repo.make_own_key(c.holder, body.name))
+    return {"id": v.id, "key": key}
+
+
+class AskIn(BaseModel):
+    """The access rights, and what they are for."""
+    scopes: list[str] = Field(min_length=1, max_length=20)
+    purpose: str = Field(max_length=300)
+
+
+@router.post("/ask")
+def ask(body: AskIn, request: Request, c: HolderCaller = Depends(holder_caller)):
+    """Ask the admins for more access. A new question replaces the one before."""
+    _run(lambda: request.app.state.repo.ask_for_access(c.holder, body.scopes, body.purpose))
+    return _access(c.holder)
 
 
 @router.post("/accept")
@@ -267,16 +338,17 @@ def overview(request: Request, c: Caller = Depends(settings_caller)):
     """Everything on the API pages: keys, invitations, holders, and what the admin may give."""
     r, a = request.app.state.repo, c.account
     return {"keys": [_admin_key(v, r) for v in r.keys_for(a)], "invitations": [_invite(i, r) for i in r.invites_for(a)],
-            "holders": [{"id": h.id, "name": r.holder_name(h), "email": r.holder_email(h), "company": h.company, "since": h.created_at.isoformat(), "invited_by": h.invited_by,
+            "holders": [{"id": h.id, "name": r.holder_name(h), "email": r.holder_email(h), "company": h.company, "since": h.created_at.isoformat(), "invited_by": h.invited_by or None,
+                         **_access(h), "purpose": r.holder_purpose(h),
                          "last_seen": max((p.last_used for p in h.passkeys if p.last_used), default=h.created_at).isoformat(),
                          "keys": sum(v.in_use for v in r.keys_of(h) if r.covers(a, v.sites))} for h in r.holders_for(a)],
-            "scopes": list(SCOPES), "every_site": r.everywhere(a), "sites": r.site_names(a), "max_days": MAX_DAYS, "overlap_hours": OVERLAP_HOURS,
+            "registration": r.policy["key_registration"], "can_mail": _can_mail(request.app.state), "scopes": list(SCOPES), "every_site": r.everywhere(a), "sites": r.site_names(a), "max_days": MAX_DAYS, "overlap_hours": OVERLAP_HOURS,
             "address": f"{r.staff_base}/api/verify/v1", "holder_page": f"{r.scan_base}/api-keys"}
 
 
 class RightsIn(BaseModel):
-    """What a key may do, and where. sites: only these; None is every site."""
-    scopes: list[str] = Field(min_length=1, max_length=20)
+    """What a key may do, and where. sites: only these; None is every site. Without scopes it can only ask if a card is active."""
+    scopes: list[str] = Field(max_length=20)
     sites: list[str] | None = Field(default=None, max_length=200)
 
 
@@ -350,6 +422,32 @@ def withdraw(invite_id: int, request: Request, c: Caller = Depends(settings_call
     """Take an invitation back. The link stops working at once."""
     r = request.app.state.repo
     return _invite(_run(lambda: r.withdraw_invite(c.whole, invite_id)), r)
+
+
+class AccessIn(RightsIn):
+    """valid_to: the last day of the access."""
+    valid_to: date | None = None
+
+
+@setup.post("/holders/{holder_id}/access")
+def set_access(holder_id: int, body: AccessIn, request: Request, tasks: BackgroundTasks, c: Caller = Depends(settings_caller)):
+    """Decide what the keys may do that a holder makes, and where. Without rights they only get yes or no. The holder gets a mail."""
+    r = request.app.state.repo
+    h = _run(lambda: r.set_access(c.whole, holder_id, body.scopes, body.sites, body.valid_to))
+    tasks.add_task(send_key_access, r, h)
+    return _access(h)
+
+
+class RegistrationIn(BaseModel):
+    """Open or closed."""
+    on: bool
+
+
+@setup.post("/registration")
+def set_registration(body: RegistrationIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Let people register by themselves, or stop it. Who has registered keeps their keys. For admins of every site."""
+    _run(lambda: request.app.state.repo.set_registration(c.whole, body.on))
+    return {"ok": True}
 
 
 @setup.post("/holders/{holder_id}/passkey")

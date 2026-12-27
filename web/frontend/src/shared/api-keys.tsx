@@ -16,13 +16,30 @@ export const RIGHTS: Record<string, { label: string; text: string; calls: string
 }
 
 export type ApiKey = {
-  id: number; name: string; scopes: string[]; sites: string[] | null; status: "active" | "expired" | "revoked"; valid_to: string | null
+  id: number; name: string; own: boolean; scopes: string[]; sites: string[] | null; status: "active" | "expired" | "revoked"; valid_to: string | null
   created_at: string; reissued_at: string | null; old_until: string | null; last_used: string | null; calls: number
 }
 
+/** What every key can do, without any right. */
+export const YES_NO = { label: "Card active, yes or no", text: "Is a card active? Only yes or no, also for a card that does not exist.", calls: "POST /active" }
+
 /** The access rights as labels. The one that gives personal data stands out. */
 export function Rights({ scopes }: { scopes: string[] }) {
-  return <div className="flex flex-wrap gap-1">{scopes.map((s) => <Badge key={s} variant={RIGHTS[s]?.personal ? "outline" : "secondary"} className={RIGHTS[s]?.personal ? "text-warning border-warning/40" : ""}>{RIGHTS[s]?.label ?? s}</Badge>)}</div>
+  return <div className="flex flex-wrap gap-1"><Badge variant="outline">{YES_NO.label}</Badge>{scopes.map((s) => <Badge key={s} variant={RIGHTS[s]?.personal ? "outline" : "secondary"} className={RIGHTS[s]?.personal ? "text-warning border-warning/40" : ""}>{RIGHTS[s]?.label ?? s}</Badge>)}</div>
+}
+
+/** The access rights to choose among. Whoever ticks the reason also needs to check cards. */
+export function RightBoxes({ all, scopes, onChange }: { all: string[]; scopes: string[]; onChange: (scopes: string[]) => void }) {
+  function toggle(s: string, on: boolean) {
+    const next = on ? [...scopes, s, ...(s === "reason" ? ["verify"] : [])] : scopes.filter((x) => x !== s && !(s === "verify" && x === "reason"))
+    onChange(all.filter((x) => next.includes(x)))
+  }
+  return <>{all.map((s) => (
+    <label key={s} className="flex items-start gap-3 text-sm">
+      <input type="checkbox" className="accent-primary mt-0.5 size-4 shrink-0" checked={scopes.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
+      <span><span className="font-medium">{RIGHTS[s]?.label ?? s}</span><span className="text-muted-foreground block">{RIGHTS[s]?.text}</span></span>
+    </label>
+  ))}</>
 }
 
 /** Where a key works. */

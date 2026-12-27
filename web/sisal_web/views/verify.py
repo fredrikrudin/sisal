@@ -1,6 +1,7 @@
 """API for other systems: door controllers, reception tablets, partner gates. Cards first; driver permit clearances
 and guests with their vehicles are further down, each with a key scope of its own.
 
+    POST /api/verify/v1/active   {"qr": ...} or {"credential": ...} -> {"active": true}. Every key may ask this
     POST /api/verify/v1/card
     Authorization: Bearer svk_...
     {"qr": "<24 hex from the QR code>"}  or  {"credential": "<uuid from the NFC chip>"}
@@ -35,10 +36,17 @@ def verify_client(request: Request, authorization: str | None = Header(default=N
             raise HTTPException(429, "Too many requests")
         raise HTTPException(401, "A valid verification key is required", headers={"WWW-Authenticate": "Bearer"})
     if o := origin.get():
-        o.who = f"api:{client.name}"                   # for the security log
+        o.who = client.who                             # for the security log
     if not st.verify_limiter.hit(f"verify:{client.id}"):
         raise HTTPException(429, "Too many requests for this client")
     client.last_used, client.checks = now(), client.checks + 1
+    return client
+
+
+def active_client(request: Request, client=Depends(verify_client)):
+    """Every key. One that somebody outside looks after may ask once a second, all their keys together: anyone can register for one."""
+    if client.holder_id and not request.app.state.active_limiter.hit(f"active:{client.holder_id}"):
+        raise HTTPException(429, "Too many requests. Wait a minute")
     return client
 
 
@@ -49,11 +57,10 @@ def card_client(client=Depends(verify_client)):
     return client
 
 
-class VerifyIn(BaseModel):
+class CardIn(BaseModel):
     """Exactly one of qr and credential."""
     qr: str | None = Field(default=None, pattern=r"^[0-9A-Fa-f]{24}$")
     credential: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-    door: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def one_of(self):
@@ -61,6 +68,18 @@ class VerifyIn(BaseModel):
         if (self.qr is None) == (self.credential is None):
             raise ValueError("Send qr or credential, not both")
         return self
+
+
+class VerifyIn(CardIn):
+    """Perhaps with a door."""
+    door: int | None = Field(default=None, ge=1)
+
+
+@router.post("/active")
+def active(body: CardIn, request: Request, client=Depends(active_client)):
+    """Is this card active? The answer is only yes or no, also for a card that does not exist, and every key may ask. This is the only
+    address here that nginx also serves on the public host."""
+    return {"active": request.app.state.repo.verify_active(client, body.qr, body.credential)}
 
 
 @router.post("/card")
@@ -116,7 +135,7 @@ def permit_clearance(body: ClearanceApiIn, request: Request, client=Depends(veri
         raise HTTPException(404, "No person is linked to that account")
     try:
         vt = datetime.fromisoformat(body.valid_to).replace(tzinfo=timezone.utc) if body.valid_to else None     # ValueError: no such day
-        out = r.set_clearance(pid, body.owner, body.level.upper(), body.cleared, f"api:{client.name}", vt, sites=client.sites)
+        out = r.set_clearance(pid, body.owner, body.level.upper(), body.cleared, client.who, vt, sites=client.sites)
     except (LookupError, ValueError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "cleared": out["cleared"], "level": body.level.upper(), "owner": body.owner}

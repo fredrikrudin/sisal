@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["API for other systems"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 38")]
+  central[("Central database<br/>scripts 1 to 39")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -85,6 +85,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 36 | [site_staff](site_staff.md) | Tells each site who may sign in to its own admin site, and the visitor cards for when it is offline |
 | 37 | [site_alarm](site_alarm.md) | Alarm by e-mail when a site is lost: an option, who gets it, and what waits to be sent |
 | 38 | [api_keys](api_keys.md) | API keys with access rights and sites, invitations, and the people outside who look after keys |
+| 39 | [api_key_accounts](api_key_accounts.md) | People outside register for API keys by themselves, and every key can ask if a card is active |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one: run first |
 | – | [site_offline_local](site_offline_local.md) | **Each site's own database**, second: pauses, when doors stop, the clock |
 | – | [site_admin](site_admin.md) | **Each site's own database**, third: who may sign in to the site's own admin site, and what they may stop |
@@ -182,6 +183,7 @@ Read the **last** version. The first one is no longer in use.
 | `protect_card()` | 11 | 21 guests, 25 card_photo |
 | `fill_card_zones()` | 12 | 21 guests |
 | `card_print_data()` | 12 | 15 card_scan, 25 card_photo |
+| `change_api_key()`, `my_key_holder()`, `use_api_key()`, `holder_keys()`, `valid_key_scopes()` | 38 | 39 api_key_accounts |
 | Row rules for writing `access_right` | 7 | 17 issuer_role |
 | `door_right` | 8 | 27 sites |
 | End reasons of `issued_card` | 11 | 20 driver_permit |
