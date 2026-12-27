@@ -39,10 +39,14 @@ def current(request: Request, touch: bool = True) -> tuple[str | None, Session |
     return token, s
 
 
+# Asked again and again by a page that is only open. No activity, or the session would never end by itself
+ASKED_BY_ITSELF = {"/api/admin/site-status"}
+
+
 def _caller(request: Request, kinds: tuple[str, ...], stages=("full",)) -> Caller:
     """The common check behind every *_caller: signed in, right stage, CSRF token on changes, active account of an
     allowed kind, and not blocked. Raises 401 when the browser should sign in, else 403."""
-    token, s = current(request)
+    token, s = current(request, touch=request.url.path not in ASKED_BY_ITSELF)
     if not s or s.stage not in stages or s.account_id is None:
         raise HTTPException(401, "Sign in first")
     if request.method in UNSAFE and not csrf_ok(s.csrf, request.headers.get("x-csrf-token")):
@@ -116,6 +120,8 @@ def fresh_or_enroll(request: Request) -> Caller:
     """Changes to second factors: an enrolment session, or a full session whose holder proved a
     factor in the last 5 minutes (step-up)."""
     c = _caller(request, ("user", "customer", "admin"), stages=("full", "enroll"))
+    if c.account.admin_kind == "emergency":      # or one use of it could leave a way back in
+        raise HTTPException(403, "The emergency account cannot change its own keys")
     if c.session.stage == "full" and not c.session.fresh():
         raise HTTPException(403, "Confirm it's you again before you change your sign-in methods")
     return c

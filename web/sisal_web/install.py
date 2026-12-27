@@ -257,6 +257,17 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
                         "A throwaway demo key made at start" if demo else "SISAL_DATA_KEY_BASE is not set",
                         "Create keys with tools/sisal_keys.py and set SISAL_DATA_KEY_BASE"))
 
+    # what the site servers trust
+    signer, fix = repo.packages, "Make one with tools/sisal_keys.py, and set SISAL_PACKAGE_KEY_BASE and SISAL_PACKAGE_ROOT_FILE (docs/SITE_SERVER.md)"
+    if not signer:
+        c.append(_check("packages", "Keys", "Certificate that signs what the sites get", WARN if demo else FAIL, "None, so no site server can be attached", fix))
+    else:
+        ends = signer.cert.not_valid_after_utc
+        soon = ends - datetime.now(timezone.utc) < timedelta(days=30)
+        c.append(_check("packages", "Keys", "Certificate that signs what the sites get", FAIL if not signer.valid else WARN if soon or signer.demo else PASS,
+                        f"{signer.node}, valid to {ends:%Y-%m-%d}" + (". Made at the start, for the demo" if signer.demo else ""),
+                        fix if not signer.valid or soon or signer.demo else ""))
+
     # e-mail
     sites = [l["name"] for l in repo.locations if l.get("code")]
     for site in [None, *(x for x in sites if x in repo.site_smtp)]:
@@ -279,7 +290,7 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
         c.append(_check("consent-mail", "E-mail", "Consent by e-mail reply", FAIL if err else PASS, err or "On", "See Settings > Consent by e-mail" if err else ""))
 
     # people and policy
-    admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin"]
+    admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin" and a.admin_kind != "emergency"]
     setup = [a for a in admins if a.may_setup and a.passkeys and repo.everywhere(a) and a.in_use]
     c.append(_check("admins", "Admins", "Admins with the setup right for every site", PASS if len(setup) >= 2 else WARN,
                     f"{len(setup)} with a passkey", "" if len(setup) >= 2 else "Have at least two, so nobody is alone with the keys"))
@@ -290,6 +301,8 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
                   and a.admin_until and a.admin_until <= (datetime.now(timezone.utc) + timedelta(days=30)).date())
     c.append(_check("admin-ends", "Admins", "Admin rights that end within 30 days", WARN if soon else PASS,
                     ", ".join(f"{u} {d}" for d, u in soon) or "None", "Give a new right under Settings > Admin rights" if soon else ""))
+    em, detail, fix = repo.emergency_status()
+    c.append(_check("emergency-account", "Admins", "Emergency account", em, detail, fix))
     open_em = [x for x in repo.emergency_sessions if not x["reviewed_by"]]
     c.append(_check("emergency", "Admins", "Emergency sign-ins not reviewed", WARN if open_em else PASS, str(len(open_em)),
                     "Review them under Settings > Admin rights" if open_em else ""))

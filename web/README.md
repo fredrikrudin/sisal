@@ -85,6 +85,67 @@ Every change is shown to the account holder under **My account → Recent change
 | --- | --- | --- | --- |
 | ![](docs/screenshots/40-enrol-code.png) | ![](docs/screenshots/41-enrol-admin.png) | ![](docs/screenshots/44-code-issued.png) | ![](docs/screenshots/46-step-up.png) |
 
+## Emergency account (break the glass)
+
+For the day when no admin can sign in: lost passkeys, rights that have ended, or admins who have left. The first admin of every site with the setup right is asked about it at their first sign-in, and can say "Not now". It is always under **Settings > Emergency account**.
+
+| At the first set-up | Register a pair |
+|:---:|:---:|
+| ![Set up an emergency account?](docs/screenshots/186-emergency-step.png) | ![Where each key will be kept](docs/screenshots/187-emergency-register.png) |
+
+**Both security keys of a pair are needed together.** There is no password and no code. The private half of a key never leaves the key, and SISAL only stores the public half and where the key is kept.
+
+```mermaid
+sequenceDiagram
+  participant A as Admin
+  participant S as SISAL
+  participant B as Another admin
+  A->>S: Responsible person, two places, key A, key B
+  S-->>B: The pair waits, at most 7 days
+  B->>S: Confirm
+  Note over A,B: The keys go to two places, with two people
+  A->>S: Emergency: reason, first key and its PIN
+  A->>S: The other key and its PIN, within 10 minutes
+  S-->>B: The use waits for a review
+```
+
+### Setting it up
+
+1. **Buy four security keys** (FIDO2, with a PIN), so two pairs. If one key is lost its pair is useless, and the other pair is the spare.
+2. **Set a different PIN on each key**, with the maker's tool. Put each PIN in a sealed envelope, not in the same place as its key.
+3. **Register both pairs** under Settings > Emergency account. Passkeys that are copied between devices, for example on a phone, are refused. The two keys of a pair must be kept in different places.
+4. **Let another admin confirm** each pair. They should ask whoever registered it, face to face or by phone.
+5. **Leave the keys** with different people, away from the server. Whoever needs the account must also reach the admin site: if it asks for a **client certificate**, keep a computer or smart card that has one.
+6. **Test every key** with "Test a key", now and every 90 days. It signs nobody in.
+
+Choose a responsible person who is not one of the everyday admins. The emergency account cannot give its own responsible person a new sign-in code, and that person can neither handle the keys nor review the use. While they are blocked the account does not work.
+
+![Two key pairs in use](docs/screenshots/189-emergency-page.png)
+
+### Using it
+
+On the admin sign-in page, choose **Nobody can sign in? Use the emergency account**.
+
+| The reason, and the first key | The second key |
+|:---:|:---:|
+| ![Reason and first key](docs/screenshots/190-emergency-sign-in.png) | ![The other key](docs/screenshots/191-emergency-second-key.png) |
+
+Then help the ordinary admins back in, and sign out:
+
+- **They have lost their passkeys:** open the person and choose **Replace lost methods**. They get an enrolment code, as always after an ID check.
+- **Nobody is left:** give somebody a new admin right, with settings and for every site. It normally waits for a second person. Only when no such admin has a right that still counts does it start at once, and the log says so. After that, two people are needed again.
+
+### Rules
+
+- It works at every site and may change settings, for **one hour** at most. It cannot be left signed in with "Switch user".
+- It **cannot change its own keys**, confirm a pair, or close itself, so one use leaves no way back in.
+- Every use is in the security log with its reason, and stays under **Settings > Admin rights** and on the dashboard until someone other than the responsible person has reviewed it. SISAL cannot know who held the keys, so the person writes their user name in the reason. **Do not review a use that was your own.**
+- Removing a pair and closing the account take one admin and count at once. The only pair in use cannot be removed.
+- It has **no end date**. The installation check warns when there is no account, only one pair, or a key that has not been used for 90 days, and fails when the responsible person is blocked.
+- **A restore** in the running system never changes the account or its keys. On a [new server from a backup](#on-a-new-server) the keys work as before, if the admin site has the same host name. A key only works for the host name it was registered at.
+
+Rules in the app: `sisal_web/emergency.py`. Database: [`db/emergency_account.sql`](../db/emergency_account.md).
+
 ## Switching user, and quick login
 
 Several people can be signed in in the same browser, for example at a desk. One of them uses it, and the others are **locked**.
@@ -378,6 +439,66 @@ Demo: sign in as `adm-maja` for Site South, and as `adm-erik` for every site.
 | A zone for one site | A visitor from another site |
 |---|---|
 | ![Add a zone](docs/screenshots/130-add-zone.png) | ![Only the access at this site is shown](docs/screenshots/133-visitor-from-another-site.png) |
+
+### Attach a site server
+
+Each site has a server of its own, so that its doors work when the connection is down. **Settings > Sites > Attach a server** leads through it, for admins of every site:
+
+1. **Site and name.** Choose the site and name its server.
+2. **Set up the server.** Download a script that is filled in for this server, run it there, and type the one-time code.
+3. **Checks.** SISAL decides ten checks from what the server answers.
+4. **Right server?** Type the number that the person at the server reads out.
+5. **Approval and first sync.** Another admin approves, and SISAL compares what the server has with what it sent.
+
+| The script and the code | The checks |
+|---|---|
+| ![The script, its checksum and the one-time code](docs/screenshots/201-attach-script.png) | ![Ten checks, and the field for the number of the server](docs/screenshots/202-attach-checks.png) |
+| **Another admin approves** | **Attached** |
+| ![What the server gets, and the Approve button](docs/screenshots/205-attach-approve.png) | ![Doors, rights and cards at the site](docs/screenshots/206-attached.png) |
+
+In the demo, **Site East** has no server yet. **Pretend to be the server** plays it, or run the script on a Linux computer that also runs the demo. Then sign in as `adm-karin` to approve.
+
+[Site servers](docs/SITE_SERVER.md) has the whole guide: options of the script, set-up by hand, and what is not built yet.
+
+### When a site loses contact
+
+Each site has a server of its own that calls SISAL every ten seconds. Without contact its doors go on working with the latest signed package, but only for a limited time. **Site servers** in the menu shows how each site is doing.
+
+| | |
+|---|---|
+| **The doors** | Each works until its offline limit, counted from when SISAL made the latest package: 24 hours, or 1 hour for high security (Settings > Doors). Then it stays locked for every card until the site is back |
+| **A stopped card** | The site cannot know that it is stopped, so **it can go on opening doors there until the offline limit at most**. SISAL says at once which doors and until when. Call the site: the guard stops the card there, and you note that it is done |
+| **The alarm** | No contact for 15 minutes, for 4 hours, or a stopped card that can still open doors: a failed entry in the [security log](#security-log-nis2) and so on the log server, once each. There is no e-mail yet |
+| **A planned outage** | Up to 72 hours without the alarm about the site. Doors and stopped cards are as always |
+| **Back again** | The site gets one package with everything as it is now, never old changes one by one. Until then it tries after 10, 20, 40, 80 and then every 120 seconds |
+| **Gone for more than 30 days** | The server gets nothing until an admin of every site lets it in, since it can have been moved, copied or stolen |
+| **Stops at the site** | What the guard stops there counts only there. SISAL shows it, and an admin decides about the card |
+
+If somebody turns back the clock of a site server to keep old access alive, every door there answers `clock_wrong` and stays locked.
+
+| A site without contact | Where the card is stopped |
+|---|---|
+| ![Site servers](docs/screenshots/215-site-offline.png) | ![The card can still open doors](docs/screenshots/216-stopped-card-still-open.png) |
+
+| The overview | Back again |
+|---|---|
+| ![Warning on the overview](docs/screenshots/217-overview-site-offline.png) | ![Site servers, all in contact](docs/screenshots/218-site-back.png) |
+
+Demo: Site South starts without contact. Stop Omar Haddad's card, and look under **Site servers**, where you can also put the cable back. The demo's site servers are pretend ones inside the web app. The real program, `tools/sisal_site.py`, follows the same rules with a real PostgreSQL. Rules: `sisal_web/site_offline.py`, and for the databases [`site_offline.sql`](../db/site_offline.md) and [`site_offline_local.sql`](../db/site_offline_local.md).
+
+### The site's own admin site, and visitor cards
+
+Each site can have its own small admin site, on the server at the site. It works when central SISAL cannot be reached. Staff there see when the doors stop, check a card, and stop it at that site. While the site is offline, two of them can also let a visitor into common areas for up to 12 hours with a card that was prepared in advance. They cannot give any other access.
+
+| The site is offline | The visitor's card, at the site |
+|---|---|
+| ![The overview at the site](docs/screenshots/232-site-offline.png) | ![A visitor card that is out](docs/screenshots/239-site-visitor-here.png) |
+
+Afterwards an admin reviews each visit in central, under **Offline visits**. That is also where the blank cards are added:
+
+![Offline visits](docs/screenshots/242-offline-visits.png)
+
+[The admin site of a site](docs/SITE_ADMIN.md) has the whole guide: every page, who may do what, how to try it and how to install it. Rules: `sisal_web/site_visits.py`, and for the databases [`site_admin.sql`](../db/site_admin.md), [`site_visitors.sql`](../db/site_visitors.md) and [`site_staff.sql`](../db/site_staff.md).
 
 ## Issuer role (guard or helpdesk)
 
@@ -712,7 +833,7 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 
 - **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
 - **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
-- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, the emergency account and its keys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
 | Installation check | Database | E-mail |
 |:---:|:---:|:---:|
@@ -870,6 +991,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 - The admin site gets its own host name, open only to the internal network, with a client certificate checked by nginx. The app does not start in production unless `SISAL_REQUIRE_ADMIN_CLIENT_CERT=1`, and then refuses admin calls that nginx has not checked. The admin and settings API returns 404 on the public host, and the other way round.
 - Phones reach one page without a client certificate, on a host of its own: the approval of a quick login ([what phones can reach](#what-phones-can-reach)).
 - The admin code is in a separate JavaScript bundle that the public site never serves.
+- The [emergency account](#emergency-account-break-the-glass) takes two security keys together, is confirmed by a second admin, and cannot change its own keys.
 - Admin accounts are separate from ordinary logins, as `admin_accounts.sql` requires. Nobody approves their own request, blocks themselves, confirms a right they gave or received, or reviews their own emergency use.
 
 **Data and database**
@@ -892,13 +1014,14 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 1. **`PgRepo`**: the PostgreSQL version of `repo.py`. The real tables for person, employment, partner and approvals exist only as diagrams (design concept, chapter 14), so the views run on the in-memory `DemoRepo` for now. Enrolment codes and the factor history need their own tables there too. `SISAL_MODE=production` stops with a clear message until `PgRepo` exists.
 2. **Shared session store.** Sessions, and the codes on the quick login screens, are kept in memory, so run one worker. For more workers, keep sessions in `admin_session` and a matching user-session table.
 3. **Sign-in through Entra ID, BankID or Freja (OIDC)**, linked through `person_identity`. BankID or Freja could also replace the in-person ID check for enrolment codes.
-4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log.
+4. **A notice by e-mail or SMS** when a sign-in method changes. Today the change shows only on the security page and in the log. The same goes for the alarm about a site without contact.
 5. **OAuth for the consent mailbox**, so that Microsoft 365 can be used, and consent by SMS.
 6. **A log server** for the copy of the security log, and logs from nginx, the servers, PostgreSQL and the network ([docs/SECURITY_LOG.md](docs/SECURITY_LOG.md#before-you-go-live)).
 7. **Backup page for PostgreSQL.** The full backup of the database works with `backup_db.py`. The page, and the separate backup of settings and accounts, need `PgRepo`.
 8. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
 9. **An outside check of the server**, such as Wazuh. SISAL checks its own files, but someone with root can also change the check ([docs/RELEASES.md](docs/RELEASES.md#what-it-cannot-see)).
-10. **An independent penetration test before launch**, as the design concept recommends.
+10. **Site servers from the real database**, and a way to replace or remove one ([docs/SITE_SERVER.md](docs/SITE_SERVER.md#what-is-not-built)).
+11. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 
@@ -909,7 +1032,7 @@ sisal_web/          FastAPI app: config, security, sessions, auth (MFA), crypto,
 frontend/           React + shadcn/ui; index.html = public bundle, admin.html = admin bundle, phone.html = the page for phones
 deploy/nginx/       nginx config for the public, admin and phone hosts, headers and proxy snippets
 deploy/kong/        Kong OSS config, ready for a future partner API
-deploy/systemd/     hardened service unit, and the backup of the database with its timer
+deploy/systemd/     hardened service unit, the backup of the database with its timer, and the service at a site
 deploy/postgresql.md TLS and pg_hba setup
 deploy/demo-smoke-test.sh  checks a built demo image
 deploy/release-smoke-test.sh  makes a signed release, and checks that changed ones are refused

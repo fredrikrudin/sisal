@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "vite"
 
-// Three separate bundles: the public site (customer + user) never ships admin code.
+// Four separate bundles: the public site (customer + user) never ships admin code, and site.html is for the site servers.
 // nginx serves index.html on the public host, admin.html on the admin host, and phone.html on the host for phones.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -16,6 +16,7 @@ export default defineConfig({
         public: path.resolve(import.meta.dirname, "index.html"),
         admin: path.resolve(import.meta.dirname, "admin.html"),
         phone: path.resolve(import.meta.dirname, "phone.html"),
+        site: path.resolve(import.meta.dirname, "site.html"),
       },
     },
   },

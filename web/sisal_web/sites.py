@@ -138,6 +138,17 @@ class SiteRules:
         """Is the person blocked at every one of these sites? Never for None, every site: Person.blocked says that."""
         return bool(sites) and all(s in self.people[person_id].blocked_sites for s in sites)
 
+    def site_admin_data(self, site: str) -> dict:
+        """What the admin site on the site's own server needs beside the rights: who may sign in there, and what doors and cards are
+        called. No names of people. As site_admin_data() in db/site_staff.sql; the other side is sisal_siteadmin/."""
+        staff = [a for a in self.accounts.values() if a.kind == "admin" and a.admin_kind == "personal" and a.in_use and self.covers(a, [site])
+                 and not self.people[a.person_id].blocked and site not in self.people[a.person_id].blocked_sites]
+        until = lambda a: datetime.combine(a.admin_until + timedelta(days=1), datetime.min.time(), timezone.utc) if a.admin_until else now() + timedelta(days=365)
+        cards = {x["source"] for x in self.site_changes(site) if x["row"].get("card")}
+        return {"staff": [{"ref": a.ref, "person": self.people[a.person_id].ref, "username": a.username, "role": a.admin_role, "to": until(a).timestamp()} for a in staff],
+                "doors": [{"ref": self._ref("door", d["id"]), "name": d["name"], "place": d["place"]} for d in self.doors if self.site_of(d["place"]) == site],
+                "cards": [{"ref": c.credential_ref, "card_no": c.card_no, "qr_ref": c.qr_ref} for c in self.cards if c.credential_ref in cards]}
+
     # ---- settings: the default, and what a site has of its own
     def _floor(self, site: str | None) -> dict:
         """What applies at a site before its own admins make it stricter."""
@@ -383,6 +394,10 @@ class SiteRules:
         self.log(admin.username, "admin right given", self._right_text(g), category="admin", site=self._one(sites))
         if a.status == "active" and self._narrower(a, g):
             self._apply_right(a, g)
+        elif self.emergency_alone(admin):           # nobody is left who could confirm it
+            g["confirmed_by"] = "nobody left"
+            self._apply_right(a, g)
+            self.log(admin.username, "admin right counts without a second person", f"{self._right_text(g)}. No other admin is left", category="admin")
         return g
 
     def _new_admin_account(self, admin, username: str, person_id: int, role: str, setup: bool, sites: list[str] | None):

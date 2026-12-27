@@ -24,6 +24,8 @@ def _person(r, p, admin, full=False):
     out = {"id": p.id, "name": r.name(p.id), "kind": p.kind, "home_site": p.home_site, "blocked": p.blocked, "limited": limited,
            "blocked_sites": [s for s in p.blocked_sites if s in mine],
            "org": r.orgs[p.org_id].name if p.org_id else None, "has_pnr": p.pnr_enc is not None and not limited}
+    if full:                              # stopped cards that a site without contact does not know about
+        out["open_at"] = [x for x in r.open_elsewhere(p.id) if not limited or x["site"] in mine]
     if full and limited:
         return out | {"cards": [], "accounts": [], "sites": mine,
                       "rights": [{"zone": x.zone, "place": x.place, "valid_to": x.valid_to.isoformat()} for x in r.rights_of(p.id)
@@ -48,7 +50,7 @@ def _person(r, p, admin, full=False):
         if not issuer:
             out["directory_links"] = r.links_of(p.id)
             out["directory_defaults"] = r.org_directory(p.id)      # what links inherit unless they have their own
-        out["accounts"] = [{"username": a.username, "kind": a.kind, "status": a.status, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
+        out["accounts"] = [{"username": a.username, "kind": a.kind, "emergency": a.admin_kind == "emergency", "status": a.status, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
                             "code_pending": any(e.account_id == a.id and e.used_at is None and e.expires_at > now()
                                                 for e in r.enrolments)}
                            for a in r.accounts.values() if a.person_id == p.id and not (issuer and a.kind == "admin")]
@@ -549,7 +551,7 @@ def _card_out(r, c, admin):
             "person_id": c.person_id, "design": c.design, "print_count": c.print_count,
             "layout": r.card_layout(c), "frozen": c.printed is not None,
             "may_print": not blockers, "print_blockers": blockers,
-            "note": c.note, "held": c.held,
+            "note": c.note, "held": c.held, "open_at": [x for x in r.open_elsewhere(c.person_id) if x["card_id"] == c.id] if c.status == "ended" else [],
             "photo": _photo(r, photo, admin) if photo else None,
             "stored_photo": r.photo_url(r.stored_photo(c.person_id)) if photo and photo.status == "new" else None,   # to compare with
             "visit": _visit(r, r.last_visit(c.person_id)) if r.last_visit(c.person_id) else None,

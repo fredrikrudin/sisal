@@ -14,17 +14,19 @@ unb64u = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
 class SoftKey:
-    """One passkey. uv=False makes one that never verifies the user, which SISAL must refuse."""
-    def __init__(self, uv: bool = True):
+    """One passkey. uv=False makes one that never verifies the user, which SISAL must refuse. synced=True makes one that
+    is copied between devices."""
+    def __init__(self, uv: bool = True, synced: bool = False):
         """A new key pair with a random credential ID."""
         self.key = ec.generate_private_key(ec.SECP256R1())
         self.cred_id = os.urandom(32)
         self.counter = 0
         self.uv = uv
+        self.synced = synced
 
     def _flags(self, attested: bool) -> int:
         """Authenticator flags: user present, user verified, and attested data included."""
-        return 0x01 | (0x04 if self.uv else 0) | (0x40 if attested else 0)
+        return 0x01 | (0x04 if self.uv else 0) | (0x40 if attested else 0) | (0x18 if self.synced else 0)
 
     def _cose(self) -> bytes:
         """The public key in COSE form (ES256)."""

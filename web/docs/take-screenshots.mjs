@@ -7,7 +7,7 @@
  *
  *  Run it again after a change that is visible in the menus or on these pages. It overwrites pictures in
  *  docs/screenshots/. The cards, the scan pages, the logo, the guest and consent pages (90, 92 to 100), the vehicle symbols (139), the security log (107 to 109),
- *  the scanner pages (110 to 117, 125 to 127), the camera pages (118 to 122, with a drawn face as the camera), the backup page (154 to 160, by take-backup-screenshots.mjs), the consent mail (124) and the signed release (170, 171) are not
+ *  the scanner pages (110 to 117, 125 to 127), the camera pages (118 to 122, with a drawn face as the camera), the backup page (154 to 160, by take-backup-screenshots.mjs), the emergency account (186 to 192, by take-emergency-screenshots.mjs), the consent mail (124) and the signed release (170, 171) are not
  *  included; they were taken by hand.
  *  The quick login screen (149 to 153) has a script of its own, take-quick-login-screenshots.mjs, since one address may only sign in
  *  ten times in 15 minutes.
@@ -257,6 +257,23 @@ await sara.getByRole("cell", { name: "C6TB-3MZ4" }).click()
 await dialog(sara).getByRole("button", { name: "Stop card" }).click()
 await dialog(sara).getByRole("button", { name: "Stop as lost" }).scrollIntoViewIfNeeded()
 await shot(sara, "134-stop-card", { height: 1150, target: dialog(sara) })
+
+// Site South has no contact. Stop a card that opens a door there, and then put the cable back
+await maja.goto("/admin/people")
+await maja.getByText("Omar Haddad").first().click()
+await maja.getByText("5QJN-8XC3").click()
+await maja.getByRole("button", { name: "Stop card" }).click()
+await maja.getByRole("button", { name: "Stop as stolen" }).click()
+await maja.getByText("can still open doors").first().waitFor()
+await shot(maja, "216-stopped-card-still-open", { height: 1050 })
+await open(maja, "/admin", "Overview")
+await maja.getByText("Call the site").or(maja.getByText("can still open doors there")).first().waitFor()
+await shot(maja, "217-overview-site-offline", { height: 700 })
+await open(maja, "/admin/site-status", "Site servers")
+await shot(maja, "215-site-offline", { height: 860 })
+await maja.getByRole("button", { name: "Demo: put the cable back" }).click()
+await maja.getByText("In contact and up to date.").waitFor()
+await shot(maja, "218-site-back", { height: 560 })
 
 await browser.close()
 if (errors.length) { console.error("Errors on the pages:", errors); process.exit(1) }

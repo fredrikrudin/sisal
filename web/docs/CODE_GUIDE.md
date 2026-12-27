@@ -52,6 +52,8 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/admin/…` | admin | `admin_caller` | All admins, issuers included. The repo limits everyone to their own sites |
 | `/api/admin/…` (overview, blocks, personnummer, log, reports, clearances, directory links) | admin | `full_admin_caller` | Admins who are not issuers |
 | `/api/settings/…` | admin | `settings_caller` | Admins with the setup right |
+| `/api/settings/site-servers/…` | admin | `settings_caller`, and the repo asks for every site | Attaching a site server. Starting and approving need a fresh passkey |
+| `/api/site/v1/…` | admin | the signature of the message | The program on a site server |
 | `/api/branding` | both | none | Anyone: the sign-in page shows the logo |
 | `/api/verify/v1/…` | both | `verify_client` | Systems with a key |
 | `/api/verify/v1/guests`, `/vehicle` | both | `guest_client` | Systems whose key has the scope `guests` |
@@ -61,6 +63,8 @@ JSON back                     repo errors become HTTP codes in the view
 `anon` → `mfa` (password accepted) → `full` (second factor accepted). An enrolment code gives `enroll` instead, which can only register one sign-in method. Only `full` opens a view. The token is replaced at every step.
 
 **Several users in one browser:** `POST /api/auth/switch` parks the session (`SessionStore.park()`) and puts an `anon` one in its place, in the same `group`. A parked session has no token. `/api/auth/resume/…` gives it a new one after its owner's second factor. Calls that a page makes by itself use `current(request, touch=False)`, so they do not count as activity.
+
+**The emergency account** is the exception: its first security key gives `mfa` with `Session.first_key` set, and the other key of the same pair gives `full`.
 
 Changing sign-in methods also needs a factor proven in the last 5 minutes (`Session.fresh()`).
 
@@ -75,8 +79,10 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `deps.py` | The `…_caller` dependencies: who is calling, and may they |
 | `auth.py` | Sign-in, second factors, passkeys, enrolment, step-up, switching user |
 | `quick.py` | `QuickRules`, part of `DemoRepo`: the quick login screens and who is on them. `QuickCodes`: the QR codes, in memory |
+| `emergency.py` | `EmergencyRules`, part of `DemoRepo`: the emergency account, its key pairs, and who confirms them |
 | `repo.py` | `DemoRepo`: data model and business rules |
 | `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
+| `site_offline.py` | `SiteOffline`, part of `DemoRepo`, in front of `SiteLink`: the state of each site server, the alarms, stopped cards that a site does not know about, and coming back |
 | `schedule.py` | `ScheduleRules`, part of `DemoRepo`: the issuing schedule, its bookings and when an invitation may be sent |
 | `seed.py` | Sample data and the demo accounts |
 | `crypto.py` | Field encryption and blind index, compatible with `tools/sisal_keys.py` |
@@ -97,10 +103,14 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `backup_file.py` | The encrypted and signed file, and the keys that come from the recovery key |
 | `backup_state.py` | What each kind of backup has, and what a restore leaves as it is |
 | `backup_db.py` | Program for backup and restore of PostgreSQL |
+| `site_link.py` | `SiteLink`, part of `DemoRepo`: attaching a site server, its checks, and the signed packages. `PackageSigner`: the certificate that signs them |
+| `site_script.py`, `site_setup.sh` | Fills in the set-up script for one server |
+| `site_visits.py` | `SiteVisits`, part of `DemoRepo`, in front of `SiteRules`: blank visitor cards for a site that is offline, and the review of the visits afterwards |
+| `site_pretend.py` | Demo only: plays a site server when there is none |
 | `db.py` | PostgreSQL connections (production) |
 | `views/` | Endpoints, one file per view |
 
-`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
+`tools/sisal_release.py` builds, signs and starts releases ([RELEASES.md](RELEASES.md)). `tools/sisal_site.py` runs on the server at a site ([SITE_SERVER.md](SITE_SERVER.md)). `sisal_siteadmin/` is a program of its own, for the admin pages on that server ([SITE_ADMIN.md](SITE_ADMIN.md)); it uses only `security.py` and `sessions.py` from `sisal_web`. `tools/sisal_keys.py` is a separate command-line tool that signs site packages and creates data keys. Its header shows the commands. The frontend has its own map in [frontend/README.md](../frontend/README.md).
 
 ## Conventions
 
@@ -115,12 +125,14 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **The organisation's agreement** is looked up live with `org_agreement(org_of(person_id))`. Never copy it to a person, and never let it stand for their consent.
 - **Quick login screens:** ask `quick_people()` every time, never the stored list, so that a right that ends counts at once. The code never signs anyone in without `proven_by_passkey()`.
 - **The host for phones** has no client certificate, so it has only what is listed in `PHONE_API` in `security.py`, and the same in `deploy/nginx/sisal.conf`. A test fails if any other address answers there. Never add something that needs or gives a session.
+- **The emergency account** signs in only through `_emergency_key()` in `auth.py`, with both keys of a pair. A new way to sign in, or to add a sign-in method, must refuse `admin_kind == "emergency"`. When you count the admins who can look after the system, leave it out.
 - **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.
 - **Personal data** is encrypted with `keys.active.encrypt(value, "table.column:<row UUID>")`. The place is part of the encryption, so use exactly the same text when decrypting. Never log names, addresses, phone numbers, number plates or personnummer. This also goes for the page Sent e-mail.
 - **Log** every change with `repo.log()`, and refusals with `result="denied"`. `EdgeMiddleware` adds the IP address, and logs refused requests, look-ups listed in `READS` and admin changes that the repo did not log. A new page that shows personal data needs a line in `READS` ([SECURITY_LOG.md](SECURITY_LOG.md)). A full personnummer is read only through `read_pnr()`, which needs a reason.
 - **Backup:** a new attribute with data on `DemoRepo` goes in one of the groups in `backup_state.py`, and a new dataclass in its `TYPES`. Anything that can be stopped or withdrawn must stay so after a restore: see `_keep_stopped()`. Federated sign-in must set `Account.provider`.
+- **Site servers:** a view gets a site's message only through `opened()`, which checks the signature, the time and that it has not been used before. What a site gets is decided in `build_package()`: references only, never a name. A new file for the site goes in `FILES` in `site_script.py` and in the `Dockerfile`. `lines()`, `site_digest()` and `site_report()` must write the rows the same way.
 - **Secrets shown once** (enrolment codes, verification keys) are stored only as hashes.
 - **Documentation:** a docstring on every module, class and function, and a comment where the reason is not obvious. Every `.sql` file has a `.md` with the same name.
 

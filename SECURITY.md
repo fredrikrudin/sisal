@@ -86,8 +86,11 @@ Details: [Switching user, and quick login](web/README.md#switching-user-and-quic
 | An admin of one site sees and changes only what belongs to that site, and may make its settings stricter but not looser | App, Database |
 | Turning off a second approver takes two admins | App, Database |
 | Emergency accounts must give a reason, and somebody else reviews the use afterwards | App, Database |
+| The emergency account opens only with both security keys of a pair, kept in two places. A second admin confirms each pair, and the account cannot change its own keys | App, Database |
 
-Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-guard-or-helpdesk) and [admin_accounts](db/admin_accounts.md).
+**An emergency account that nobody has tested may not work when it is needed.** SISAL reminds the admins after 90 days. It has not been tested with real security keys yet.
+
+Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-guard-or-helpdesk), [Emergency account](web/README.md#emergency-account-break-the-glass), [admin_accounts](db/admin_accounts.md) and [emergency_account](db/emergency_account.md).
 
 ## Cards and doors
 
@@ -97,14 +100,37 @@ Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-g
 | The QR code holds 96 random bits and not the card number, so codes cannot be guessed | App, Database |
 | A public scan shows only active or not, the card number and the zones. Never the name, the photo or why a card is stopped | App, Database |
 | A lost or stolen card can be stopped at the desk or by its holder. A suspicious order can be held until an admin has looked at it | App, Database |
-| The guard at a site can also stop a card or a person there. An offline site gets stops from elsewhere when it is connected again | Database |
+| The guard at a site can also stop a card or a person there. The admins see it at the next contact | App, Database |
+| A card that is stopped while a site has no contact opens doors there until the offline limit at most: 24 hours, or 1 hour for high security. SISAL says where and until when, so that the guard can stop it, and puts it in the log | App, Database |
+| A site without contact is noticed within 15 minutes. After more than 30 days, its server gets nothing until an admin lets it in | App, Database |
 | Other systems have a key each, stored as a hash, with only the rights they need. A key can be taken back | App |
-| Each site decides at its own doors, also offline, but only for a set time. Sensitive zones can ask for more factors | Database |
-| Packages to the sites are signed. A changed package, or one from the wrong server, is refused | Tool |
+| Each site decides at its own doors, also offline, but only for a set time. Turning back the clock locks the doors. Sensitive zones can ask for more factors | Database |
+| Packages to the sites are signed. A changed package, or one from the wrong server, is refused | App, Tool |
 
 A QR code can be photographed. It shows that a card is valid, **not that the right person holds it**, so compare the photo. SISAL cannot tell whether a passport or driving licence is genuine either: the guard must look.
 
 Details: [ID card](web/README.md#id-card-preview-and-printing), [Verification API](web/README.md#card-verification-api) and [site_database](db/site_database.md).
+
+## Site servers
+
+| Measure | Where |
+|---|---|
+| A new site server needs a one-time code, ten passed checks, its own number read out by somebody at the server, and a second admin. Both admins need a passkey used in the last 5 minutes | App, Database |
+| The code works for one server and one hour. If two servers use it, neither gets in | App, Database |
+| Before the approval a server gets only an empty test package | App, Database |
+| The server makes its own private key, which never leaves it. It signs every message, and an old message cannot be sent again | App, Tool |
+| Only the site calls SISAL, never the other way round, so the site opens nothing inwards | App, Tool |
+| The set-up script holds no secret, and the page shows its checksum. The Python packages it installs are checked against fixed checksums | App, Tool |
+| After each package SISAL compares what the site has with what it sent. The site's log is compared with the last seal | App, Database |
+| Sites get references to people and cards, never names, pictures or personnummer. The only names there are those of visitors that the site let in while it was offline, and they go when the visit is over and SISAL has them | App, Database |
+| A site's own admin pages need a passkey for that address and a client certificate. SISAL decides who may sign in | App, Database, Set-up |
+| Local staff can stop cards and people, and lift only their own stops. They cannot give or extend access. The pages' database login can only read and call functions that check each rule | App, Database |
+| What local staff do is in a log at the site, chained so that a change shows | Database |
+| While a site is offline it can hand out blank visitor cards that SISAL prepared: common areas only, 12 hours, and two people from the start. Somebody else reviews each visit in SISAL afterwards | App, Database |
+
+**The checks come from the server itself, so they find mistakes and not a hostile server.** What keeps a false server out is the number, so get it from somebody you know, on the phone or face to face, never by e-mail.
+
+Details: [Site servers](web/docs/SITE_SERVER.md), [The admin site of a site](web/docs/SITE_ADMIN.md) and [site_attach](db/site_attach.md).
 
 ## Personal data
 
@@ -183,12 +209,13 @@ Details: [Backup and restore](web/README.md#backup-and-restore) and [backup](db/
 2. Sign-in through Entra ID, BankID or Freja.
 3. A message to the account holder when a sign-in method is changed. Today it shows only on their own page and in the log.
 4. Key change in operation, and an HSM.
-5. Signed packages all the way from the central server to the sites.
-6. A log server, and an agreed routine for who reads the log.
-7. The backup page, and the separate backup of settings and accounts, for the real database.
-8. A release for production. The signed container is tested with the demo.
-9. A check of the server from another machine.
-10. An independent security test before launch.
+5. Signed packages to the sites with data from the real database. Today they come from the demo.
+6. A way to replace or remove a site server that has been attached.
+7. A log server, and an agreed routine for who reads the log.
+8. The backup page, and the separate backup of settings and accounts, for the real database.
+9. A release for production. The signed container is tested with the demo.
+10. A check of the server from another machine.
+11. An independent security test before launch.
 
 More: [what is missing](README.md#what-is-missing), [before production](web/README.md#not-done-yet-before-production) and the [known gaps in the database scripts](db/README.md#known-gaps).
 

@@ -55,3 +55,17 @@ export function passkeyError(e: unknown) {
   if (err.name === "NotAllowedError") return "The passkey request was cancelled or timed out."
   return err.message
 }
+
+/** One of the two keys of a new pair for the emergency account. person_id is needed for the first pair only. */
+export async function registerEmergencyKey(place: string, second: boolean, personId?: number) {
+  const { options } = await api.post<{ options: string }>("/api/settings/emergency/pair/options", { second, person_id: personId })
+  const credential = await startRegistration({ optionsJSON: parse(options) })
+  return api.post<{ saved: boolean; number?: number }>("/api/settings/emergency/pair/verify", { credential, place })
+}
+
+/** Check that a key of the emergency account and its PIN work. Signs nobody in. */
+export async function testEmergencyKey() {
+  const { options } = await api.post<{ options: string }>("/api/settings/emergency/test/options")
+  const credential = await startAuthentication({ optionsJSON: parse(options) })
+  return api.post<{ number: number; name: string; place: string }>("/api/settings/emergency/test/verify", { credential })
+}

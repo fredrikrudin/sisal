@@ -66,6 +66,12 @@ class Settings:
     log_cert_file: str | None = None          # when the log server asks for a client certificate
     log_key_file: str | None = None
 
+    # Signing packages for the site servers (site_link.py): this server's name, the certificate and key that `sisal_keys.py issue`
+    # made for it, and the root certificate. The passphrase is in SISAL_KEY_PASS. The demo makes its own when these are empty.
+    node: str = "central-1"
+    package_key_base: str | None = None       # e.g. /etc/sisal/keys/package-signing_central-1 (.key + .crt)
+    package_root_file: str | None = None      # e.g. /etc/sisal/keys/root.crt
+
     # Signed releases (integrity.py): the public key, and the folder with release.json and its signature. tools/sisal_release.py
     # sets both. Here and never in the web pages, for the same reason as above.
     release_key_file: str | None = None
@@ -107,6 +113,9 @@ class Settings:
             log_ca_file=_env("SISAL_LOG_CA_FILE"),
             log_cert_file=_env("SISAL_LOG_CERT_FILE"),
             log_key_file=_env("SISAL_LOG_KEY_FILE"),
+            node=_env("SISAL_NODE", cls.node),
+            package_key_base=_env("SISAL_PACKAGE_KEY_BASE"),
+            package_root_file=_env("SISAL_PACKAGE_ROOT_FILE"),
             release_key_file=_env("SISAL_RELEASE_KEY_FILE"),
             release_dir=_env("SISAL_RELEASE_DIR"),
             backup_dir=_env("SISAL_BACKUP_DIR"),
@@ -133,6 +142,8 @@ class Settings:
             raise RuntimeError("Plain http is only allowed on localhost")
         if bool(self.restore_file) != bool(self.restore_key_file):
             raise RuntimeError("SISAL_RESTORE_FILE and SISAL_RESTORE_KEY_FILE belong together")
+        if bool(self.package_key_base) != bool(self.package_root_file):
+            raise RuntimeError("SISAL_PACKAGE_KEY_BASE and SISAL_PACKAGE_ROOT_FILE belong together")
         if self.mode == "production":
             if self.scheme != "https":
                 raise RuntimeError("Production must use https")

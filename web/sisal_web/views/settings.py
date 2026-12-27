@@ -24,7 +24,7 @@ def everything(request: Request, c: Caller = Depends(settings_caller)):
             "groups": [g for g in r.groups if inside(g["site"])],
             "designs": r.designs, "providers": r.providers,
             "admin_rights": [_right(r, c.whole, g) for g in r.rights_for(a)], "place_kinds": PLACE_KINDS,
-            "sites": [{**s, "last_sync": s["last_sync"].isoformat() if s["last_sync"] else None} for s in r.sites if inside(s["name"])],
+            "sites": [{**s, "last_sync": s["last_sync"].isoformat() if s["last_sync"] else None} for s in map(r.server_view, r.sites) if inside(s["name"])],
             "emergency_sessions": [{**s, "at": s["at"].isoformat()} for s in r.emergency_sessions] if every else [],
             "policy": {**r.policy, "issuer_zones": r.issuer_zones}, "every_site": every, "off_requests": [_off(r, c.whole, q) for q in r.off_requests_for(c.whole)],
             "my_sites": r.site_names(c.whole)}
@@ -462,7 +462,7 @@ def update_door(door_id: int, body: DoorIn, request: Request, c: Caller = Depend
 def admin_candidates(request: Request, q: str = Query(min_length=2, max_length=100), c: Caller = Depends(settings_caller)):
     """Employees who can get an admin account from this admin, by name."""
     r = request.app.state.repo
-    have = {a.person_id for a in r.accounts.values() if a.kind == "admin" and a.status != "closed"}
+    have = {a.person_id for a in r.accounts.values() if a.kind == "admin" and a.admin_kind != "emergency" and a.status != "closed"}
     return [{"id": p.id, "name": r.name(p.id), "home_site": p.home_site} for p in r.people.values()
             if p.kind == "employee" and not p.blocked and p.id not in have and r.in_scope(c.whole, p.id) and q.strip().lower() in r.name(p.id).lower()][:20]
 

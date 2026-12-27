@@ -12,10 +12,11 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 32")]
+  central[("Central database<br/>scripts 1 to 36")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
+  localstaff["The site's own admin pages"] -- site_web --> site
 ```
 
 The life of a card, from [issued_cards](issued_cards.md):
@@ -78,10 +79,17 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 30 | [quick_login](quick_login.md) | Quick login screens: up to six issuers sign in with a QR code beside their name |
 | 31 | [backup](backup.md) | When the full backup is made, and how each one went |
 | 32 | [release_integrity](release_integrity.md) | Signed releases, and the checks of pages and code against them |
-| – | [site_database](site_database.md) | **Each site's own database**, not the central one |
+| 33 | [emergency_account](emergency_account.md) | Emergency admin account that takes both keys of a pair |
+| 34 | [site_attach](site_attach.md) | Attach a site server: one-time code, checks, its number, a second admin |
+| 35 | [site_offline](site_offline.md) | Sites without contact: states, alarms, stopped cards they do not know about, coming back |
+| 36 | [site_staff](site_staff.md) | Tells each site who may sign in to its own admin site, and the visitor cards for when it is offline |
+| – | [site_database](site_database.md) | **Each site's own database**, not the central one: run first |
+| – | [site_offline_local](site_offline_local.md) | **Each site's own database**, second: pauses, when doors stop, the clock |
+| – | [site_admin](site_admin.md) | **Each site's own database**, third: who may sign in to the site's own admin site, and what they may stop |
+| – | [site_visitors](site_visitors.md) | **Each site's own database**, last: visitor cards while central cannot be reached |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql` and `backup.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `backup.sql` and `emergency_account.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql
@@ -144,6 +152,7 @@ It must also have the trigger function `stamp_row()`, which fills in the common 
 | `app_scan` | The public scan page | [card_scan](card_scan.md) |
 | `app_backup` | The program that makes the encrypted backups. Reads every table | [backup](backup.md) |
 | `app_api` | Other systems that ask about guests and vehicles | [guests](guests.md) |
+| `site_web` | The admin site of a site. Only in the **site's own** database: reads, and calls functions | [site_admin](site_admin.md) |
 
 ## Objects that later scripts replace
 
@@ -151,13 +160,18 @@ Read the **last** version. The first one is no longer in use.
 
 | Object | First in | In use from |
 |---|---|---|
+| `add_site()` | 9 | 34 site_attach, which closes it for the applications |
 | `log_change()` | 1 | 5 holder_identities |
 | `log_access()` | 1 | 2 locations_and_access_points |
 | `has_access()` | 2 | 8 access_groups_and_site_sync |
 | `data_grant` | 7 | 10 admin_accounts, as `admin_right` |
 | `my_scopes()`, `may_give()`, `may_delegate()` | 7 | 10 admin_accounts |
 | `prepare_site()` | 8 | 13 cards_to_doors |
-| `fetch_package()` | 8 | 9 sync_roles_and_priorities |
+| `fetch_package()` | 8 | 36 site_staff, which calls the one from 9 sync_roles_and_priorities |
+| `next_sync_job()` | 9 | 35 site_offline |
+| `site_seen()` | 34 | 35 site_offline |
+| `check_card()` at the site | site_database | site_visitors, which calls the one in site_offline_local for ordinary cards |
+| `apply_package()` at the site | site_database | site_visitors, which calls the ones before it |
 | `order_card()` | 11 | 12 card_zones |
 | `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests, 25 card_photo, 27 sites |
 | `end_card()` | 11 | 19 security_reports |

@@ -29,9 +29,9 @@ INSERT INTO central_term (term, node_id, reason, started_at) VALUES (1, 1, 'firs
 
 ## Adding a site
 
-1. `add_site(id, place, public_key, priority)` creates it as `pending`.
-2. A second person calls `set_site(id, 'active', priority, reason)`.
-3. That queues a full sync.
+Use [site_attach](site_attach.md): the server is checked, proves its key, and is approved by a second admin. That also queues a full sync.
+
+`add_site(id, place, public_key, priority)` makes a `pending` site without any checks. After script 34 only the owner of the tables can call it. `set_site(id, status, priority, reason)` still pauses, starts and retires a site.
 
 A site can be `pending`, `active`, `paused` or `retired`. Retired is final. Two sites can never overlap, because every door must belong to exactly one site. Actions are recorded in `site_admin_log`.
 
@@ -44,7 +44,7 @@ A site can be `pending`, `active`, `paused` or `retired`. Retired is final. Two 
 | `full` | 3 | 10 minutes | A site that becomes active |
 | `update` | 4 | 15 minutes | `request_sync()`, a new card |
 
-A worker calls `next_sync_job()`, syncs that site, then calls `finish_sync_job(id)`. Each site has at most one waiting job; a more urgent reason raises it. A job not finished within 2 minutes is handed out again. **The worker itself does not exist yet.**
+A worker calls `next_sync_job()`, syncs that site, then calls `finish_sync_job(id)`. Each site has at most one waiting job; a more urgent reason raises it. A job not finished within 2 minutes is handed out again. **The worker itself does not exist yet:** today each site asks by itself, every ten seconds ([SITE_SERVER.md](../web/docs/SITE_SERVER.md)).
 
 New rights do not start a sync by themselves. The site gets them the next time it asks.
 
@@ -59,4 +59,4 @@ New rights do not start a sync by themselves. The site gets them the next time i
 
 ## Changed later by
 
-[admin_accounts](admin_accounts.md) moves `add_site()`, `set_site()`, `request_primary()` and `approve_primary()` from `app_user` to `app_admin`.
+[admin_accounts](admin_accounts.md) moves `add_site()`, `set_site()`, `request_primary()` and `approve_primary()` from `app_user` to `app_admin`. [site_attach](site_attach.md) then takes `add_site()` away from it.

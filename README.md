@@ -23,11 +23,13 @@ The web demo shows all of this with sample data. The real database is not connec
 - **Consent:** the holder answers about personal data and security vetting before getting a card, and can see and withdraw the answers later. Admins choose what must be ticked and what is only shown. As an option, they can answer by replying to an e-mail. [Read more](web/README.md#consent-from-the-card-holder).
 - **Organisation agreements:** a company accepts GDPR and NIS2 terms once for all its people, also those added later. [Read more](web/README.md#agreement-for-a-whole-organisation).
 - **Several sites:** one installation, where each site has its own admins, approvals, zones and settings, or uses the default. [Read more](web/README.md#sites).
+- **Site servers:** a wizard attaches the server at a new site. It makes a filled-in set-up script, tests the server in ten ways, and needs a second admin. [Read more](web/docs/SITE_SERVER.md).
 - **Partner companies:** register their staff and order access, but never grant it.
 - **Shared computers:** several people signed in at once, switching with their own second factor, and a quick login screen where up to six issuers scan the QR code beside their name. [Read more](web/README.md#switching-user-and-quick-login).
 - **Follow-up:** approvals, security reports and a dashboard per role.
 - **Security log (NIS2):** sign-ins, refused requests, changes and look-ups, protected against tampering and kept as long as you choose. [Read more](web/docs/SECURITY_LOG.md).
 - **Protection against tampering:** a signed, read-only container, and an alarm to every admin if a page or the code has been changed. [Read more](web/docs/RELEASES.md).
+- **Emergency account:** offered at set-up, for the day when no admin can sign in. It takes two security keys together, which are kept apart from each other and from the server. [Read more](web/README.md#emergency-account-break-the-glass).
 - **Backup and restore:** encrypted backups on a schedule, a full one and a separate one of settings and accounts. The server can make them but not read them, and a restore takes two admins. [Read more](web/README.md#backup-and-restore).
 
 | Card holder | Partner company | Issuer at the desk |
@@ -75,7 +77,7 @@ flowchart TB
 ```
 
 - **Central** issues cards, manages rights and approvals, and keeps the history. Other systems never write straight to the database. They go through APIs, and each API has its own identity and only the rights it needs.
-- **Sites** each have their own database, holding the rights for their own doors. They fetch only the changes, keep working offline for a set time per zone, and keep their own logs. Central receives only a seal of each site's log, which shows if the log is changed later.
+- **Sites** each have their own database, holding the rights for their own doors. They fetch only the changes, keep working offline for a set time per zone ([what happens then](web/README.md#when-a-site-loses-contact)), and keep their own logs. Central receives only a seal of each site's log, which shows if the log is changed later.
 - **The database enforces the rules itself.** Row-level security limits who sees which data, per role and per place. Triggers stop self-approval, rights beyond the allowed length, and changes that should never happen. A bug in an application therefore cannot reveal another site's data.
 - **Sensitive fields are encrypted in the application.** Names and personnummer are encrypted with AES-256-GCM, and personnummer can only be searched by exact match, through a blind index. The database server never sees the keys.
 
@@ -86,6 +88,7 @@ flowchart TB
 | [`docs/`](docs/) | [Design concept](docs/SISAL_design_concept.docx) (the full design, 14 chapters), a [shorter system description](docs/Secure_ID_and_access_system.docx), and [pictures of the ID card design](docs/card-design/README.md) |
 | [`db/`](db/README.md) | PostgreSQL scripts (15 or later, [tested](db/tests/README.md) on every change). Each `.sql` has a `.md` with the same name that explains it. `obsolete/` holds a script that `id06_data.sql` replaced; do not run it |
 | [`tools/sisal_keys.py`](tools/sisal_keys.py) | Keys with certificates instead of an HSM. It signs and verifies site packages, and protects data keys |
+| [`tools/sisal_site.py`](tools/sisal_site.py) | The program on the server at each site. It fetches signed packages and keeps the site database up to date. [Read more](web/docs/SITE_SERVER.md) |
 | [`tools/sisal_release.py`](tools/sisal_release.py) | Builds, signs, checks and starts a release. [Read more](web/docs/RELEASES.md) |
 | [`web/`](web/) | Web front end with four views: customer, user, admin and setup/settings. React + shadcn/ui, nginx, FastAPI, MFA with passkeys, and TLS 1.3 to the database. [Read more](web/README.md). New to the code? Start with the [code guide](web/docs/CODE_GUIDE.md) |
 
@@ -111,9 +114,9 @@ Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The 
 6. `id06_data.sql`: ID06 information
 7. `data_access_rights.sql`: rights to the data itself (row-level security)
 8. `access_groups_and_site_sync.sql`: access groups, labels, blocks, site sync
-9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `quick_login.sql`, `backup.sql`, `release_integrity.sql`
+9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `quick_login.sql`, `backup.sql`, `release_integrity.sql`, `emergency_account.sql`, `site_attach.sql`, `site_offline.sql`, `site_staff.sql`
 
-`site_database.sql` runs in each site's own database.
+`site_database.sql`, `site_offline_local.sql`, `site_admin.sql` and `site_visitors.sql` run in each site's own database, in that order.
 
 ## Getting started
 
@@ -142,7 +145,8 @@ cd web && python -m pytest -q tests
 - One complete schema file with all the real tables, tested as a whole.
 - Final SQL for employment, assignments, clearance, verification and partners. These exist only as diagrams.
 - The web front end on the real database (`PgRepo`), and sign-in through Entra ID, BankID or Freja.
-- APIs on the real database for issuing, the guard screen, requests, transport to sites and signature checks.
+- APIs on the real database for issuing, the guard screen, requests, and transport to sites. The program at the site and its signature checks are ready, but get their data from the demo.
+- A program between the door controllers and the site database.
 - Scheduled jobs for expiry, reminders, the HR comparison, and deletion after the retention time.
 - An independent security test before launch.
 

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import random
+import secrets
+import uuid
 from datetime import time, timedelta
 
 from argon2 import PasswordHasher
@@ -83,6 +85,9 @@ def seed(repo: DemoRepo) -> None:
         {"id": 7, "name": "Plant room", "parent": 4, "level": 3, "kind": "room", "zone": "Technical"},
         {"id": 8, "name": "Garage A", "parent": 2, "level": 2, "kind": "outdoor", "zone": "Parking"},
         {"id": 9, "name": "Building B1", "parent": 3, "level": 2, "kind": "building", "zone": None},
+        # A site that waits for its server, to try the guide under Settings > Sites with
+        {"id": 10, "name": "Site East", "code": "EST", "parent": 1, "level": 1, "kind": "site", "zone": "Common areas"},
+        {"id": 11, "name": "Building C1", "parent": 10, "level": 2, "kind": "building", "zone": None},
     ]
     repo.doors = [
         {"id": 1, "name": "A1 main entrance", "kind": "door", "zone": "Office", "place": "Building A1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
@@ -90,6 +95,8 @@ def seed(repo: DemoRepo) -> None:
         {"id": 3, "name": "Plant room", "kind": "door", "zone": "Technical", "place": "Plant room", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
         {"id": 4, "name": "Garage A barrier", "kind": "barrier", "zone": "Parking", "place": "Garage A", "min_factors": 1, "max_offline_hours": 72, "status": "offline"},
         {"id": 5, "name": "B1 turnstile", "kind": "turnstile", "zone": "Office", "place": "Building B1", "min_factors": 1, "max_offline_hours": 24, "status": "online"},
+        {"id": 6, "name": "C1 main entrance", "kind": "door", "zone": "Office", "place": "Building C1", "min_factors": 1, "max_offline_hours": 24, "status": "offline"},
+        {"id": 7, "name": "C1 store", "kind": "door", "zone": "Operations", "place": "Building C1", "min_factors": 1, "max_offline_hours": 24, "status": "offline"},
     ]
     repo.groups = [
         {"id": 1, "name": "Building A1, not server room", "include": ["Building A1"], "exclude": ["Server room 102"], "doors": 2, "site": "Site North"},
@@ -116,7 +123,16 @@ def seed(repo: DemoRepo) -> None:
     repo.sites = [
         {"id": 1, "name": "Site North", "node": "north-1", "last_sync": t - timedelta(minutes=2), "pending": 0, "status": "ok"},
         {"id": 2, "name": "Site South", "node": "south-1", "last_sync": t - timedelta(hours=3), "pending": 14, "status": "late"},
+        {"id": 3, "name": "Site East", "node": None, "last_sync": None, "pending": 0, "status": "not connected"},
     ]
+    # Blank cards for when a site cannot reach SISAL, and a visit from the last time that Site North could not
+    repo.visitor_cards = [{"ref": str(uuid.uuid4()), "site": site, "card_no": f"V-{letter}0{i}", "qr_ref": secrets.token_hex(12).upper(), "added_by": "adm-erik",
+                           "added_at": t - timedelta(days=60), "retired_at": None} for site, letter in (("Site North", "N"), ("Site South", "S")) for i in (1, 2, 3)]
+    ref, start = str(uuid.uuid4()), t - timedelta(hours=26)
+    enc = lambda f, x: repo.keys.active.encrypt(x, f"site_visit.{f}_enc:{ref}")
+    repo.site_visits = [{"ref": ref, "site": "Site North", "card": repo.visitor_cards[0]["ref"], "card_no": "V-N01", "name_enc": enc("name", "Ulla Provsson"), "host_enc": enc("host", "Anna Lindqvist"),
+                         "key_id": repo.keys.active_id, "made_by": "adm-sara", "approved_by": "adm-karin", "from": start, "to": start + timedelta(hours=12), "ended": start + timedelta(hours=3),
+                         "returned": True, "received": start + timedelta(hours=5), "reviewed_by": None, "reviewed_at": None, "in_order": None, "note": None}]
 
     anna = repo.add_person("Anna Lindqvist", "19850412-2386", "employee", "Site North")
     erik = repo.add_person("Erik Holm", "19790101-1234", "employee", "Site North")
@@ -216,7 +232,7 @@ def seed(repo: DemoRepo) -> None:
                               (omar, "Operations", "Site South", 1), (omar, "Technical", "Site South", 1),
                               (anna, "Office", "Site North", 1), (anna, "Parking", "Site North", 1), (erik, "Office", "Organisation", 1),
                               (erik, "High security", "Server room 102", 2), (lisa, "Office", "Site South", 1),
-                              (omar, "Office", "Site South", 1), (maja, "Office", "Site South", 1), (erik, "Harbour", "Site South", 1), (pia, "Office", "Site North", 1), (pia, "Technical", "Site North", 1),
+                              (omar, "Office", "Site South", 1), (omar, "Operations", "Site East", 1), (lisa, "Operations", "Site East", 1), (maja, "Office", "Site South", 1), (erik, "Harbour", "Site South", 1), (pia, "Office", "Site North", 1), (pia, "Technical", "Site North", 1),
                               (jon, "Office", "Site North", 1)):
         repo.rights.append(Right(repo.next_id(), p.id, zone, place, t + timedelta(days=365 if zone == "Common areas" else random.Random(f"{p.id}{zone}").randint(100, 300)), f))
 
@@ -249,7 +265,7 @@ def seed(repo: DemoRepo) -> None:
     rnd = random.Random(7)
     for i in range(60):
         p = rnd.choice([anna, erik, lisa, omar, pia, jon])
-        door = rnd.choice(repo.doors)
+        door = rnd.choice(repo.doors[:5])
         site = "Site South" if door["place"] == "Building B1" else "Site North"
         has = any(r.person_id == p.id and r.zone == door["zone"] and r.place in ("Organisation", site, door["place"])
                   for r in repo.rights)
@@ -287,3 +303,6 @@ def seed(repo: DemoRepo) -> None:
         repo.admin_rights.append({"id": len(repo.admin_rights) + 1, "account": username, "role": "issuer", "setup": False, "sites": ["Site North"],
                                   "valid_to": until(username), "given_by": "adm-erik", "confirmed_by": "adm-lisa", "status": "active"})
     repo.save_quick_screen(erik_adm, None, "Reception", "Site North", ["adm-sara", "adm-nils", "adm-elin", "adm-amir", "adm-tove", "adm-karl"])
+    # The doors to the common areas, which every guest may open. Last, so that the made-up history above has only the others
+    repo.doors += [{"id": i, "name": f"{b} reception", "kind": "door", "zone": "Common areas", "place": f"Building {b}", "min_factors": 1, "max_offline_hours": 24, "status": "online"}
+                   for i, b in ((8, "A1"), (9, "B1"))]

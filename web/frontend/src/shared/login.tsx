@@ -129,9 +129,10 @@ function PasswordForm({ onDone, withReason }: { onDone: () => void; withReason?:
 }
 
 /** Sign in with a passkey, either after the password or on its own: one on this computer or a security key, or one on a phone, with
- *  a QR code on the screen. prove is given when somebody continues their locked session. */
-function PasskeyButtons({ label, onDone, variant = "outline", prove }: {
-  label: string; onDone: () => void; variant?: "outline" | "default"; prove: (byQr: boolean) => Promise<unknown>
+ *  a QR code on the screen. prove is given when somebody continues their locked session. phone={false} leaves out the QR code, which
+ *  needs the internet. */
+function PasskeyButtons({ label, onDone, variant = "outline", prove, phone = true }: {
+  label: string; onDone: () => void; variant?: "outline" | "default"; phone?: boolean; prove: (byQr: boolean) => Promise<unknown>
 }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<"here" | "phone" | null>(null)
@@ -153,9 +154,9 @@ function PasskeyButtons({ label, onDone, variant = "outline", prove }: {
       <Button variant={variant} onClick={() => void go("here")} disabled={!!busy}>
         {busy === "here" ? <Loader2 className="animate-spin" /> : <Fingerprint />} {label}
       </Button>
-      <Button variant="outline" onClick={() => void go("phone")} disabled={!!busy}>
+      {phone && <Button variant="outline" onClick={() => void go("phone")} disabled={!!busy}>
         {busy === "phone" ? <Loader2 className="animate-spin" /> : <QrCode />} Scan a QR code with your phone
-      </Button>
+      </Button>}
     </div>
   )
 }
@@ -214,7 +215,7 @@ function Enroll({ onDone }: { onDone: () => void }) {
   const [done, setDone] = useState<string | null>(null)
   const [totp, setTotp] = useState<{ secret: string; qr: string } | null>(null)
   const [code, setCode] = useState("")
-  const admin = me?.portal === "admin"
+  const admin = me?.portal !== "public"
   const recovery = me?.enrol?.purpose === "recovery"
   async function go(fn: () => Promise<unknown>, what: string) {
     setError(null)
@@ -266,6 +267,24 @@ function Enroll({ onDone }: { onDone: () => void }) {
   )
 }
 
+/** One security key of the emergency account. onFail is for after an error, when the server may have started the sign-in again. */
+function SecurityKeyButton({ label, reason, disabled, onDone, onFail }: {
+  label: string; reason?: string; disabled?: boolean; onDone: () => void; onFail?: () => void
+}) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function go() {
+    setBusy(true); setError(null)
+    try { await signInWithPasskey(reason); onDone() } catch (e) { setError(passkeyError(e)); onFail?.() } finally { setBusy(false) }
+  }
+  return (
+    <div className="grid gap-3">
+      <ErrorNote message={error} />
+      <Button onClick={() => void go()} disabled={disabled || busy}>{busy ? <Loader2 className="animate-spin" /> : <KeyRound />} {label}</Button>
+    </div>
+  )
+}
+
 /** Those who are signed in in this browser. All are locked: whoever is chosen proves their own second factor. */
 function ChooseUser({ others, onChoose, onNew }: { others: Other[]; onChoose: (o: Other) => void; onNew: () => void }) {
   const { refresh, tellTabs } = useAuth()
@@ -291,10 +310,11 @@ function ChooseUser({ others, onChoose, onNew }: { others: Other[]; onChoose: (o
 
 /** Picks the step from me.stage: the list of signed-in users, enrolment, second factor, enrolment code form, or the first step of
  *  the site. */
-export function LoginPage({ portal }: { portal: "public" | "admin" }) {
+export function LoginPage({ portal }: { portal: "public" | "admin" | "site" }) {
   const { me, refresh, tellTabs } = useAuth()
   const [withCode, setWithCode] = useState(false)
   const [reason, setReason] = useState("")
+  const [emergency, setEmergency] = useState(false)
   const [chosen, setChosen] = useState<string | null>(null)         // the ref of the person who continues
   const [someoneNew, setSomeoneNew] = useState(false)
   const done = () => void refresh().then((m) => { if (m.stage === "full") tellTabs() })
@@ -305,14 +325,23 @@ export function LoginPage({ portal }: { portal: "public" | "admin" }) {
   )
   const codeLink = (
     <div className="grid justify-items-center">
-      <Button variant="link" size="sm" onClick={() => setWithCode((b) => !b)}>
+      <Button variant="link" size="sm" className="h-auto whitespace-normal text-center" onClick={() => setWithCode((b) => !b)}>
         {withCode ? "Back to sign-in" : "New here, or lost your sign-in method? Use your enrolment code"}
       </Button>
+      {portal === "admin" && !withCode && <Button variant="link" size="sm" onClick={() => setEmergency(true)}>Nobody can sign in? Use the emergency account</Button>}
       {others.length > 0 && !withCode && back}
     </div>
   )
 
   if (me?.stage === "enroll") return <Enroll onDone={() => { setWithCode(false); void refresh() }} />
+
+  if (me?.stage === "mfa" && me.second_key)
+    return (
+      <Frame title="Now the other key" description="The first key is accepted. Use the other key of the same pair, with its own PIN, within 10 minutes."
+        footer={<Button variant="link" size="sm" onClick={() => void api.post("/api/auth/logout").catch(() => undefined).then(refresh)}>Start again</Button>}>
+        <SecurityKeyButton label="Use the second key" onDone={done} onFail={() => void refresh()} />
+      </Frame>
+    )
 
   if (me?.stage === "mfa")
     return (
@@ -347,16 +376,32 @@ export function LoginPage({ portal }: { portal: "public" | "admin" }) {
       </Frame>
     )
 
+  if (portal === "admin" && emergency)
+    return (
+      <Frame title="Emergency account" description="For when no admin can sign in. Both security keys of a pair are needed, one after the other."
+        footer={<Button variant="link" size="sm" onClick={() => setEmergency(false)}>Back to sign-in</Button>}>
+        <div className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="ereason">Your user name, and what has happened</Label>
+            <Input id="ereason" value={reason} maxLength={200} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
+            <p className="text-muted-foreground text-xs">At least 10 characters. It is logged, and another admin reviews every use.</p>
+          </div>
+          <SecurityKeyButton label="Use the first key" onDone={done} reason={reason.trim()} disabled={reason.trim().length < 10} />
+        </div>
+      </Frame>
+    )
+
+  if (portal === "site")
+    return (
+      <Frame title="Site administration" description="Sign in with the passkey you registered at this site." footer={codeLink}>
+        <PasskeyButtons label="Sign in with passkey" onDone={done} variant="default" phone={false} prove={(byQr) => signInWithPasskey(undefined, byQr)} />
+      </Frame>
+    )
+
   if (portal === "admin")
     return (
       <Frame title="Administration" description="Sign in with your passkey." footer={codeLink}>
-        <div className="grid gap-4">
-          <PasskeyButtons label="Sign in with passkey" onDone={done} variant="default" prove={(byQr) => signInWithPasskey(reason || undefined, byQr)} />
-          <div className="grid gap-2">
-            <Label htmlFor="ereason" className="text-muted-foreground text-xs">Reason (emergency accounts only)</Label>
-            <Input id="ereason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-          </div>
-        </div>
+        <PasskeyButtons label="Sign in with passkey" onDone={done} variant="default" prove={(byQr) => signInWithPasskey(undefined, byQr)} />
       </Frame>
     )
 
