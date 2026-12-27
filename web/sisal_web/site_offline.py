@@ -253,21 +253,25 @@ class SiteOffline:
     # ---- the watch
     def watch_sites(self) -> None:
         """Every minute: put it in the log, and so on the log server, when a site is lost or comes back, and when a card that was
-        stopped can still open doors there. Each thing is said once."""
+        stopped can still open doors there. Each thing is said once. Those who chose it also get a mail (site_alarm.py)."""
         for s in [s for s in self.sites if s.get("public_key") and s["last_sync"]]:
             with self._lock:
                 c, state = self._contact_of(s), self.site_state_now(s, self._watch_from)
                 if state in TROUBLE and state != c["announced"] and not self.planned(s):
                     self.log("system", f"a site is {state}", f"{s['name']}, {s['node']}: last contact {s['last_seen']:%Y-%m-%d %H:%M} UTC", category="system", result="failed", site=s["name"])
                     c["announced"] = state
+                    self._queue_alarm(s, "lost", state)
                 elif state == "online" and c["announced"] != "online":
                     self.log("system", "a site is back", f"{s['name']}, {s['node']}: it has everything", category="system", site=s["name"])
                     c["announced"] = "online"
-                for x in self.unreached(s):
-                    if x["card_ref"] not in c["warned"]:
-                        c["warned"].append(x["card_ref"])
-                        self.log("system", "a stopped card can still open doors", f"{s['name']} has no contact. Card {x['card_no']}, {len(x['doors'])} doors, until {x['until']:%Y-%m-%d %H:%M} UTC at the latest",
-                                 category="system", result="failed", site=s["name"])
+                    self._queue_alarm(s, "back")
+                new = [x for x in self.unreached(s) if x["card_ref"] not in c["warned"]]
+                for x in new:
+                    c["warned"].append(x["card_ref"])
+                    self.log("system", "a stopped card can still open doors", f"{s['name']} has no contact. Card {x['card_no']}, {len(x['doors'])} doors, until {x['until']:%Y-%m-%d %H:%M} UTC at the latest",
+                             category="system", result="failed", site=s["name"])
+                if new:
+                    self._queue_alarm(s, "cards", cards=len(new), until=max(x["until"] for x in new))
 
     # ---- for the page
     def site_status(self, admin) -> list[dict]:

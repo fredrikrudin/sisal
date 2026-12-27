@@ -274,5 +274,17 @@ await maja.getByRole("button", { name: "Demo: put the cable back" }).click()
 await maja.getByText("In contact and up to date.").waitFor()
 await shot(maja, "218-site-back", { height: 560 })
 
+// The option to get the alarm about sites by e-mail. The mail itself (245) was made by hand
+await erik.goto("/settings/smtp")
+await erik.getByLabel("Server", { exact: true }).fill("mail.example.com")
+await erik.getByLabel("Sender address").fill("sisal@example.com")
+await erik.getByRole("button", { name: "Save" }).click()
+await erik.getByText("Saved.").waitFor()
+await open(erik, "/settings/site-alarm", "Site alarm by e-mail")
+await erik.getByLabel("Send to").fill("duty@example.com\nguard-south@example.com")
+await erik.getByRole("switch", { name: "Send the alarm" }).click()
+await erik.getByText("Turned on.").waitFor()
+await shot(erik, "244-site-alarm", { height: 900 })
+
 await browser.close()
 if (errors.length) { console.error("Errors on the pages:", errors); process.exit(1) }

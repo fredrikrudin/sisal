@@ -2,7 +2,7 @@
  *  not know about. Also the warning about such a card where it is stopped. The rules are in sisal_web/site_offline.py. */
 
 import { useEffect, useState } from "react"
-import { CalendarOff, Check, CloudOff, LogIn, Plug, TriangleAlert, Unplug } from "lucide-react"
+import { BellRing, CalendarOff, Check, CloudOff, LogIn, Plug, TriangleAlert, Unplug } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -179,7 +179,8 @@ export function SiteStatusPage() {
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
   return (
     <>
-      <PageHeader title="Site servers" description="Every site decides at its own doors, also without contact, but only for a limited time. Here you see how each one is doing." />
+      <PageHeader title="Site servers" description="Every site decides at its own doors, also without contact, but only for a limited time. Here you see how each one is doing."
+        actions={data.may_plan && <Button variant="outline" asChild><Link to="/settings/site-alarm"><BellRing /> Alarm by e-mail</Link></Button>} />
       <ErrorNote message={error} />
       <div className="grid gap-6">{data.sites.map((s) => <SiteCard key={s.id} s={s} d={data} reload={reload} />)}</div>
       {!data.sites.length && <Empty>No sites.</Empty>}

@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import {
-  Archive, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, Siren, UserRoundSearch, KeyRound, MailPlus, Contact, Webhook } from "lucide-react"
+  Archive, BellRing, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, Siren, UserRoundSearch, KeyRound, MailPlus, Contact, Webhook } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -38,6 +38,7 @@ import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
 import { SecurityLog } from "./security-log"
 import { SecurityReports } from "./security-reports"
 import { OfflineVisits } from "./offline-visits"
+import { SiteAlarmPage } from "./site-alarm"
 import { SiteStatusPage } from "./site-status"
 import { DirectoriesPage } from "./directories-page"
 import { ApiInvitations, ApiKeys, ApiOverview, ApiPeople } from "./api-keys"
@@ -116,6 +117,7 @@ function App() {
       { to: "/settings/database", label: "Database", icon: <Database /> },
       { to: "/settings/backup", label: "Backup", icon: <Archive /> },
       { to: "/settings/smtp", label: "E-mail", icon: <Mail /> },
+      { to: "/settings/site-alarm", label: "Site alarm by e-mail", icon: <BellRing /> },
       { to: "/settings/mail-log", label: "Sent e-mail", icon: <MailCheck /> },
       { to: "/settings/consent-mail", label: "Consent by e-mail", icon: <MailQuestion /> },
       { to: "/settings/org-agreements", label: "Organisation agreements", icon: <Handshake /> },
@@ -163,6 +165,7 @@ function App() {
             <Route path="/settings/database" element={<DatabasePage />} />
             <Route path="/settings/backup" element={<BackupPage />} />
             <Route path="/settings/smtp" element={<SmtpPage />} />
+            <Route path="/settings/site-alarm" element={<SiteAlarmPage />} />
             <Route path="/settings/mail-log" element={<MailLogPage />} />
             <Route path="/settings/consent-mail" element={<ConsentMailPage />} />
             <Route path="/settings/org-agreements" element={<OrgAgreementsPage />} />

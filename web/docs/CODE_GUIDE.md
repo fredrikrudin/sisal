@@ -85,6 +85,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 | `emergency.py` | `EmergencyRules`, part of `DemoRepo`: the emergency account, its key pairs, and who confirms them |
 | `repo.py` | `DemoRepo`: data model and business rules |
 | `sites.py` | `SiteRules`, part of `DemoRepo`: what belongs to which site, settings per site, zones and places, admin rights |
+| `site_alarm.py` | `SiteAlarm`, part of `DemoRepo`: the option to get the alarms about sites by e-mail, who gets them, and what waits to be sent. `mailer.py` makes the mail |
 | `site_offline.py` | `SiteOffline`, part of `DemoRepo`, in front of `SiteLink`: the state of each site server, the alarms, stopped cards that a site does not know about, and coming back |
 | `api_keys.py` | `ApiKeyRules`, part of `DemoRepo`: API keys with their access rights, invitations, and the people outside who look after keys |
 | `schedule.py` | `ScheduleRules`, part of `DemoRepo`: the issuing schedule, its bookings and when an invitation may be sent |
