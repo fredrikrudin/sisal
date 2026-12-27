@@ -49,6 +49,13 @@ export async function approveQuick(code: string, options: string) {
   return api.post<{ ok: boolean }>("/api/auth/quick/approve", { code, credential })
 }
 
+/** A cancelled or timed-out passkey prompt gets a plain message; other errors keep their own. */
+export function passkeyError(e: unknown) {
+  const err = e as Error
+  if (err.name === "NotAllowedError") return "The passkey request was cancelled or timed out."
+  return err.message
+}
+
 /** One of the two keys of a new pair for the emergency account. person_id is needed for the first pair only. */
 export async function registerEmergencyKey(place: string, second: boolean, personId?: number) {
   const { options } = await api.post<{ options: string }>("/api/settings/emergency/pair/options", { second, person_id: personId })

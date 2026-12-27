@@ -213,12 +213,12 @@ def _serve_static(app: FastAPI, folder: str) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def files(path: str, request: Request):
-        """One file, or index.html/admin.html so the browser router can show the path. Never outside the folder."""
+        """One file, or the page of this host so the browser router can show the path. Never outside the folder."""
         target = (root / path).resolve()
         if path and target.is_file() and target.is_relative_to(root) and not path.endswith(".html"):
             return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"}
                                 if path.startswith("assets/") else None)
-        page = "admin.html" if request.state.portal == "admin" else "index.html"
+        page = {"admin": "admin.html", "phone": "phone.html"}.get(request.state.portal, "index.html")
         return FileResponse(root / page, headers={"Cache-Control": "no-store"})
 
 

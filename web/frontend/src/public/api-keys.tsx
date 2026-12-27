@@ -10,10 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { api, ApiError, setKeyCsrf } from "@/lib/api"
 import { CompanyLogo } from "@/lib/branding"
 import { fmtDate, fmtTime } from "@/lib/use-api"
-import { signInForKeys, signUpForKey } from "@/lib/webauthn"
+import { passkeyError, signInForKeys, signUpForKey } from "@/lib/webauthn"
 import { type ApiKey, Ends, NewKey, Overlap, RIGHTS, Rights, where } from "@/shared/api-keys"
 import { Empty, ErrorNote, Loading, StatusBadge } from "@/shared/bits"
-import { Frame, passkeyError } from "@/shared/login"
+import { Frame } from "@/shared/login"
 
 type Holder = { csrf: string; name: string; email: string; company: string; fresh: boolean; keys: ApiKey[] }
 type Invitation = { kind: "key" | "passkey"; name: string; email: string; company: string; system: string; scopes: string[]; sites: string[] | null; days: number; expires_at: string; known: boolean }

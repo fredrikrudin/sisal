@@ -213,7 +213,7 @@ The API is for the internal network. For partners, [`kong.yml`](../deploy/kong/k
 
 | What | Why |
 |---|---|
-| SISAL answers 421, *Unknown host* | Kong calls `127.0.0.1`, and SISAL accepts only its own two names. Kong must send `Host:` with the name of the **public** site. On the admin host SISAL also asks for the client certificate that nginx has checked |
+| SISAL answers 421, *Unknown host* | Kong calls `127.0.0.1`, and SISAL accepts only its own host names. Kong must send `Host:` with the name of the **public** site. On the admin host SISAL also asks for the client certificate that nginx has checked |
 | The partner API gives 404 | `/api/partner/v1` is in the file, but not in SISAL |
 | The address of the caller | Kong must be in `SISAL_TRUSTED_PROXIES` and overwrite `X-Real-IP` and `X-Forwarded-For`, or limits and logs get the wrong address |
 

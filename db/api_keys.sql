@@ -6,8 +6,9 @@
 -- for app_user trust that the holder has signed in. The same rules for the demo are in web/sisal_web/api_keys.py.
 BEGIN;
 
+-- The whole list, also 'site_alarm' from script 37
 ALTER TABLE mail_log DROP CONSTRAINT mail_log_kind_check, ADD CONSTRAINT mail_log_kind_check
-  CHECK (kind IN ('ticket','notice','cancelled','test','consent','reply','invitation','invitation_cancelled','key_invite','key_passkey'));
+  CHECK (kind IN ('ticket','notice','cancelled','test','consent','reply','invitation','invitation_cancelled','site_alarm','key_invite','key_passkey'));
 
 -- What a key can be allowed to do. 'reason' means nothing without 'verify'
 CREATE FUNCTION valid_key_scopes(p text[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$

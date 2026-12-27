@@ -1,4 +1,5 @@
 /** Takes the pictures of the quick login screen (149 to 153) from a freshly started demo, as take-screenshots.mjs does for the rest.
+ *  Start the demo with SISAL_PHONE_HOST=phone.admin.localhost too, so that the phone uses the host it has in production.
  *  Six issuers register a passkey, a computer is connected, and Sara and Elin scan with a phone. It is also a test of the whole flow in
  *  a real browser: it stops if a step does not work. */
 

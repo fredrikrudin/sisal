@@ -29,7 +29,8 @@ import { ScannerTest } from "./scanner-test"
 import { OrgAgreementsPage } from "./org-agreements"
 import { EmergencyPage, EmergencyStep } from "./emergency"
 import { PermitLevelsPage } from "./permits"
-import { QuickLogin, QuickPhone } from "./quick-login"
+import { QuickPhone } from "@/phone/approve"
+import { QuickLogin } from "./quick-login"
 import { QuickScreens } from "./quick-screens"
 import { SchedulePage, Schedules } from "./schedule"
 import { SecurityDashboard } from "./secdash"
@@ -54,7 +55,7 @@ const EVERY_SITE_ONLY = ["/settings/emergency", "/settings/branding", "/settings
 function App() {
   const { me } = useAuth()
   const choice = useSiteChoice()
-  // What a phone opens when it scans a code on a quick login screen. The phone itself is not signed in
+  // What a phone opens when it scans a code on a quick login screen, when it has no host of its own. The phone is not signed in
   const path = useLocation().pathname
   if (path === "/quick") return <QuickPhone />
   if (!me) return <Loading />

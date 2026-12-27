@@ -56,6 +56,7 @@ The owner of the tables and superusers can turn off the protection of the logs, 
 SISAL_MODE=production
 SISAL_PUBLIC_HOST=sisal.example.com
 SISAL_ADMIN_HOST=admin.sisal.example.com
+SISAL_PHONE_HOST=phone.admin.sisal.example.com
 SISAL_REQUIRE_ADMIN_CLIENT_CERT=1
 SISAL_DB_HOST=db1.sisal.internal
 SISAL_DB_CA_FILE=/etc/sisal/db/sisal-db-ca.crt

@@ -25,15 +25,16 @@ Then open http://localhost:5173 for the public site and http://admin.localhost:5
 
 To see the built pages with sample data, build and start the demo server as described in [web/README.md](../README.md#run-the-demo).
 
-## Three sites, three bundles
+## Four sites, four bundles
 
 | Page | Entry point | Views |
 |---|---|---|
 | `index.html` | `src/public/main.tsx` | User and customer, and the scan page behind the QR code |
 | `admin.html` | `src/admin/main.tsx` | Admin and settings |
 | `site.html` | `src/site/main.tsx` | The [admin site of a site](../docs/SITE_ADMIN.md), on the server there |
+| `phone.html` | `src/phone/main.tsx` | The page where an issuer approves a quick login on a phone |
 
-Never import anything from `src/admin/` in `src/public/` or `src/site/`. That is what keeps admin code off the public site.
+Never import anything from `src/admin/` in `src/public/`, `src/phone/` or `src/site/`. That is what keeps admin code off the pages that need no client certificate, and off the site servers.
 
 | Public site | Admin site |
 |:---:|:---:|
@@ -46,7 +47,8 @@ After a change that shows in a menu or on a page, retake the pictures in the REA
 | Folder | Contents |
 |---|---|
 | `src/public/` | `user.tsx`, `guests.tsx` (the host's guests), `customer.tsx`, `scan.tsx`, `consent.tsx` (the page behind the consent link), `api-keys.tsx` (sign-up and own keys, for people without an account) |
-| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people and approvals; `security-log.tsx` has the log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests; `schedule.tsx` has the issuing schedule; `photo.tsx` has the picture for the card; `sites.tsx` has the choice of site, places and settings per site; `quick-login.tsx` has the quick login screen and the page on the phone; `quick-screens.tsx` has its settings; `admin-rights.tsx` has who is an admin where; `offline-visits.tsx` has the review of visitor cards from sites that were offline; `backup.tsx` has backup and restore; `api-keys.tsx` has the API section |
+| `src/admin/` | One file per area. `admin-pages.tsx` has the overview, people and approvals; `security-log.tsx` has the log; `settings-pages.tsx` has most of the settings; `guests.tsx`, `visit.tsx` and `guest-status.tsx` have the guests; `schedule.tsx` has the issuing schedule; `photo.tsx` has the picture for the card; `sites.tsx` has the choice of site, places and settings per site; `quick-login.tsx` has the quick login screen; `quick-screens.tsx` has its settings; `admin-rights.tsx` has who is an admin where; `offline-visits.tsx` has the review of visitor cards from sites that were offline; `backup.tsx` has backup and restore; `api-keys.tsx` has the API section |
+| `src/phone/` | `approve.tsx`, the page that a phone opens after scanning a code on a quick login screen |
 | `src/site/` | `pages.tsx` (overview, logs, staff), `cards.tsx` (check and stop a card), `visitors.tsx` (visitor cards), `words.ts` |
 | `src/shared/` | Used by more than one site: sign-in and switching user, page frame, sign-in methods, My account, consent, the agreement of an organisation, what I have agreed to, About this system, the ID card, small building blocks |
 | `src/lib/` | API calls, who is signed in, passkeys, branding, personnummer, USB scanners, cameras, the rows of the issuing schedule |
