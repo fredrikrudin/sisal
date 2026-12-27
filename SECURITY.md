@@ -103,7 +103,8 @@ Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-g
 | The guard at a site can also stop a card or a person there. The admins see it at the next contact | App, Database |
 | A card that is stopped while a site has no contact opens doors there until the offline limit at most: 24 hours, or 1 hour for high security. SISAL says where and until when, so that the guard can stop it, and puts it in the log | App, Database |
 | A site without contact is noticed within 15 minutes. After more than 30 days, its server gets nothing until an admin lets it in | App, Database |
-| Other systems have a key each, stored as a hash, with only the rights they need. A key can be taken back | App |
+| Other systems have a key each, stored as a hash, with only the rights and the sites they need, and a last day. A key can be taken back at once | App, Database |
+| Somebody outside gets a key only by invitation, with a link that works once. They sign in with a passkey, and no admin sees their key | App, Database |
 | Each site decides at its own doors, also offline, but only for a set time. Turning back the clock locks the doors. Sensitive zones can ask for more factors | Database |
 | Packages to the sites are signed. A changed package, or one from the wrong server, is refused | App, Tool |
 

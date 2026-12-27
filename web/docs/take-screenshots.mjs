@@ -88,7 +88,6 @@ for (const [path, heading, name, height] of [
   ["/admin/cards", "Card printing", "20-card-queue", 1000],
   ["/admin/secdash", "Security dashboard", "84-secdash-admin", 1150],
   ["/settings/places", "Places and zones", "14-settings-places", 1000],
-  ["/settings/cards", "Cards and sign-in", "56-verify-clients", 1000],
   ["/settings/directories", "Directories", "80-directories-settings", 1000],
   ["/settings/permits", /./, "91-permit-levels", 1000],
   ["/settings/admins", "Admin rights", "16-settings-admins", 1000],

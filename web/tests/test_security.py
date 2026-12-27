@@ -722,11 +722,11 @@ def test_verify_api_needs_a_key_and_hides_reason_without_scope(app):
     assert _verify(machine, {"card_no": "7K4M-92QX"}).status_code == 422        # the card number is not accepted
     assert _verify(machine, {"qr": anna.qr_ref, "credential": anna.credential_ref}).status_code == 422
     adm, csrf = _admin(app)
-    r = adm.post("/api/settings/verify-clients", json={"name": "Door B1", "reason": False}, headers={"X-CSRF-Token": csrf}).json()
+    r = adm.post("/api/settings/api-keys", json={"name": "Door B1", "scopes": ["verify"]}, headers={"X-CSRF-Token": csrf}).json()
     key = r["key"]
     ended = next(x for x in repo.cards if x.card_no == "4DXP-6NB8")
     assert "result" not in _verify(machine, {"qr": ended.qr_ref}, key=key).json()
-    adm.post(f"/api/settings/verify-clients/{r['id']}/revoke", headers={"X-CSRF-Token": csrf})
+    adm.post(f"/api/settings/api-keys/{r['id']}/revoke", headers={"X-CSRF-Token": csrf})
     assert _verify(machine, {"qr": ended.qr_ref}, key=key).status_code == 401
     assert any(s.get("client") == "Door B1" for s in repo.scans)
 

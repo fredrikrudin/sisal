@@ -64,7 +64,10 @@ function Body({ id, d }: { id: string; d: any }) {  // eslint-disable-line @type
       <Link to="/settings/admins" className="text-primary mt-2 inline-block text-sm underline-offset-2 hover:underline">Review</Link></>
     case "pnr": return <><Big n={d.count} /><List items={d.items} render={(x) => <><span className="font-mono">{x.by}</span><div className="text-muted-foreground text-xs">{fmtTime(x.at)}: {x.reason}</div></>} /></>
     case "keys": return <><Big n={d.active} /><p className="text-muted-foreground -mt-1 mb-2 text-xs">active keys</p>
-      <List items={d.unused_30d} empty="All keys used in the last 30 days." render={(x) => <>Not used for 30 days: {x}</>} /></>
+      <List items={d.unused_30d} empty="All keys used in the last 30 days." render={(x) => <>Not used for 30 days: {x}</>} />
+      {d.ends_30d.length > 0 && <List items={d.ends_30d} empty="" render={(x) => <>Ends within 30 days: {x}</>} />}
+      {d.invited > 0 && <p className="text-muted-foreground mt-2 text-xs">{d.invited} invitation{d.invited > 1 && "s"} not answered yet</p>}
+      <Link to="/settings/api/keys" className="text-primary mt-2 inline-block text-sm underline-offset-2 hover:underline">API keys</Link></>
     case "install": return <><div className="mb-2 flex gap-1.5"><StatusBadge status="fail" label={`${d.summary.fail} fail`} /><StatusBadge status="warn" label={`${d.summary.warn} warnings`} /><StatusBadge status="pass" label={`${d.summary.pass} pass`} /></div>
       <List items={d.items} empty="Everything passes." render={(x) => <><StatusBadge status={x.status} label={x.status === "fail" ? "Fail" : "Warn"} /> {x.title}<div className="text-muted-foreground text-xs">{x.detail}</div></>} />
       <Link to="/settings/install" className="text-primary mt-2 inline-block text-sm underline-offset-2 hover:underline">Full check</Link></>

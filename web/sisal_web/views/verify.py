@@ -19,6 +19,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 
+from ..repo import now
 from ..seclog import origin
 
 router = APIRouter(prefix="/api/verify/v1", tags=["verify"])
@@ -37,6 +38,14 @@ def verify_client(request: Request, authorization: str | None = Header(default=N
         o.who = f"api:{client.name}"                   # for the security log
     if not st.verify_limiter.hit(f"verify:{client.id}"):
         raise HTTPException(429, "Too many requests for this client")
+    client.last_used, client.checks = now(), client.checks + 1
+    return client
+
+
+def card_client(client=Depends(verify_client)):
+    """A system whose key may check cards."""
+    if "verify" not in client.scopes:
+        raise HTTPException(403, "This key may not check cards")
     return client
 
 
@@ -55,7 +64,7 @@ class VerifyIn(BaseModel):
 
 
 @router.post("/card")
-def verify(body: VerifyIn, request: Request, client=Depends(verify_client)):
+def verify(body: VerifyIn, request: Request, client=Depends(card_client)):
     """Check one card. See the module text for the answer."""
     try:
         return request.app.state.repo.verify_card(client, body.qr, body.credential, body.door)
@@ -125,7 +134,7 @@ def guest_client(client=Depends(verify_client)):
 def guests(request: Request, site: str | None = Query(default=None, max_length=100), client=Depends(guest_client)):
     """GET /api/verify/v1/guests, optionally ?site=Site North: everyone who is here or expected, whom they visit and
     their vehicle. The status values are those of DemoRepo.visit_status()."""
-    from ..repo import last_day, now
+    from ..repo import last_day
     r = request.app.state.repo
     out = []
     for v in r.visits_open(client, site):
@@ -136,6 +145,13 @@ def guests(request: Request, site: str | None = Query(default=None, max_length=1
     return {"checked_at": now().isoformat(), "guests": out}
 
 
+def vehicle_client(client=Depends(verify_client)):
+    """A system whose key may look up vehicles. One that may read guests sees their vehicles there, so it may too."""
+    if not {"vehicles", "guests"} & set(client.scopes):
+        raise HTTPException(403, "This key may not look up vehicles")
+    return client
+
+
 class VehicleIn(BaseModel):
     """A number plate, as a camera or a person reads it. Spaces, dashes and case do not matter."""
     plate: str = Field(min_length=2, max_length=15)
@@ -143,11 +159,11 @@ class VehicleIn(BaseModel):
 
 
 @router.post("/vehicle")
-def vehicle(body: VehicleIn, request: Request, client=Depends(guest_client)):
+def vehicle(body: VehicleIn, request: Request, client=Depends(vehicle_client)):
     """POST /api/verify/v1/vehicle, for a barrier or a parking attendant: does this car belong to a guest?
     parking_allowed = the guest is here and may park. expected_today = pre-registered, but not at the desk yet.
     No names. An unknown car gets the same shape with both false."""
-    from ..repo import last_day, now
+    from ..repo import last_day
     r = request.app.state.repo
     try:
         v = r.find_vehicle(client, body.plate, body.site)
