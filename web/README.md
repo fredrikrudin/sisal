@@ -360,6 +360,26 @@ Demo: sign in as `adm-maja` for Site South, and as `adm-erik` for every site.
 |---|---|
 | ![Add a zone](docs/screenshots/130-add-zone.png) | ![Only the access at this site is shown](docs/screenshots/133-visitor-from-another-site.png) |
 
+### Attach a site server
+
+Each site has a server of its own, so that its doors work when the connection is down. **Settings > Sites > Attach a server** leads through it, for admins of every site:
+
+1. **Site and name.** Choose the site and name its server.
+2. **Set up the server.** Download a script that is filled in for this server, run it there, and type the one-time code.
+3. **Checks.** SISAL decides ten checks from what the server answers.
+4. **Right server?** Type the number that the person at the server reads out.
+5. **Approval and first sync.** Another admin approves, and SISAL compares what the server has with what it sent.
+
+| The script and the code | The checks |
+|---|---|
+| ![The script, its checksum and the one-time code](docs/screenshots/201-attach-script.png) | ![Ten checks, and the field for the number of the server](docs/screenshots/202-attach-checks.png) |
+| **Another admin approves** | **Attached** |
+| ![What the server gets, and the Approve button](docs/screenshots/205-attach-approve.png) | ![Doors, rights and cards at the site](docs/screenshots/206-attached.png) |
+
+In the demo, **Site East** has no server yet. **Pretend to be the server** plays it, or run the script on a Linux computer that also runs the demo. Then sign in as `adm-karin` to approve.
+
+[Site servers](docs/SITE_SERVER.md) has the whole guide: options of the script, set-up by hand, and what is not built yet.
+
 ## Issuer role (guard or helpdesk)
 
 An **issuer** is an admin account with a narrower role, for a guard or the helpdesk at one site. It signs in with a passkey like every admin.
@@ -878,7 +898,8 @@ SISAL_TEST_PG_DIR=/path/to/certs python -m pytest tests/test_db_tls.py   # 5 TLS
 7. **Backup page for PostgreSQL.** The full backup of the database works with `backup_db.py`. The page, and the separate backup of settings and accounts, need `PgRepo`.
 8. **The data-keys passphrase** from a systemd credential or an HSM, and key rotation through `crypto_key`.
 9. **An outside check of the server**, such as Wazuh. SISAL checks its own files, but someone with root can also change the check ([docs/RELEASES.md](docs/RELEASES.md#what-it-cannot-see)).
-10. **An independent penetration test before launch**, as the design concept recommends.
+10. **Site servers from the real database**, and a way to replace or remove one ([docs/SITE_SERVER.md](docs/SITE_SERVER.md#what-is-not-built)).
+11. **An independent penetration test before launch**, as the design concept recommends.
 
 ## Layout
 
@@ -889,7 +910,7 @@ sisal_web/          FastAPI app: config, security, sessions, auth (MFA), crypto,
 frontend/           React + shadcn/ui; index.html = public bundle, admin.html = admin bundle
 deploy/nginx/       nginx config for both hosts, headers and proxy snippets
 deploy/kong/        Kong OSS config, ready for a future partner API
-deploy/systemd/     hardened service unit, and the backup of the database with its timer
+deploy/systemd/     hardened service unit, the backup of the database with its timer, and the service at a site
 deploy/postgresql.md TLS and pg_hba setup
 deploy/demo-smoke-test.sh  checks a built demo image
 deploy/release-smoke-test.sh  makes a signed release, and checks that changed ones are refused

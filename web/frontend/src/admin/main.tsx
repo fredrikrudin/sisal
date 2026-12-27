@@ -36,6 +36,7 @@ import { DatabasePage, InstallCheckPage, SmtpPage } from "./system-pages"
 import { SecurityLog } from "./security-log"
 import { SecurityReports } from "./security-reports"
 import { DirectoriesPage } from "./directories-page"
+import { AttachServerPage } from "./attach-server"
 import { BackupPage } from "./backup"
 import { BrandingPage } from "./branding-page"
 import { AdminRights } from "./admin-rights"
@@ -148,6 +149,7 @@ function App() {
             <Route path="/settings/admins" element={<AdminRights />} />
             <Route path="/settings/quick-screens" element={<QuickScreens />} />
             <Route path="/settings/sites" element={<Sites />} />
+            {everySite && <Route path="/settings/sites/attach/:id?" element={<AttachServerPage />} />}
             <Route path="/settings/policy" element={<SecurityPolicy />} />
           </>
         )}

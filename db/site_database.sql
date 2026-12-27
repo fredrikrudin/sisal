@@ -8,6 +8,16 @@ CREATE TABLE site_config (
   version   bigint      NOT NULL DEFAULT 0,
   synced_at timestamptz                              -- when central made the latest package
 );
+CREATE TABLE site_link (                             -- the connection to central, kept by tools/sisal_site.py
+  one         boolean PRIMARY KEY DEFAULT true CHECK (one),
+  node        varchar(30)  NOT NULL,                -- the name of this server
+  site_name   varchar(60)  NOT NULL,
+  central     varchar(200) NOT NULL,                -- the address it calls
+  last_try    timestamptz,
+  last_ok     timestamptz,                          -- when central last agreed on what the site has
+  last_error  varchar(300),                         -- empty after a round that worked
+  sync_wanted timestamptz                           -- set it to now() to sync at once. The program looks every second
+);
 CREATE TABLE local_right (
   source_ref  uuid NOT NULL, door_ref uuid NOT NULL, person_ref uuid NOT NULL,
   valid_from  timestamptz NOT NULL, valid_to timestamptz NOT NULL,
@@ -96,6 +106,21 @@ BEGIN
   UPDATE site_config SET term = (p->>'term')::int, version = (p->>'version')::bigint, synced_at = made;
   RETURN (p->>'version')::bigint;
 END $$;
+
+-- What the site has, for central to compare with what it sent. The lines are written the same way by site_digest() in
+-- site_attach.sql and by lines() in web/sisal_web/site_link.py. No names, and nothing about the events but their number and last hash.
+CREATE FUNCTION site_report() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  WITH l AS (
+    SELECT 'R' AS kind, concat_ws('|', 'R', source_ref, door_ref, person_ref, floor(extract(epoch FROM valid_from))::bigint,
+                                  floor(extract(epoch FROM valid_to))::bigint, min_factors, floor(extract(epoch FROM max_offline))::bigint) AS line FROM local_right
+    UNION ALL
+    SELECT 'C', concat_ws('|', 'C', card_ref, person_ref, floor(extract(epoch FROM valid_from))::bigint, floor(extract(epoch FROM valid_to))::bigint) FROM local_card)
+  SELECT jsonb_build_object('site', c.site_ref, 'term', c.term, 'version', c.version,
+           'rights', (SELECT count(*) FROM l WHERE kind = 'R'), 'cards', (SELECT count(*) FROM l WHERE kind = 'C'),
+           'digest', (SELECT encode(sha256(convert_to(COALESCE(string_agg(line, chr(10) ORDER BY line COLLATE "C"), ''), 'UTF8')), 'hex') FROM l),
+           'seq', COALESCE(e.seq, 0), 'hash', COALESCE(encode(e.hash, 'hex'), ''), 'broken', first_broken_event())
+    FROM site_config c LEFT JOIN LATERAL (SELECT seq, hash FROM site_event ORDER BY seq DESC LIMIT 1) e ON true;
+$$;
 
 -- The whole door decision: card, blocks, right, freshness and number of factors. Always logs.
 -- Only 'allow' means yes; anything else, or an error, keeps the door locked.

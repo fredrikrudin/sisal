@@ -24,7 +24,7 @@ def everything(request: Request, c: Caller = Depends(settings_caller)):
             "groups": [g for g in r.groups if inside(g["site"])],
             "designs": r.designs, "providers": r.providers,
             "admin_rights": [_right(r, c.whole, g) for g in r.rights_for(a)], "place_kinds": PLACE_KINDS,
-            "sites": [{**s, "last_sync": s["last_sync"].isoformat() if s["last_sync"] else None} for s in r.sites if inside(s["name"])],
+            "sites": [{**s, "last_sync": s["last_sync"].isoformat() if s["last_sync"] else None} for s in map(r.server_view, r.sites) if inside(s["name"])],
             "emergency_sessions": [{**s, "at": s["at"].isoformat()} for s in r.emergency_sessions] if every else [],
             "policy": {**r.policy, "issuer_zones": r.issuer_zones}, "every_site": every, "off_requests": [_off(r, c.whole, q) for q in r.off_requests_for(c.whole)],
             "my_sites": r.site_names(c.whole)}

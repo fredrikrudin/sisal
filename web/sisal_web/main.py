@@ -23,7 +23,9 @@ from .quick import QuickCodes
 from .seclog import Forwarder
 from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
-from .views import admin, backup, branding, consent, customer, quick, scan, schedule, settings as settings_view, user, verify
+from .site_link import PackageSigner
+from .site_pretend import sync_all
+from .views import admin, backup, branding, consent, customer, quick, scan, schedule, settings as settings_view, site_link, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -42,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Run the hourly jobs and the copy of the security log for as long as the app runs."""
         app.state.repo.log("system", "SISAL started", s.mode, category="system")
         app.state.log_copy.start()
-        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app)), asyncio.create_task(_back_up(app))]
+        jobs = [asyncio.create_task(_clean_up(app)), asyncio.create_task(_read_replies(app)), asyncio.create_task(_back_up(app)), asyncio.create_task(_sync_pretend(app))]
         yield
         for job in jobs:
             job.cancel()
@@ -78,6 +80,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.repo.policy.update(user_idle=s.user_idle_minutes, user_max=s.user_max_hours,
                                      admin_idle=s.admin_idle_minutes, admin_max=s.admin_max_hours)
 
+    app.state.repo.packages = PackageSigner.from_files(s.node, s.package_key_base, s.package_root_file, os.environ.get("SISAL_KEY_PASS", "").encode()) \
+        if s.package_key_base else PackageSigner.for_demo()
+    app.state.pretend = {}                         # demo: attach id -> PretendSite
     app.state.log_copy = Forwarder(app.state.repo.seclog, s.log_host, s.log_port, s.log_ca_file, s.log_cert_file, s.log_key_file)
 
     if s.release_dir:
@@ -85,7 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.guard = integrity.Guard(app.state.repo, s.release_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, site_link.router, site_link.machine, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)
@@ -154,6 +159,16 @@ async def _back_up(app: FastAPI) -> None:
                 await asyncio.to_thread(repo.make_backup, scope)
         except Exception:
             log.exception("The scheduled backup failed")
+
+
+async def _sync_pretend(app: FastAPI) -> None:
+    """Demo only: every few seconds, let the pretend site servers fetch their packages."""
+    while True:
+        await asyncio.sleep(3)
+        try:
+            await asyncio.to_thread(sync_all, app.state.pretend)
+        except Exception:
+            log.exception("The pretend site servers could not sync")
 
 
 def _start_from_backup(repo, path: str, key_path: str) -> None:

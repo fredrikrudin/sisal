@@ -1,0 +1,33 @@
+# Keeps the database of a site server up to date with SISAL. On the server at the site, not on the central one.
+# The set-up script from Settings > Sites installs it. By hand: web/docs/SITE_SERVER.md
+[Unit]
+Description=SISAL site server
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=sisal-site
+Group=sisal-site
+ExecStart=/opt/sisal-site/venv/bin/python /opt/sisal-site/sisal_site.py run
+Restart=always
+RestartSec=10
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

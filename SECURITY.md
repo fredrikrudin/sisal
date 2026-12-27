@@ -99,11 +99,28 @@ Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-g
 | The guard at a site can also stop a card or a person there. An offline site gets stops from elsewhere when it is connected again | Database |
 | Other systems have a key each, stored as a hash, with only the rights they need. A key can be taken back | App |
 | Each site decides at its own doors, also offline, but only for a set time. Sensitive zones can ask for more factors | Database |
-| Packages to the sites are signed. A changed package, or one from the wrong server, is refused | Tool |
+| Packages to the sites are signed. A changed package, or one from the wrong server, is refused | App, Tool |
 
 A QR code can be photographed. It shows that a card is valid, **not that the right person holds it**, so compare the photo. SISAL cannot tell whether a passport or driving licence is genuine either: the guard must look.
 
 Details: [ID card](web/README.md#id-card-preview-and-printing), [Verification API](web/README.md#card-verification-api) and [site_database](db/site_database.md).
+
+## Site servers
+
+| Measure | Where |
+|---|---|
+| A new site server needs a one-time code, ten passed checks, its own number read out by somebody at the server, and a second admin. Both admins need a passkey used in the last 5 minutes | App, Database |
+| The code works for one server and one hour. If two servers use it, neither gets in | App, Database |
+| Before the approval a server gets only an empty test package | App, Database |
+| The server makes its own private key, which never leaves it. It signs every message, and an old message cannot be sent again | App, Tool |
+| Only the site calls SISAL, never the other way round, so the site opens nothing inwards | App, Tool |
+| The set-up script holds no secret, and the page shows its checksum. The Python packages it installs are checked against fixed checksums | App, Tool |
+| After each package SISAL compares what the site has with what it sent. The site's log is compared with the last seal | App, Database |
+| Sites get references to people and cards, never names, pictures or personnummer | App, Database |
+
+**The checks come from the server itself, so they find mistakes and not a hostile server.** What keeps a false server out is the number, so get it from somebody you know, on the phone or face to face, never by e-mail.
+
+Details: [Site servers](web/docs/SITE_SERVER.md) and [site_attach](db/site_attach.md).
 
 ## Personal data
 
@@ -182,12 +199,13 @@ Details: [Backup and restore](web/README.md#backup-and-restore) and [backup](db/
 2. Sign-in through Entra ID, BankID or Freja.
 3. A message to the account holder when a sign-in method is changed. Today it shows only on their own page and in the log.
 4. Key change in operation, and an HSM.
-5. Signed packages all the way from the central server to the sites.
-6. A log server, and an agreed routine for who reads the log.
-7. The backup page, and the separate backup of settings and accounts, for the real database.
-8. A release for production. The signed container is tested with the demo.
-9. A check of the server from another machine.
-10. An independent security test before launch.
+5. Signed packages to the sites with data from the real database. Today they come from the demo.
+6. A way to replace or remove a site server that has been attached.
+7. A log server, and an agreed routine for who reads the log.
+8. The backup page, and the separate backup of settings and accounts, for the real database.
+9. A release for production. The signed container is tested with the demo.
+10. A check of the server from another machine.
+11. An independent security test before launch.
 
 More: [what is missing](README.md#what-is-missing), [before production](web/README.md#not-done-yet-before-production) and the [known gaps in the database scripts](db/README.md#known-gaps).
 
