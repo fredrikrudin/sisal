@@ -38,6 +38,7 @@ They take about a minute. Only databases and roles named `sisal_test_*`, and the
 | [test_quick_login.py](test_quick_login.py) | Quick login screens: who sets them up, who is shown, and what ends at once |
 | [test_sites_and_log.py](test_sites_and_log.py) | What an admin of one site can reach, settings per site, two admins to turn off a second approver, the security log |
 | [test_site_attach.py](test_site_attach.py) | A new site server from the code to the first sync: who may do what, a stolen code, a wrong number, and data that is not what central sent |
+| [test_site_alarm.py](test_site_alarm.py) | The alarm by e-mail about sites: who sets it, who is told what, once, and tried again |
 | [test_site_offline.py](test_site_offline.py) | Sites without contact: states and alarms, stopped cards that still open doors, coming back, and what the site does by itself |
 | [test_site_admin.py](test_site_admin.py) | The site's own admin site: who may sign in, stops, codes and passkeys, the staff log, and that its database role can do nothing else |
 | [test_site_visitors.py](test_site_visitors.py) | Visitor cards while central is down: which cards, doors and people, the 12 hours, and the review in central |

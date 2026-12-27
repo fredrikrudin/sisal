@@ -7,6 +7,7 @@
                replies.py turned on, it can also be answered by a reply
     invitation            to someone the desk has booked a time for, with a calendar entry (send_invitation, only when asked)
     invitation_cancelled  the time is removed, and so is the calendar entry
+    site_alarm a site is lost or back, or a stopped card can still open doors there, to those that an admin chose (site_alarm.py)
     key_invite            to somebody who is invited to look after an API key, with a link to sign up (send_key_invite)
     key_passkey           the same, with a link to a new passkey
     key_account           to somebody who registers for API keys, to confirm the address (send_key_account)
@@ -34,6 +35,7 @@ from . import consent, replies
 from .api_keys import SCOPES, KeyHolder, KeyInvite
 from .repo import Card, DemoRepo, Visit, last_day
 from .schedule import LOCAL, Booking, Schedule, week_number
+from .site_alarm import EVERY
 
 
 class NoStartTls(Exception):
@@ -357,6 +359,72 @@ def cancel_invitation(r: DemoRepo, s: Schedule, b: Booking) -> None:
     """Tell the person that the time they were sent is cancelled. b is the booking as it was."""
     if r.must_cancel(b):
         _send_about_time(r, s, replace(b, sends=b.sends + 1), b.invited_to, cancel=True)
+
+
+# ---- the alarm about site servers (site_alarm.py)
+SITE_STATE = {"offline": "No contact for more than 15 minutes", "down": "No contact for more than 4 hours", "failing": "In contact, but it does not get up to date",
+              "away": "The server came back after more than 30 days. It gets nothing until an admin lets it in"}
+
+
+def _alarm_line(m: dict) -> tuple[str, str]:
+    """The heading and the text of one message in an alarm."""
+    clock = lambda t: t.astimezone(LOCAL).strftime("%Y-%m-%d %H:%M")
+    if m["kind"] == "back":
+        return f"{m['site']} is back", f"In contact and up to date again, {clock(m['at'])}."
+    if m["kind"] == "cards":
+        one = m["cards"] == 1
+        return f"{m['site']}: stopped card{'' if one else 's'} can still open doors", \
+            f"{m['cards']} card{' that has' if one else 's that have'} been stopped can go on opening doors there until {clock(m['until'])} at the latest. Call the site, so that the guard stops {'it' if one else 'them'} there."
+    extra = " The doors go on with what the site has, each until its offline limit." if m["state"] != "away" else ""
+    return f"{m['site']}: " + ("no contact" if m["state"] in ("offline", "down") else "needs attention"), f"{SITE_STATE[m['state']]}. Last contact {clock(m['last_seen'])}.{extra}"
+
+
+def build_site_alarm(r: DemoRepo, cfg: dict, to: list[str], mails: list[dict]) -> EmailMessage:
+    """One mail about everything that waits for a list. It names no person and no card."""
+    items = [_alarm_line(m) for m in mails] or [("Test of the alarm about sites", "This is only a test. Nothing has happened.")]
+    url = f"{r.staff_base}/admin/site-status"
+    m = EmailMessage()
+    m["From"], m["To"] = sender(cfg), ", ".join(to)
+    m["Subject"] = f"SISAL: {items[0][0]}" + (f", and {len(items) - 1} more" if len(items) > 1 else "")
+    m["Auto-Submitted"], m["X-Auto-Response-Suppress"] = "auto-generated", "OOF, AutoReply"
+    m.set_content("\n".join([*(x for head, text in items for x in (head.upper(), text, "")), f"Site servers in SISAL: {url}", ""]))
+    m.add_alternative('<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#11181f;max-width:520px">'
+                      + "".join(f'<h2 style="font-size:17px;margin:16px 0 4px">{escape(head)}</h2><p style="margin:0">{escape(text)}</p>' for head, text in items)
+                      + f'<p><a href="{escape(url)}">Site servers in SISAL</a></p></div>', subtype="html")
+    return m
+
+
+def _send_alarm(r: DemoRepo, key: str, mails: list[dict]) -> str:
+    """Send one alarm, or a test when mails is empty. The default server is tried first and then the site's own: a mail server that stands
+    at a lost site is often lost too. Returns 'sent', 'failed', 'partly' (some addresses were refused) or 'not_set_up'."""
+    to = r.alarm_recipients(key)
+    own = [s for s in dict.fromkeys([key, *(m["site"] for m in mails)]) if s in r.site_smtp]
+    servers = [(None, r.smtp)] * bool(r.smtp.get("host")) + [(s, r.site_smtp[s]) for s in own]
+    out, error = "not_set_up", None
+    for site, cfg in servers:
+        try:
+            with connect(cfg, r.smtp_password(site)) as srv:
+                refused = srv.send_message(build_site_alarm(r, cfg, to, mails))
+            out, error = ("partly", "The server refused some of the recipients") if refused else ("sent", None)
+        except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
+            out, error = "failed", reason(e)
+        r.log_mail("site_alarm", "failed" if out == "partly" else out, error, site or key or None, own=site is not None)
+        if out != "failed":
+            break
+    if not servers:
+        r.log_mail("site_alarm", out, None, key or None, own=False)
+    return out
+
+
+def send_site_alarms(r: DemoRepo) -> None:
+    """Every minute, after watch_sites(): send what waits."""
+    while due := r.next_alarm():
+        r.alarm_sent(*due, again=_send_alarm(r, *due) == "failed")
+
+
+def try_site_alarm(r: DemoRepo, site: str | None) -> str:
+    """A test mail to the saved addresses of a list, the same way as a real alarm."""
+    return _send_alarm(r, site or EVERY, [])
 
 
 # ---- API keys (api_keys.py)

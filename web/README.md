@@ -468,7 +468,7 @@ Each site has a server of its own that calls SISAL every ten seconds. Without co
 |---|---|
 | **The doors** | Each works until its offline limit, counted from when SISAL made the latest package: 24 hours, or 1 hour for high security (Settings > Doors). Then it stays locked for every card until the site is back |
 | **A stopped card** | The site cannot know that it is stopped, so **it can go on opening doors there until the offline limit at most**. SISAL says at once which doors and until when. Call the site: the guard stops the card there, and you note that it is done |
-| **The alarm** | No contact for 15 minutes, for 4 hours, or a stopped card that can still open doors: a failed entry in the [security log](#security-log-nis2) and so on the log server, once each. There is no e-mail yet |
+| **The alarm** | No contact for 15 minutes, for 4 hours, or a stopped card that can still open doors: a failed entry in the [security log](#security-log-nis2) and so on the log server, once each. By e-mail too, if you [turn that on](#alarm-by-e-mail-option) |
 | **A planned outage** | Up to 72 hours without the alarm about the site. Doors and stopped cards are as always |
 | **Back again** | The site gets one package with everything as it is now, never old changes one by one. Until then it tries after 10, 20, 40, 80 and then every 120 seconds |
 | **Gone for more than 30 days** | The server gets nothing until an admin of every site lets it in, since it can have been moved, copied or stolen |
@@ -485,6 +485,29 @@ If somebody turns back the clock of a site server to keep old access alive, ever
 | ![Warning on the overview](docs/screenshots/217-overview-site-offline.png) | ![Site servers, all in contact](docs/screenshots/218-site-back.png) |
 
 Demo: Site South starts without contact. Stop Omar Haddad's card, and look under **Site servers**, where you can also put the cable back. The demo's site servers are pretend ones inside the web app. The real program, `tools/sisal_site.py`, follows the same rules with a real PostgreSQL. Rules: `sisal_web/site_offline.py`, and for the databases [`site_offline.sql`](../db/site_offline.md) and [`site_offline_local.sql`](../db/site_offline_local.md).
+
+#### Alarm by e-mail (option)
+
+**Settings > Site alarm by e-mail** sends a mail when a site is lost. It is off until an admin writes who gets it and turns it on.
+
+| Setting | |
+|---|---|
+| **Alarm about** | *Every site*, for admins of every site. Each site can also have a list of its own, set by the site's admins. It is in addition to the first one, so a site's admin cannot turn off the alarm for the others |
+| **Send to** | At most 10 addresses. Stored encrypted, and never in a log |
+| **When** | After 15 minutes and again after 4 hours, or only after 4 hours. Always when a site calls but does not get up to date, or waits to be let in |
+| **Also** | Stopped cards that can still open doors, and when the site is back. Both can be turned off |
+
+- Several things at the same time become one mail. It names no person and no card.
+- A planned outage sends no mail about the site.
+- The default mail server is tried first and then the site's own, since a mail server at a lost site is often lost too.
+- A mail that fails is tried again after 1, 5, 15 and 60 minutes. Then the security log says that the alarm could not be sent. Every try is under **Settings > Sent e-mail**, and **Settings > Installation check** fails if the alarm is on without a mail server.
+- SISAL cannot send anything when it is down itself. Let another system watch `/api/health`.
+
+| The setting | The mail |
+|---|---|
+| ![Who gets the alarm, and when](docs/screenshots/244-site-alarm.png) | ![The alarm as a mail](docs/screenshots/245-site-alarm-mail.png) |
+
+Rules: `sisal_web/site_alarm.py`, and for the database [`site_alarm.sql`](../db/site_alarm.md).
 
 ### The site's own admin site, and visitor cards
 

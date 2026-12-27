@@ -1,10 +1,13 @@
 """Site servers: how each is doing, for the admins of the site. The rules are in site_offline.py."""
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from .. import mailer
 from ..deps import Caller, admin_caller, full_admin_caller, settings_caller
 from .backup import fresh_caller
-from .settings import _run
+from .settings import _own_site, _run
 
 router = APIRouter()
 
@@ -75,3 +78,51 @@ def plug(body: PlugIn, request: Request, c: Caller = Depends(settings_caller)):
     if p.online:
         _run(p.sync)
     return {"ok": True}
+
+
+# ---- the alarm by e-mail (site_alarm.py)
+class AlarmIn(BaseModel):
+    """site: empty for the list about every site."""
+    site: str | None = Field(default=None, max_length=100)
+    enabled: bool
+    recipients: list[Annotated[str, Field(max_length=254)]] = Field(max_length=50)
+    after: str = Field(pattern=r"^(offline|down)$")
+    cards: bool
+    back: bool
+
+
+def _alarm(r, site):
+    """One list for JSON. every_on: whether the list about every site is on, without saying who is on it."""
+    return {"site": site, **r.alarm_settings(site), "every_on": r.alarm_settings(None)["enabled"], "mail_ready": bool(r.smtp.get("host")) or site in r.site_smtp}
+
+
+@router.get("/api/settings/site-alarm")
+def alarm(request: Request, site: str | None = Query(default=None, max_length=100), c: Caller = Depends(settings_caller)):
+    """Who gets the alarm about a site, or about every site."""
+    r = request.app.state.repo
+    _own_site(r, c, site)
+    return _alarm(r, site)
+
+
+@router.post("/api/settings/site-alarm")
+def set_alarm(body: AlarmIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Turn it on or off, and choose who gets it and about what."""
+    r = request.app.state.repo
+    _run(lambda: r.set_alarm(c.whole, body.site, body.enabled, body.recipients, body.after, body.cards, body.back))
+    return _alarm(r, body.site)
+
+
+class AlarmTestIn(BaseModel):
+    """site: empty for the list about every site."""
+    site: str | None = Field(default=None, max_length=100)
+
+
+@router.post("/api/settings/site-alarm/test")
+def test_alarm(body: AlarmTestIn, request: Request, c: Caller = Depends(settings_caller)):
+    """Send a test to the saved addresses, also when the alarm is off."""
+    r = request.app.state.repo
+    _own_site(r, c, body.site)
+    if not r.alarm_settings(body.site)["recipients"]:
+        raise HTTPException(400, "Save at least one address first")
+    r.log(c.account.username, "e-mail alarm about sites tested", body.site or "every site", site=body.site)
+    return {"status": mailer.try_site_alarm(r, body.site)}

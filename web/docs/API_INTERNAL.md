@@ -277,6 +277,9 @@ Admin host. A setup admin of some sites sees and changes only those. Code: [`sis
 | `POST /api/settings/site-outage` | `site`, `hours`, `reason`? | Setup admin | A planned outage. |
 | `POST /api/settings/site-let-in` | `site`, `reason` | Setup admin of every site, fresh passkey | Let a server that was away for long in again. Needs a passkey proven in the last five minutes. |
 | `POST /api/settings/site-plug` | `node`, `online` | Setup admin | Demo only: pull out the network cable of a pretend site server, or put it back. |
+| `GET /api/settings/site-alarm` | `site`? (query) | Setup admin | Who gets the alarm about a site, or about every site. |
+| `POST /api/settings/site-alarm` | `site`?, `enabled`, `recipients`, `after`, `cards`, `back` | Setup admin | Turn it on or off, and choose who gets it and about what. |
+| `POST /api/settings/site-alarm/test` | `site`? | Setup admin | Send a test to the saved addresses, also when the alarm is off. |
 
 ## Other systems
 

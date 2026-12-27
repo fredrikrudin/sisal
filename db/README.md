@@ -83,6 +83,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 34 | [site_attach](site_attach.md) | Attach a site server: one-time code, checks, its number, a second admin |
 | 35 | [site_offline](site_offline.md) | Sites without contact: states, alarms, stopped cards they do not know about, coming back |
 | 36 | [site_staff](site_staff.md) | Tells each site who may sign in to its own admin site, and the visitor cards for when it is offline |
+| 37 | [site_alarm](site_alarm.md) | Alarm by e-mail when a site is lost: an option, who gets it, and what waits to be sent |
 | 38 | [api_keys](api_keys.md) | API keys with access rights and sites, invitations, and the people outside who look after keys |
 | 39 | [api_key_accounts](api_key_accounts.md) | People outside register for API keys by themselves, and every key can ask if a card is active |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one: run first |

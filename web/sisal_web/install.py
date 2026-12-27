@@ -281,6 +281,10 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
         else:
             x = _check("smtp", "E-mail", "", WARN, "Not set up: guests get no ticket, and hosts no notice", "Set it under Settings > E-mail")
         c.append(x | {"id": f"smtp:{site}" if site else "smtp", "title": f"SMTP server, {site or 'default'}"})
+    on = [k for k, x in repo.site_alarm.items() if x["enabled"]]
+    dead = [k for k in on if not repo.smtp.get("host") and k not in repo.site_smtp]
+    c.append(_check("site-alarm", "E-mail", "Alarm about sites by e-mail", FAIL if dead else PASS if on else INFO,
+                    "On, but e-mail is not set up" if dead else f"On: {', '.join(k or 'every site' for k in sorted(on))}" if on else "Off", "Set the server under Settings > E-mail" if dead else ""))
     if not repo.reply_ready():
         c.append(_check("consent-mail", "E-mail", "Consent by e-mail reply", INFO, "Off"))
     elif live:
