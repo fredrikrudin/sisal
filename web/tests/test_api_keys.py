@@ -82,7 +82,7 @@ def test_each_right_opens_only_its_own_calls(app, erik):
 
 
 def test_rights_and_sites_are_checked(erik, maja):
-    for body in ({"scopes": []}, {"scopes": ["everything"]}, {"scopes": ["reason"]}, {"scopes": ["verify"], "sites": []}, {"scopes": ["verify"], "sites": ["Nowhere"]},
+    for body in ({"scopes": ["everything"]}, {"scopes": ["reason"]}, {"scopes": ["verify"], "sites": []}, {"scopes": ["verify"], "sites": ["Nowhere"]},
                  {"scopes": ["verify"], "valid_to": "2020-01-01"}, {"scopes": ["verify"], "valid_to": "2099-01-01"}, {"scopes": ["verify"], "name": "x"},
                  {"scopes": ["verify"], "name": "Go to www.evil.example"}):
         assert erik.post(URL, {"name": "A system", **body}).status_code in (400, 422), body
@@ -287,6 +287,107 @@ def test_old_invitations_and_holders_are_deleted(app, erik, kim):
     assert r.delete_old_key_holders() == 0 and r.key_holders[0].idle_since
     r.key_holders[0].idle_since -= timedelta(days=api_keys.KEEP_HOLDER_DAYS + 1)
     assert r.delete_old_key_holders() == 1 and not r.key_holders
+
+
+# ------------------------------------------------------------------ yes or no, and people who register by themselves
+LENA = {"name": "Lena Falk", "email": "lena@example.com", "company": "Falk AB"}
+
+
+@pytest.fixture
+def lena(app):
+    """Registered, with a key that nobody has given any access. lena.api_key is the key and lena.id its number."""
+    h = Holder(app)
+    link = h.post("/open/register", LENA).json()["demo_link"].split("#")[1]
+    assert h.sign_up(link).json()["key"] is None
+    r = h.post("/own", {"name": "Lena's gate"})
+    assert r.status_code == 200, r.text
+    h.api_key, h.id = r.json()["key"], r.json()["id"]
+    return h
+
+
+def ask(app, key, body, host=PUBLIC):
+    return client(app, host).post("/api/verify/v1/active", json=body, headers={"Authorization": f"Bearer {key}"})
+
+
+def test_every_key_gets_yes_or_no_and_nothing_else(app, erik, kim, lena):
+    r = app.state.repo
+    card = next(c for c in r.cards if r.card_result(c) == "ok")
+    bare = erik.post(URL, {"name": "Without rights", "scopes": []}).json()["key"]
+    for key in (lena.api_key, kim.api_key, bare, DEMO_GUEST_KEY):
+        assert ask(app, key, {"qr": card.qr_ref}).json() == {"active": True} == ask(app, key, {"credential": card.credential_ref}, ADMIN).json()
+        assert ask(app, key, {"qr": "A" * 24}).json() == {"active": False}
+    r.people[card.person_id].blocked = True
+    out = ask(app, lena.api_key, {"qr": card.qr_ref})
+    assert out.json() == {"active": False} and out.status_code == 200
+    assert ask(app, lena.api_key, {"qr": card.card_no}).status_code == 422 and ask(app, "svk_wrong", {"qr": card.qr_ref}).status_code == 401
+    guests = client(app, PUBLIC).get("/api/verify/v1/guests", headers={"Authorization": f"Bearer {lena.api_key}"}).status_code
+    assert (call(app, lena.api_key), call(app, lena.api_key, "/vehicle", {"plate": "ABC123"}), guests) == (403, 403, 403)
+
+
+def test_yes_or_no_is_limited_for_all_keys_of_a_holder_together(app, lena):
+    other = lena.post("/own", {"name": "Second gate"}).json()["key"]
+    codes = [ask(app, k, {"qr": "A" * 24}).status_code for k in [lena.api_key, other] * 31]
+    assert codes[:60] == [200] * 60 and codes[60:] == [429] * 2
+
+
+def test_registering_does_not_tell_who_has_an_account(app, erik, kim, monkeypatch):
+    sent = []
+
+    class Server:
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def send_message(self, m): sent.append(m)
+    app.state.repo.smtp |= {"host": "mail.example.org", "from_addr": "sisal@example.org"}
+    monkeypatch.setattr(mailer, "connect", lambda *a: Server())
+    post = lambda body: client(app, PUBLIC).post(KEYS + "/open/register", json=body)
+    new, known, again = post(LENA), post({**LENA, "email": "KIM@example.com"}), post(LENA)
+    assert new.json() == known.json() == again.json() == {"ok": True, "demo_link": None} and new.status_code == known.status_code == 200
+    assert [m["To"] for m in sent] == ["lena@example.com", "KIM@example.com"]                          # and no second mail so soon
+    texts = [m.get_body(("plain",)).get_content() for m in sent]
+    assert "#" in texts[0] and "#" not in texts[1] and "already has an account" in texts[1] and "Lena" not in texts[0] and "Falk AB" not in texts[0]
+    assert erik.get(URL).json()["invitations"][0]["name"] == "Kim Berg" and "lena@" not in erik.get(URL).text       # not before the address is confirmed
+    assert Holder(app).sign_up(texts[0].split("#")[1].split()[0]).status_code == 200
+
+
+def test_registration_can_be_closed(app, erik, maja, lena):
+    assert maja.post(URL + "/registration", {"on": False}).status_code == 403 and erik.post(URL + "/registration", {"on": False}).status_code == 200
+    c = client(app, PUBLIC)
+    assert c.get(KEYS + "/open/registration").json() == {"open": False} and c.post(KEYS + "/open/register", json={**LENA, "email": "x@example.com"}).status_code == 403
+    assert ask(app, lena.api_key, {"qr": "A" * 24}).status_code == 200
+
+
+def test_an_admin_decides_about_more_access(app, erik, maja, lena):
+    car, hid = {"plate": "ABC123"}, app.state.repo.key_holders[0].id
+    give = lambda who, **x: who.post(f"{URL}/holders/{hid}/access", {"scopes": ["vehicles"], "sites": ["Site South"], "valid_to": today().isoformat(), **x})
+    assert give(maja).status_code == 404                                                              # maja's site has nothing to do with this person yet
+    assert lena.post("/ask", {"scopes": ["vehicles"], "purpose": "short"}).status_code == 400 and lena.post("/ask", {"scopes": ["all"], "purpose": "For our barrier"}).status_code == 400
+    assert lena.post("/ask", {"scopes": ["vehicles"], "purpose": "For our barrier"}).status_code == 200 and call(app, lena.api_key, "/vehicle", car) == 403
+    h, = maja.get(URL).json()["holders"]
+    assert (h["wanted"], h["purpose"], h["invited_by"]) == (["vehicles"], "For our barrier", None) and maja.get("/api/admin/secdash").json()["panels"]["keys"]["asked"] == 1
+    assert give(maja, sites=None).status_code == 400 and give(maja, valid_to=None).status_code == 400 and give(maja, scopes=[]).status_code == 403
+    assert give(maja).status_code == 200 and call(app, lena.api_key, "/vehicle", car) == 200
+    new = lena.post("/own", {"name": "Another gate"}).json()
+    assert call(app, new["key"], "/vehicle", car) == 200 and next(k for k in maja.get(URL).json()["keys"] if k["id"] == new["id"])["sites"] == ["Site South"]
+    assert erik.post(f"{URL}/{new['id']}/change", {"name": "Another gate", "scopes": ["guests"]}).status_code == 403
+    app.state.repo.key_holders[0].valid_to = today() - timedelta(days=1)
+    assert call(app, new["key"], "/vehicle", car) == 403 and ask(app, new["key"], {"qr": "A" * 24}).status_code == 200
+    assert give(erik, sites=None).status_code == 200 and give(maja).status_code in (403, 404)
+    assert give(erik, scopes=[]).status_code == 200 and call(app, lena.api_key, "/vehicle", car) == 403
+
+
+def test_who_registered_can_revoke_and_so_can_an_admin(app, erik, maja, lena):
+    second = lena.post("/own", {"name": "Second gate"}).json()
+    assert maja.post(f"{URL}/{lena.id}/revoke").status_code == 404 and erik.post(f"{URL}/{lena.id}/revoke").status_code == 200
+    assert lena.post(f"/{second['id']}/revoke").status_code == 200
+    assert [ask(app, k, {"qr": "A" * 24}).status_code for k in (lena.api_key, second["key"])] == [401, 401]
+    assert all(lena.post("/own", {"name": f"Gate {n}"}).status_code == 200 for n in range(api_keys.MAX_OWN)) and lena.post("/own", {"name": "Too many"}).status_code == 400
+
+
+def test_an_address_that_is_not_confirmed_is_deleted(app):
+    r = app.state.repo
+    link = Holder(app).post("/open/register", LENA).json()["demo_link"].split("#")[1]
+    r.key_invites[0].expires_at = now()
+    assert Holder(app).sign_up(link).status_code == 404 and r.delete_old_key_holders() == 0 and not r.key_invites
 
 
 # ------------------------------------------------------------------ e-mail and backup

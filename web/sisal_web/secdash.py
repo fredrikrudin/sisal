@@ -115,11 +115,13 @@ def p_pnr(r, acc):
 
 
 def p_keys(r, acc):
-    """API keys in use, those not used for 30 days, those that end within 30 days, and invitations nobody has answered."""
+    """API keys in use, those not used for 30 days, those that end within 30 days, invitations nobody has answered, and people who ask
+    for access."""
     act = [v for v in r.keys_for(acc) if v.in_use]
     stale = [v for v in act if (v.last_used or v.created_at) < now() - timedelta(days=30)]
     return {"active": len(act), "unused_30d": [v.name for v in stale], "ends_30d": [v.name for v in act if v.valid_to and v.valid_to <= (now() + timedelta(days=30)).date()],
-            "invited": sum(r.invite_status(i) == "waiting" for i in r.invites_for(acc))}
+            "invited": sum(r.invite_status(i) == "waiting" for i in r.invites_for(acc)),
+            "asked": sum(bool(h.wanted) for h in r.holders_for(acc))}
 
 
 def p_install(r, acc, settings=None, log_copy=None, guard=None):

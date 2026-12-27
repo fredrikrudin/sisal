@@ -114,7 +114,7 @@ def test_security_dashboard_per_site(app, erik, maja):
     d = maja.get("/api/admin/secdash").json()
     assert {"emergency", "install"}.isdisjoint({p["id"] for p in d["available"]}) and d["role_defaults"] is None
     assert [x["username"] for x in d["panels"]["locked"]["locked"]] == ["omar"]
-    assert d["panels"]["keys"] == {"active": 0, "unused_30d": [], "ends_30d": [], "invited": 0}
+    assert d["panels"]["keys"] == {"active": 0, "unused_30d": [], "ends_30d": [], "invited": 0, "asked": 0}
     assert {x["door"] for x in d["panels"]["denied"]["doors"]} <= {"B1 turnstile"}
     assert maja.post("/api/admin/secdash/prefs", {"panels": ["install"]}).status_code == 403
     assert maja.post("/api/admin/secdash/defaults", {"role": "admin", "panels": []}).status_code == 403

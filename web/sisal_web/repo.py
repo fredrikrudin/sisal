@@ -224,6 +224,12 @@ class VerifyClient:
     reissued_at: datetime | None = None
     old_hash: bytes | None = None     # the key before the latest reissue, which works until old_until
     old_until: datetime | None = None
+    own: bool = False                 # made by its holder: has the access of the holder, see api_keys.py
+
+    @property
+    def who(self) -> str:
+        """The system in the logs. With a number when somebody outside chose the name, which may be that of another system."""
+        return f"api:{self.name}" + (f" #{self.id}" if self.own else "")
 
     @property
     def in_use(self) -> bool:
@@ -449,6 +455,7 @@ class DemoRepo(ApiKeyRules, SiteVisits, SiteRules, ScheduleRules, OrgTerms, Quic
                        "user_idle": 15, "user_max": 8, "admin_idle": 10, "admin_max": 4,
                        "passkey_required_for_admin": True, "totp_allowed_for_users": True,
                        "offline_default_hours": 24, "offline_high_security_hours": 1,
+                       "key_registration": True,      # anyone may register for a key that only answers yes or no (api_keys.py)
                        "log_retention_months": 12}    # how long the security log is kept
 
     def next_id(self) -> int:
@@ -926,9 +933,14 @@ class DemoRepo(ApiKeyRules, SiteVisits, SiteRules, ScheduleRules, OrgTerms, Quic
     def verify_client(self, key: str) -> VerifyClient | None:
         """The system that owns this key, or None if it is unknown, revoked or past its last day. An old key works for as long as was
         chosen when it was replaced."""
+        self.end_old_access()
         h = self._key_hash(key)
         return next((v for v in self.verify_clients if v.in_use and (secrets.compare_digest(v.key_hash, h)
                      or (v.old_hash is not None and v.old_until > now() and secrets.compare_digest(v.old_hash, h)))), None)
+
+    def verify_active(self, client: VerifyClient, qr: str | None, credential: str | None) -> bool:
+        """The answer for POST /api/verify/v1/active: is the card active, yes or no. An unknown card is no."""
+        return self.verify_card(client, qr, credential, None)["active"]
 
     def verify_card(self, client: VerifyClient, qr: str | None, credential: str | None, door_id: int | None) -> dict:
         """The answer for POST /api/verify/v1/card. Give qr or credential, and optionally a door.
@@ -940,7 +952,7 @@ class DemoRepo(ApiKeyRules, SiteVisits, SiteRules, ScheduleRules, OrgTerms, Quic
         if result == "ok" and self.shut_out(c.person_id, client.sites):
             result = "blocked"
         ok = result == "ok"
-        self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now(), "client": client.name})
+        self.scans.append({"card_id": c.id if c else None, "active": ok, "at": now(), "client": client.who[4:]})
         out = {"active": ok, "card_no": c.card_no if c else None, "checked_at": now().isoformat()}
         if "reason" in client.scopes:
             out["result"] = result

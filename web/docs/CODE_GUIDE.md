@@ -55,9 +55,9 @@ JSON back                     repo errors become HTTP codes in the view
 | `/api/settings/site-servers/…` | admin | `settings_caller`, and the repo asks for every site | Attaching a site server. Starting and approving need a fresh passkey |
 | `/api/site/v1/…` | admin | the signature of the message | The program on a site server |
 | `/api/branding` | both | none | Anyone: the sign-in page shows the logo |
-| `/api/keys/open/…` | public | none, or the invitation link | Sign-up and sign-in for holders of API keys |
+| `/api/keys/open/…` | public | none, or the link in the mail | Registration, sign-up and sign-in for holders of API keys |
 | `/api/keys/…` | public | `holder_caller`, `fresh_holder` | Holders of API keys, own keys only |
-| `/api/verify/v1/…` | both | `verify_client` | Systems with a key. Each address asks for its own right: `card_client`, `vehicle_client`, `guest_client`, or in the endpoint |
+| `/api/verify/v1/…` | both | `verify_client` | Systems with a key. `/active` takes every key (`active_client`), and nginx serves it on the public host too. Each other address asks for its own right: `card_client`, `vehicle_client`, `guest_client`, or in the endpoint |
 
 Every address, with what it takes, is in [API_INTERNAL.md](API_INTERNAL.md). The ones for other systems are described in [API.md](API.md).
 
@@ -130,7 +130,7 @@ Changing sign-in methods also needs a factor proven in the last 5 minutes (`Sess
 - **Quick login screens:** ask `quick_people()` every time, never the stored list, so that a right that ends counts at once. The code never signs anyone in without `proven_by_passkey()`.
 - **The host for phones** has no client certificate, so it has only what is listed in `PHONE_API` in `security.py`, and the same in `deploy/nginx/sisal.conf`. A test fails if any other address answers there. Never add something that needs or gives a session.
 - **The emergency account** signs in only through `_emergency_key()` in `auth.py`, with both keys of a pair. A new way to sign in, or to add a sign-in method, must refuse `admin_kind == "emergency"`. When you count the admins who can look after the system, leave it out.
-- **Holders of API keys** are not accounts. They have their own cookie and session store (`app.state.key_sessions`), so a holder can never open another view. A new access right goes in `SCOPES` in `api_keys.py`, in `shared/api-keys.tsx`, in `valid_key_scopes()` in `db/api_keys.sql` and in [API.md](API.md#keys-and-rights), and needs a dependency in `views/verify.py`. Never return a key from an admin address when it has a holder.
+- **Holders of API keys** are not accounts. They have their own cookie and session store (`app.state.key_sessions`), so a holder can never open another view. A new access right goes in `SCOPES` in `api_keys.py`, in `shared/api-keys.tsx`, in `valid_key_scopes()` in `db/api_keys.sql` and in [API.md](API.md#keys-and-rights), and needs a dependency in `views/verify.py`. Never return a key from an admin address when it has a holder. A key that its holder made (`own`) copies the access of the holder: change it only through `set_access()` and `_spread_access()`. `/open/register` must give the same answer whether the address has an account or not, and `/active` nothing but yes or no.
 - **Issuing schedule:** admins set the hours (`full_admin_caller`), and issuers place people (`admin_caller`). Whether a time is free is decided by `fits()` and the bookings in `schedule.py`; `lib/timetable.ts` only draws the rows. Whoever has an invitation must be told before their booking is removed: use `must_cancel()`.
 - **Pictures** for the card go through `add_photo()`. The one on a card is `card_photo()`, and the person's own is `stored_photo()`. Approving a card needs the id of the picture that was shown, so that nobody approves one they have not seen. Never copy a picture into other data: it must be possible to delete it.
 - **E-mail** is sent after the answer, as a background task, through `mailer.send()`. A failed mail never stops the action.

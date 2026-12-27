@@ -28,6 +28,7 @@ flowchart LR
 |---|---|---|---|
 | [Door system, online](#door-systems) | It asks SISAL | `POST /api/verify/v1/card` | Works |
 | [Door system, local](#door-systems) | It asks the database at the site | `check_card()` | The database works. **The program between it and the doors is not built** |
+| Anyone who only needs [yes or no about a card](API.md#is-this-card-active) | It asks SISAL, also from outside | `POST /api/verify/v1/active` | Works |
 | [Reception tablet, partner gate](#reception-and-partner-gates) | It asks SISAL | `POST /api/verify/v1/card`, `GET …/guests` | Works |
 | [Barrier, parking](#barriers-and-parking) | It asks SISAL | `POST /api/verify/v1/vehicle` | Works, for guests' cars |
 | [Training system](#training-systems) | It tells SISAL | `POST /api/verify/v1/permit-clearance` | Works |
@@ -51,7 +52,7 @@ A system that calls SISAL needs all of these. The first two are checked by nginx
 | **TLS 1.3** | nginx accepts nothing older. Ask the supplier of the system whether it can |
 | **A key** | See below |
 
-**1. Make a key** under **Setup and settings > API > API keys**. You need the setup right. One key for each system, with a name that you will recognise in the log. If a supplier or a partner runs the system, [invite them](../README.md#api-keys-and-invitations) instead: they get the key themselves, and you never see it.
+**1. Make a key** under **Setup and settings > API > API keys**. You need the setup right. One key for each system, with a name that you will recognise in the log. If a supplier or a partner runs the system, let them [register](../README.md#registering-without-an-invitation) or [invite them](../README.md#api-keys-and-invitations) instead: they get the key themselves, and you never see it.
 
 ![API keys, with their rights, sites and last day](screenshots/56-verify-clients.png)
 
@@ -217,7 +218,7 @@ The API is for the internal network. For partners, [`kong.yml`](../deploy/kong/k
 | The partner API gives 404 | `/api/partner/v1` is in the file, but not in SISAL |
 | The address of the caller | Kong must be in `SISAL_TRUSTED_PROXIES` and overwrite `X-Real-IP` and `X-Forwarded-For`, or limits and logs get the wrong address |
 
-Before partners use it, let Kong also ask for a client certificate or limit the addresses, and never let it pass on anything but `/api/verify/v1`. A partner's key should have only their sites and no rights beyond checking cards. Until then, an invited partner can sign up for a key and look after it from outside, but use it only from the internal network.
+Before partners use it, let Kong also ask for a client certificate or limit the addresses, and never let it pass on anything but `/api/verify/v1`. A partner's key should have only their sites and no rights beyond checking cards. Until then, an invited partner can sign up for a key and look after it from outside, but from outside use it only for [yes or no about a card](API.md#is-this-card-active).
 
 ## What is not built
 

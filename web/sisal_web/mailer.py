@@ -9,6 +9,8 @@
     invitation_cancelled  the time is removed, and so is the calendar entry
     key_invite            to somebody who is invited to look after an API key, with a link to sign up (send_key_invite)
     key_passkey           the same, with a link to a new passkey
+    key_account           to somebody who registers for API keys, to confirm the address (send_key_account)
+    key_access            what an admin has let their keys do (send_key_access)
     reply      the answer to such a reply: saved, or not understood (send_reply_receipt)
 
 Mail is sent after the answer to the browser, so a slow mail server never holds up the desk. Each site can have a mail server
@@ -29,7 +31,7 @@ from html import escape
 from urllib.parse import quote
 
 from . import consent, replies
-from .api_keys import SCOPES, KeyInvite
+from .api_keys import SCOPES, KeyHolder, KeyInvite
 from .repo import Card, DemoRepo, Visit, last_day
 from .schedule import LOCAL, Booking, Schedule, week_number
 
@@ -357,22 +359,11 @@ def cancel_invitation(r: DemoRepo, s: Schedule, b: Booking) -> None:
         _send_about_time(r, s, replace(b, sends=b.sends + 1), b.invited_to, cancel=True)
 
 
-# ---- the invitation to an API key (api_keys.py)
-def build_key_invite(r: DemoRepo, i: KeyInvite, link: str) -> EmailMessage:
-    """What the key is for, and the link. The key itself is never in a mail."""
-    cfg, company = r.smtp_for(r._one(i.sites)), r.card_text.get("company") or "SISAL"
+# ---- API keys (api_keys.py)
+def _letter(cfg: dict, to: str, subject: str, intro: str, rows: list[tuple[str, str]], ask: str, link: str, outro: str) -> EmailMessage:
+    """A short mail with one link."""
     m = EmailMessage()
-    m["From"], m["To"] = sender(cfg), r.invite_email(i)
-    if i.kind == "key":
-        m["Subject"] = f"Your API key at {company}"
-        intro, ask = f"{r.invite_name(i)}, {company} has invited you to sign up for an API key.", "Sign up"
-        rows = [("System", i.system), ("May", ", ".join(SCOPES[s] for s in i.scopes)), ("Works at", ", ".join(i.sites) if i.sites else "every site"),
-                ("Lasts", f"{i.days} days from the day you sign up")]
-        outro = f"The link works once, until {i.expires_at.astimezone(LOCAL):%Y-%m-%d %H:%M}. You need a device that can keep a passkey. Do not forward this mail: whoever uses the link first gets the key. Afterwards you look after your key at {r.scan_base}/api-keys"
-    else:
-        m["Subject"] = f"New passkey for your API keys at {company}"
-        intro, ask, rows = f"{r.invite_name(i)}, here is a link to register a new passkey.", "Register a new passkey", []
-        outro = f"The link works once, until {i.expires_at.astimezone(LOCAL):%Y-%m-%d %H:%M}. Your older passkeys stop working when you use it. Your API keys are not changed. If you did not ask for this, tell {company}."
+    m["From"], m["To"], m["Subject"] = sender(cfg), to, subject
     m.set_content("\n".join([intro, "", *(f"{k}: {x}" for k, x in rows), "", f"{ask}: {link}", "", outro, ""]))
     table = "".join(f'<tr><td style="padding:4px 16px 4px 0;color:#5b6670">{escape(k)}</td><td style="padding:4px 0;font-weight:600">{escape(x)}</td></tr>' for k, x in rows)
     m.add_alternative(f'<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#11181f;max-width:480px"><p>{escape(intro)}</p><table style="border-collapse:collapse">{table}</table>'
@@ -380,19 +371,58 @@ def build_key_invite(r: DemoRepo, i: KeyInvite, link: str) -> EmailMessage:
     return m
 
 
-def send_key_invite(r: DemoRepo, i: KeyInvite, link: str) -> str:
-    """Send it. The outcome is kept on the invitation and on the page Sent e-mail, without the address."""
-    site, error = r._one(i.sites), None
+def _key_rows(r: DemoRepo, scopes: list[str], sites: list[str] | None) -> list[tuple[str, str]]:
+    """What a key may do and where. Every key may ask if a card is active."""
+    return [("May", ", ".join(["ask if a card is active, yes or no", *(SCOPES[s] for s in scopes)])), ("Works at", ", ".join(sites) if sites else "every site")]
+
+
+def _send_letter(r: DemoRepo, site: str | None, kind: str, make) -> str:
+    """Send what make(settings) builds. The outcome is on the page Sent e-mail, without the address."""
+    error = None
     try:
         if not r.smtp_for(site).get("host"):
             out = "not_set_up"
         else:
-            m = build_key_invite(r, i, link)
+            m = make(r.smtp_for(site))
             with connect(r.smtp_for(site), r.smtp_password(site)) as srv:
                 srv.send_message(m)
             out = "sent"
     except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
         out, error = "failed", reason(e)
-    i.mail = out
-    r.log_mail("key_invite" if i.kind == "key" else "key_passkey", out, error, site)
+    r.log_mail(kind, out, error, site)
     return out
+
+
+def send_key_invite(r: DemoRepo, i: KeyInvite, link: str) -> str:
+    """An invitation to a key, or a link to a new passkey. The key itself is never in a mail. The outcome is also kept on the invitation."""
+    company, until = r.card_text.get("company") or "SISAL", f"The link works once, until {i.expires_at.astimezone(LOCAL):%Y-%m-%d %H:%M}."
+    if i.kind == "key":
+        text = (f"Your API key at {company}", f"{r.invite_name(i)}, {company} has invited you to sign up for an API key.",
+                [("System", i.system), *_key_rows(r, i.scopes, i.sites), ("Lasts", f"{i.days} days from the day you sign up")], "Sign up", link,
+                f"{until} You need a device that can keep a passkey. Do not forward this mail: whoever uses the link first gets the key. Afterwards you look after your key at {r.scan_base}/api-keys")
+    else:
+        text = (f"New passkey for your API keys at {company}", f"{r.invite_name(i)}, here is a link to register a new passkey.", [], "Register a new passkey", link,
+                f"{until} Your older passkeys stop working when you use it. Your API keys are not changed. If you did not ask for this, tell {company}.")
+    i.mail = _send_letter(r, r._one(i.sites), "key_invite" if i.kind == "key" else "key_passkey", lambda cfg: _letter(cfg, r.invite_email(i), *text))
+    return i.mail
+
+
+def send_key_account(r: DemoRepo, email: str, link: str | None) -> str:
+    """To somebody who registers for API keys: the link that confirms the address, or that they already have an account. It repeats nothing
+    that was typed on the page, because anyone can type anybody's address there."""
+    company = r.card_text.get("company") or "SISAL"
+    ignore = "If it was not you, do nothing."
+    text = (f"Confirm your address for API keys at {company}", f"Somebody has registered this address for API keys at {company}.", [], "Confirm and choose a passkey", link,
+            f"The link works once, for 24 hours. {ignore} The address is then deleted.") if link else \
+           (f"You already have an account for API keys at {company}", f"Somebody has registered this address for API keys at {company}, but it already has an account.", [], "Sign in",
+            f"{r.scan_base}/api-keys", f"{ignore} If you have lost your passkey, ask {company} for a new link.")
+    return _send_letter(r, None, "key_account", lambda cfg: _letter(cfg, email, *text))
+
+
+def send_key_access(r: DemoRepo, h: KeyHolder) -> str:
+    """To a holder: an admin has decided what the keys that they make may do."""
+    company = r.card_text.get("company") or "SISAL"
+    return _send_letter(r, r._one(h.sites), "key_access", lambda cfg: _letter(
+        cfg, r.holder_email(h), f"Your API access at {company}", f"{company} has decided what your API keys may do.",
+        _key_rows(r, h.scopes, h.sites) + ([("Until", h.valid_to.isoformat())] if h.valid_to else []), "My API keys", f"{r.scan_base}/api-keys",
+        "It counts for every key that you have made yourself, and for new ones."))

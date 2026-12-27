@@ -19,7 +19,7 @@ SISAL serves no OpenAPI page, on purpose: `docs_url` and `openapi_url` are off.
 
 | | |
 |---|---|
-| Address | `https://admin.sisal.example.com/api/verify/v1/…`, on the internal network. nginx answers 404 on the public host |
+| Address | `https://admin.sisal.example.com/api/verify/v1/…`, on the internal network. nginx answers 404 on the public host, except for [yes or no](#is-this-card-active) |
 | Key | `Authorization: Bearer svk_…` |
 | Client certificate | nginx asks for one on the admin host in production, also from systems. See [Before you connect](INTEGRATIONS.md#before-you-connect) |
 | Format | JSON in UTF-8. A `POST` needs `Content-Type: application/json` and a `Content-Length`, and may be at most 4 KB |
@@ -32,7 +32,9 @@ An admin with the setup right makes a key under **Setup and settings > API > API
 
 ![API keys, with their rights, sites and last day](screenshots/56-verify-clients.png)
 
-**A key can do nothing but what it has been given.** It has at least one of these rights:
+**Every key can ask [is this card active?](#is-this-card-active)** and gets only yes or no. Anyone can [register for such a key](../README.md#registering-without-an-invitation), unless an admin has closed the registration. Some systems call the key an API token.
+
+For anything more, an admin gives the key one or more of these rights:
 
 | Right (scope) | On the page | Gives |
 |---|---|---|
@@ -42,11 +44,37 @@ An admin with the setup right makes a key under **Setup and settings > API > API
 | `vehicles` | Look up vehicles | [Vehicles](#vehicles), without names |
 | `guests` | Read guests | [Guests](#guests), with names and phone numbers, and [vehicles](#vehicles) |
 
+**A key that somebody has made themselves** has the rights and sites that an admin has given that person, and lasts a year. When that access ends, the key still gets yes or no.
+
 **Sites:** a key works for every site, or for one or more. With some, it knows only the doors, guests, vehicles and people of those sites. An admin can change the rights and the sites later. The key stays the same, and the change counts at the next call.
 
 **Last day:** the key works to the end of that day, in Swedish time. The key of somebody outside always has one. After it the answer is 401.
 
 **A new key:** when a key is reissued, the old one works for 0 hours, 24 hours or 7 days more. Rights, sites and last day are the same.
+
+### Is this card active?
+
+`POST /api/verify/v1/active`, with any key. **This address is also on the public host**, `https://sisal.example.com/api/verify/v1/active`, and needs no client certificate there.
+
+| Field | | |
+|---|---|---|
+| `qr` | One of these two | The 24 characters 0–9 and A–F from the QR code. The code itself is a link: send only the last part |
+| `credential` | | The card's reference, a UUID, as read from the chip |
+
+```bash
+curl https://sisal.example.com/api/verify/v1/active \
+  -H "Authorization: Bearer $SISAL_KEY" -H "Content-Type: application/json" \
+  -d '{"qr": "F48EE0624508DE0D314542D0"}'
+```
+
+```json
+{"active": true}
+```
+
+- **There is nothing else in the answer.** A card that has ended, is blocked or does not exist gets the same `{"active": false}`.
+- The printed number is not accepted, because it is easy to guess. The code in the QR is random.
+- Yes does not say who holds the card, and a QR code can be copied. Compare the picture on the card with the person.
+- It is no right to pass. A door must use [check a card](#check-a-card).
 
 ### Check a card
 
@@ -214,6 +242,7 @@ nginx can also answer 400 (a bad certificate), 403 (the wrong network), 404, 429
 | Limit | |
 |---|---|
 | Calls with a key | 600 a minute for each key |
+| *Is this card active?* | 60 a minute for all keys of somebody outside together |
 | Wrong keys | 30 a minute for each address |
 | Everything through nginx | 20 a second for each address, and 40 more at once |
 

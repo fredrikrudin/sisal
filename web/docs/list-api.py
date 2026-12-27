@@ -30,7 +30,7 @@ WHO = {
     "full_admin_caller": "Admin, not issuer", "admin_caller": "Admin or issuer", "user_caller": "Card holder", "customer_caller": "Partner company",
     "fresh_or_enroll": "Enrolment session, or signed in with a fresh proof", "enroll_or_full_caller": "Enrolment session, or signed in", "any_full_caller": "Anyone signed in",
     "fresh_holder": "Holder of API keys, fresh passkey", "holder_caller": "Holder of API keys",
-    "guest_client": "Key with `guests`", "vehicle_client": "Key with `vehicles` or `guests`", "card_client": "Key with `verify`", "verify_client": "Any key",
+    "guest_client": "Key with `guests`", "vehicle_client": "Key with `vehicles` or `guests`", "card_client": "Key with `verify`", "active_client": "Any key", "verify_client": "Any key",
 }
 WHO_SITE = {"admin_caller": "Site admin", "staff_caller": "Site staff"}
 SIGNED = "/api/site/v1"

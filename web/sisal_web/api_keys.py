@@ -3,8 +3,12 @@
     Key         VerifyClient in repo.py. It has access rights (SCOPES), the sites it works for, and perhaps a last day.
     Invitation  An admin invites somebody by e-mail, and decides the access rights, the sites and how long the key lasts. The
                 link works once, for a week. Whoever is invited can change none of it.
-    Holder      Who signed up through an invitation: a name, an e-mail address and passkeys. No SISAL account and no person, so
-                a holder reaches only the page for their own keys (views/api_keys.py). There they get a new key or stop one.
+    Holder      Who signed up through an invitation, or registered and confirmed their address: a name, an e-mail address and
+                passkeys. No SISAL account and no person, so a holder reaches only the page for their own keys
+                (views/api_keys.py). There they create a key, get a new one or stop one.
+    Access      Every key may ask if a card is active, and gets only yes or no. That needs no right, so it is all that a key which
+                a holder made can do, until an admin gives the holder access rights and sites. All keys that the holder has made
+                (VerifyClient.own) have exactly that access.
 
 Only the holder ever sees the key of a holder. An admin can change what it may do, or revoke it, but not get a new one in the
 holder's place. A key without a holder is an admin's own, for example for a door system, and there the admin gets the new key.
@@ -37,6 +41,10 @@ OVERLAP_HOURS = (0, 24, 168)               # how long the old key may work besid
 KEEP_INVITES_DAYS = 30                     # ended invitations are deleted after this
 KEEP_HOLDER_DAYS = 90                      # a holder without a working key is deleted after this
 LINK_PATH = "/api-keys/sign-up"
+CONFIRM_HOURS = 24                         # how long the link that confirms an address can be used
+MAX_UNCONFIRMED = 200                      # more registrations than this at the same time is somebody filling the list
+OWN_DAYS = 365                             # how long a key lasts that its holder made
+MAX_OWN = 10                               # how many such keys a holder can have at the same time
 
 
 @dataclass
@@ -53,15 +61,20 @@ class KeyHolder:
     passkeys: list = field(default_factory=list)           # repo.Passkey
     created_at: datetime = field(default_factory=now)
     idle_since: datetime | None = None                     # when the last working key ended, see delete_old_key_holders()
+    scopes: list[str] = field(default_factory=list)        # what the keys may do that the holder makes, besides yes or no
+    sites: list[str] | None = None                         # where, when there are scopes. None = every site
+    valid_to: date | None = None                           # the last day of that access
+    wanted: list[str] = field(default_factory=list)        # rights that the holder has asked for
+    purpose_enc: bytes | None = None                       # and why
 
 
 @dataclass
 class KeyInvite:
-    """An invitation, or for an existing holder a link to register a new passkey (kind 'passkey'). Only the hash of the secret in
-    the link is kept."""
+    """An invitation, for an existing holder a link to register a new passkey (kind 'passkey'), or the link that confirms the address
+    of somebody who registers (kind 'account', which no admin has sent or sees). Only the hash of the secret in the link is kept."""
     id: int
     ref: str
-    kind: str                                              # 'key' | 'passkey'
+    kind: str                                              # 'key' | 'passkey' | 'account'
     link_hash: bytes
     name_enc: bytes
     email_enc: bytes
@@ -95,9 +108,10 @@ class ApiKeyRules:
 
     # ---- what a key may do
     def check_key_rights(self, admin, scopes: list[str], sites: list[str] | None) -> tuple[list[str], list[str] | None]:
-        """The access rights and sites in a fixed order. An admin of some sites gives them to those sites only."""
-        if not scopes or any(s not in SCOPES for s in scopes):
-            raise ValueError("Choose at least one access right")
+        """The access rights and sites in a fixed order. An admin of some sites gives them to those sites only. Without any right, a key
+        can still ask if a card is active."""
+        if any(s not in SCOPES for s in scopes):
+            raise ValueError("There is no such access right")
         if any(n in scopes and need not in scopes for n, need in NEEDS.items()):
             raise ValueError("To see why a card is not active, the key must also check cards")
         if not self.covers(admin, sites) or (sites is not None and (not sites or any(s not in self.site_names() for s in sites))):
@@ -123,6 +137,7 @@ class ApiKeyRules:
 
     def keys_for(self, acc) -> list:
         """The keys that work only at the admin's sites, the newest first."""
+        self.end_old_access()
         return sorted((v for v in self.verify_clients if self.covers(acc, v.sites)), key=lambda v: v.created_at, reverse=True)
 
     def _admin_key(self, admin, key_id: int):
@@ -142,6 +157,8 @@ class ApiKeyRules:
         """New access rights, sites, name or last day. They count at the next call. A holder's key always has a last day."""
         with self._lock:
             v = self._admin_key(admin, key_id)
+            if v.own:
+                raise PermissionError("The holder made this key. Change the access of the holder instead")
             scopes, sites = self.check_key_rights(admin, scopes, sites)
             name = self._system_name(name) if name != v.name else name
             if valid_to != v.valid_to:
@@ -155,7 +172,7 @@ class ApiKeyRules:
 
     def _key_text(self, v) -> str:
         """A key in words, for the log."""
-        return f"{v.name} ({', '.join(v.scopes)}), {', '.join(v.sites) if v.sites else 'every site'}, {f'to {v.valid_to}' if v.valid_to else 'no end'}"
+        return f"{v.name} ({', '.join(v.scopes) or 'yes or no only'}), {', '.join(v.sites) if v.sites else 'every site'}, {f'to {v.valid_to}' if v.valid_to else 'no end'}"
 
     def revoke_key(self, admin, key_id: int):
         """Stop a key at once, also an old one that still works beside it. It cannot be turned on again."""
@@ -223,12 +240,12 @@ class ApiKeyRules:
         i.link_hash, i.expires_at = _h(secret), now() + life
         return f"{self.scan_base}{LINK_PATH}#{secret}"
 
-    def _add_invite(self, admin, kind: str, name: str, email: str, company: str, system: str, scopes, sites, days: int, holder_id=None) -> tuple[KeyInvite, str]:
+    def _add_invite(self, by: str, kind: str, name: str, email: str, company: str, system: str, scopes, sites, days: int, holder_id=None) -> tuple[KeyInvite, str]:
         """Save an invitation. Returns it with its link."""
         ref = str(uuid.uuid4())
         i = KeyInvite(self.next_id(), ref, kind, b"", self._box(name, "key_invite", "name_enc", ref), self._box(email, "key_invite", "email_enc", ref),
-                      self.keys.active.blind_index(email.lower(), "key_holder.email"), company, system, scopes, sites, days, admin.username, now(), holder_id)
-        link = self._new_link(i, timedelta(days=INVITE_DAYS) if kind == "key" else timedelta(hours=RESET_HOURS))
+                      self.keys.active.blind_index(email.lower(), "key_holder.email"), company, system, scopes, sites, days, by, now(), holder_id)
+        link = self._new_link(i, timedelta(days=INVITE_DAYS) if kind == "key" else timedelta(hours=RESET_HOURS if kind == "passkey" else CONFIRM_HOURS))
         self.key_invites.append(i)
         return i, link
 
@@ -245,26 +262,28 @@ class ApiKeyRules:
             raise ValueError(f"A key lasts 1 to {MAX_DAYS} days")
         with self._lock:
             scopes, sites = self.check_key_rights(admin, scopes, sites)
-            i, link = self._add_invite(admin, "key", name, email, company, system, scopes, sites, days)
-            self.log(admin.username, "invited to an API key", f"invitation {i.id}: {system} ({', '.join(scopes)}), {', '.join(sites) if sites else 'every site'}, {days} days", site=self._one(sites))
+            i, link = self._add_invite(admin.username, "key", name, email, company, system, scopes, sites, days)
+            self.log(admin.username, "invited to an API key", f"invitation {i.id}: {system} ({', '.join(scopes) or 'yes or no only'}), {', '.join(sites) if sites else 'every site'}, {days} days", site=self._one(sites))
         return i, link
 
     def invites_for(self, acc) -> list[KeyInvite]:
         """The invitations to the admin's sites, the newest first."""
-        return sorted((i for i in self.key_invites if self.covers(acc, i.sites)), key=lambda i: i.created_at, reverse=True)
+        return sorted((i for i in self.key_invites if i.kind != "account" and self.covers(acc, i.sites)), key=lambda i: i.created_at, reverse=True)
 
     def invite_status(self, i: KeyInvite) -> str:
         """waiting, used, withdrawn, expired, or stopped: the admin who sent it could not send it any more, so somebody who leaves
         does not leave a way in. Another admin can send it again."""
         if i.outcome or i.expires_at <= now():
             return i.outcome or "expired"
+        if i.kind == "account":
+            return "waiting"
         a = self.account_by_username(i.invited_by)
         ok = a and a.in_use and a.may_setup and not self.is_issuer(a) and self.covers(a, i.sites) and not self.people[a.person_id].blocked
         return "waiting" if ok else "stopped"
 
     def _admin_invite(self, admin, invite_id: int) -> KeyInvite:
         """An invitation that has not been used or withdrawn, and that the admin may handle."""
-        i = next((i for i in self.key_invites if i.id == invite_id and i.outcome is None and self.covers(admin, i.sites)), None)
+        i = next((i for i in self.key_invites if i.id == invite_id and i.kind != "account" and i.outcome is None and self.covers(admin, i.sites)), None)
         if not i:
             raise LookupError("No such invitation")
         return i
@@ -315,7 +334,8 @@ class ApiKeyRules:
 
     def sign_up(self, secret: str, passkey) -> tuple[KeyHolder, object | None, str | None]:
         """Use an invitation with a passkey that has just been registered. Returns the holder, and for an invitation to a key also the
-        key's row and the key itself. A link to a new passkey replaces every older one."""
+        key's row and the key itself. A link to a new passkey replaces every older one. One that confirms an address gives no key: the
+        holder makes one afterwards."""
         with self._lock:
             i = self.invite_by_link(secret)
             h = self.invited_holder(i)
@@ -327,11 +347,15 @@ class ApiKeyRules:
                 self.log(self.who(h), "passkey replaced", f"invitation {i.id}, sent by {i.invited_by}", category="signin", site=self._one(i.sites))
                 return h, None, None
             if h:
-                raise PermissionError("You already have a passkey here. Sign in with it to accept the invitation")
+                raise PermissionError("You already have a passkey here. Sign in with it")
             ref = str(uuid.uuid4())
             h = KeyHolder(self.next_id(), ref, self._box(self.invite_name(i), "key_holder", "name_enc", ref),
                           self._box(self.invite_email(i), "key_holder", "email_enc", ref), i.email_bidx, i.company, i.invited_by, [passkey])
             self.key_holders.append(h)
+            if i.kind == "account":
+                self.key_invites.remove(i)
+                self.log(self.who(h), "registered for API keys", "the address is confirmed", category="signin")
+                return h, None, None
             return h, *self._accept(h, i)
 
     def accept_invite(self, h: KeyHolder, secret: str) -> tuple:
@@ -349,6 +373,104 @@ class ApiKeyRules:
         i.outcome, i.ended_at, h.idle_since = "used", now(), None
         self.log(self.who(h), "signed up for an API key", f"{self._key_text(v)}, invitation {i.id} from {i.invited_by}", site=self._one(i.sites))
         return v, key
+
+    # ---- people who register by themselves
+    def check_registration(self, name: str, email: str, company: str) -> tuple[str, str, str]:
+        """The name, address and company of somebody who registers, tidied. Raises when it is closed or something is wrong."""
+        from .repo import clean_email, clean_mail_text
+        if not self.policy["key_registration"]:
+            raise PermissionError("Registration is closed. Ask for an invitation")
+        name, company, email = clean_mail_text(name, "The name"), clean_mail_text(company, "The company"), clean_email(email, "you")
+        if not 2 <= len(name) <= 100 or not 2 <= len(company) <= 100 or not email:
+            raise ValueError("Write your name, your company and your e-mail address")
+        return name, email, company
+
+    def register_holder(self, name: str, email: str, company: str) -> tuple[KeyInvite, str] | None:
+        """Somebody registers, and check_registration() has passed. Returns the link that confirms the address, or None when the address already has an account. The page must
+        not tell the two apart, or anybody could ask who has an account."""
+        with self._lock:
+            bidx = self.keys.active.blind_index(email.lower(), "key_holder.email")
+            self.key_invites = [i for i in self.key_invites if i.kind != "account" or (i.expires_at > now() and i.email_bidx != bidx)]     # only the latest link works
+            if any(h.email_bidx == bidx for h in self.key_holders):
+                return None
+            if sum(i.kind == "account" for i in self.key_invites) >= MAX_UNCONFIRMED:
+                raise PermissionError("Too many are registering now. Try again tomorrow")
+            return self._add_invite("", "account", name, email, company, "", [], None, 0)
+
+    def set_registration(self, admin, on: bool) -> None:
+        """Open or close the registration. Who has registered keeps their keys. For an admin of every site."""
+        if not self.everywhere(admin):
+            raise PermissionError("Only an admin of every site can change this")
+        with self._lock:
+            self.policy["key_registration"] = on
+            self.log(admin.username, "security settings changed", f"key_registration: {on}")
+
+    def make_own_key(self, h: KeyHolder, name: str) -> tuple:
+        """A holder makes a key, with the access that the holder has now. Returns it with the key, which cannot be shown again."""
+        from .repo import today
+        with self._lock:
+            name = self._system_name(name)
+            if sum(v.own and v.in_use for v in self.keys_of(h)) >= MAX_OWN:
+                raise ValueError(f"You can have {MAX_OWN} keys. Revoke one that you do not use")
+            v, key = self.add_verify_client(name, [], self.who(h), holder_id=h.id, valid_to=today() + timedelta(days=OWN_DAYS))
+            v.own, h.idle_since = True, None
+            self._spread_access(h)
+            self.log(self.who(h), "API key created", self._key_text(v), site=self._one(v.sites))
+            return v, key
+
+    def _spread_access(self, h: KeyHolder) -> None:
+        """Give the keys that the holder made the access of the holder."""
+        for v in self.verify_clients:
+            if v.own and v.holder_id == h.id and v.revoked_at is None:
+                v.scopes, v.sites = list(h.scopes), h.sites if h.scopes else None
+
+    def end_old_access(self) -> None:
+        """Take back access whose last day has passed. The keys can still ask if a card is active."""
+        from .repo import today
+        with self._lock:
+            for h in self.key_holders:
+                if h.scopes and h.valid_to < today():
+                    where, h.scopes, h.sites, h.valid_to = self._one(h.sites), [], None, None
+                    self._spread_access(h)
+                    self.log("system", "API access ended", f"{self.who(h)}: the last day has passed", site=where)
+
+    def ask_for_access(self, h: KeyHolder, scopes: list[str], purpose: str) -> None:
+        """A holder asks for more than yes or no. It gives nothing until an admin has decided. The sites are not asked for, because their
+        names are nothing for strangers."""
+        purpose = " ".join(purpose.split())
+        if not scopes or any(s not in SCOPES for s in scopes) or any(n in scopes and need not in scopes for n, need in NEEDS.items()):
+            raise ValueError("Choose what you need")
+        if not 10 <= len(purpose) <= 300:
+            raise ValueError("Write what you need it for, 10 to 300 characters")
+        with self._lock:
+            h.wanted, h.purpose_enc = [s for s in SCOPES if s in scopes], self._box(purpose, "key_holder", "purpose_enc", h.ref)
+            self.log(self.who(h), "asked for API access", ", ".join(h.wanted))
+
+    def holder_purpose(self, h: KeyHolder) -> str | None:
+        """Why the holder needs more access, decrypted."""
+        return self.keys.active.decrypt_str(h.purpose_enc, f"key_holder.purpose_enc:{h.ref}") if h.purpose_enc else None
+
+    def set_access(self, admin, holder_id: int, scopes: list[str], sites: list[str] | None, valid_to: date | None) -> KeyHolder:
+        """Decide what the keys may do that a holder makes, and where. It counts at the next call, and answers what they asked for.
+        Without rights, only yes or no is left."""
+        with self._lock:
+            h = self.holder(holder_id)
+            if not h or h not in self.holders_for(admin):
+                raise LookupError("No such person")
+            if h.scopes and not self.covers(admin, h.sites):
+                raise PermissionError("This person has access at other sites. An admin of every site can do this")
+            if scopes:
+                scopes, sites = self.check_key_rights(admin, scopes, sites)
+                if self._key_days(valid_to) is None:
+                    raise ValueError("Choose the last day of the access")
+            elif not h.scopes and not self.everywhere(admin):
+                raise PermissionError("Another site may want to answer. An admin of every site can say no")
+            where = self._one(sites if scopes else h.sites)
+            h.scopes, h.sites, h.valid_to = (scopes, sites, valid_to) if scopes else ([], None, None)
+            h.wanted, h.purpose_enc = [], None
+            self._spread_access(h)
+            self.log(admin.username, "API access changed", f"{self.who(h)}: " + (f"{', '.join(scopes)}, {', '.join(sites) if sites else 'every site'}, to {valid_to}" if scopes else "yes or no only"), site=where)
+            return h
 
     def _own_key(self, h: KeyHolder, key_id: int):
         """One of the holder's keys that has not been revoked."""
@@ -381,16 +503,17 @@ class ApiKeyRules:
 
     # ---- holders, seen by the admins
     def holders_for(self, acc) -> list[KeyHolder]:
-        """The holders of keys that the admin sees."""
+        """The holders of keys that the admin sees, and whoever has asked for access: any site can give it."""
         mine = {v.holder_id for v in self.keys_for(acc)}
-        return [h for h in self.key_holders if h.id in mine or self.everywhere(acc)]
+        return [h for h in self.key_holders if h.id in mine or self.everywhere(acc) or h.wanted or (h.scopes and self.covers(acc, h.sites))]
 
     def _admin_holder(self, admin, holder_id: int) -> KeyHolder:
         """A holder whose every key the admin may handle. Otherwise an admin of one site could cut off another site's systems."""
         h = self.holder(holder_id)
         if not h or h not in self.holders_for(admin):
             raise LookupError("No such person")
-        if any(v.revoked_at is None and not self.covers(admin, v.sites) for v in self.keys_of(h)) \
+        if any(v.revoked_at is None and not self.covers(admin, v.sites) for v in self.keys_of(h)) or not (h.scopes or self.keys_of(h) or self.everywhere(admin)) \
+                or (h.scopes and not self.covers(admin, h.sites)) \
                 or any(self.invited_holder(i) is h and i.outcome is None and not self.covers(admin, i.sites) for i in self.key_invites):
             raise PermissionError("This person also has keys at other sites. An admin of every site can do this")
         return h
@@ -402,9 +525,11 @@ class ApiKeyRules:
             for i in self.key_invites:                       # only the latest link works
                 if i.holder_id == h.id and i.outcome is None:
                     i.outcome, i.ended_at = "withdrawn", now()
-            sites = [v.sites for v in self.keys_of(h) if v.revoked_at is None]
+            sites = [v.sites for v in self.keys_of(h) if v.revoked_at is None] + ([h.sites] if h.scopes else [])
             where = None if not sites or None in sites else sorted({s for x in sites for s in x})
-            i, link = self._add_invite(admin, "passkey", self.holder_name(h), self.holder_email(h), h.company, "New passkey", [], where, 0, h.id)
+            if not self.covers(admin, where):
+                raise PermissionError("An admin of every site can do this")
+            i, link = self._add_invite(admin.username, "passkey", self.holder_name(h), self.holder_email(h), h.company, "New passkey", [], where, 0, h.id)
             self.log(admin.username, "invited to a new passkey", f"{self.who(h)}, invitation {i.id}", category="signin", site=self._one(where))
             return i, link
 
@@ -425,11 +550,12 @@ class ApiKeyRules:
         self.key_invites = [i for i in self.key_invites if i.holder_id != h.id and i.email_bidx != h.email_bidx]
 
     def delete_old_key_holders(self) -> int:
-        """Every hour: delete invitations that ended long ago, and holders who have had no working key for a while. Returns how many
+        """Every hour: take back access that has ended, delete invitations that ended long ago, and holders who have had no working key for a while. Returns how many
         holders were deleted."""
+        self.end_old_access()
         with self._lock:
             limit = now() - timedelta(days=KEEP_INVITES_DAYS)
-            self.key_invites = [i for i in self.key_invites if (i.ended_at or i.expires_at) > limit]
+            self.key_invites = [i for i in self.key_invites if (i.ended_at or i.expires_at) > (now() if i.kind == "account" else limit)]
             gone = 0
             for h in list(self.key_holders):
                 if any(v.in_use for v in self.keys_of(h)) or any(self.invite_status(i) == "waiting" and self.invited_holder(i) is h for i in self.key_invites):

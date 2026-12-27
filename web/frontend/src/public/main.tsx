@@ -16,7 +16,7 @@ import { Loading } from "@/shared/bits"
 import { LoginPage } from "@/shared/login"
 import { NoticePage } from "@/shared/notice"
 import { SecurityPage } from "@/shared/security-page"
-import { ApiKeysPage, SignUpPage } from "./api-keys"
+import { ApiKeysPage, RegisterPage, SignUpPage } from "./api-keys"
 import { ConsentPage } from "./consent"
 import { CustomerAgreement, CustomerCosts, CustomerHome, CustomerOrders, CustomerStaff } from "./customer"
 import { UserGuests } from "./guests"
@@ -50,6 +50,7 @@ function App() {
   if (path === "/consent") return <ConsentPage />
   // Holders of API keys are not SISAL users, and have a sign-in of their own
   if (path === "/api-keys/sign-up") return <SignUpPage />
+  if (path === "/api-keys/register") return <RegisterPage />
   if (path === "/api-keys") return <ApiKeysPage />
   if (!me) return <Loading />
   if (me.stage !== "full") return <LoginPage portal="public" />
