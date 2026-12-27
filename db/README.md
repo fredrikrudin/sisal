@@ -79,6 +79,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 30 | [quick_login](quick_login.md) | Quick login screens: up to six issuers sign in with a QR code beside their name |
 | 31 | [backup](backup.md) | When the full backup is made, and how each one went |
 | 32 | [release_integrity](release_integrity.md) | Signed releases, and the checks of pages and code against them |
+| 33 | [emergency_account](emergency_account.md) | Emergency admin account that takes both keys of a pair |
 | 34 | [site_attach](site_attach.md) | Attach a site server: one-time code, checks, its number, a second admin |
 | 35 | [site_offline](site_offline.md) | Sites without contact: states, alarms, stopped cards they do not know about, coming back |
 | 36 | [site_staff](site_staff.md) | Tells each site who may sign in to its own admin site, and the visitor cards for when it is offline |
@@ -88,7 +89,7 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | – | [site_visitors](site_visitors.md) | **Each site's own database**, last: visitor cards while central cannot be reached |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
-`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql` and `backup.sql` insert rows that are stamped with who made them, so an actor must be set:
+`issuer_role.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `backup.sql` and `emergency_account.sql` insert rows that are stamped with who made them, so an actor must be set:
 
 ```bash
 PGOPTIONS="-c app.actor_id=1" psql -v ON_ERROR_STOP=1 -d sisal -f issuer_role.sql

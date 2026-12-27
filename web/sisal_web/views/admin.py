@@ -50,7 +50,7 @@ def _person(r, p, admin, full=False):
         if not issuer:
             out["directory_links"] = r.links_of(p.id)
             out["directory_defaults"] = r.org_directory(p.id)      # what links inherit unless they have their own
-        out["accounts"] = [{"username": a.username, "kind": a.kind, "status": a.status, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
+        out["accounts"] = [{"username": a.username, "kind": a.kind, "emergency": a.admin_kind == "emergency", "status": a.status, "passkeys": len(a.passkeys), "totp": bool(a.totp_enc),
                             "code_pending": any(e.account_id == a.id and e.used_at is None and e.expires_at > now()
                                                 for e in r.enrolments)}
                            for a in r.accounts.values() if a.person_id == p.id and not (issuer and a.kind == "admin")]

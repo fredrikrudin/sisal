@@ -25,7 +25,7 @@ from .security import EdgeMiddleware, RateLimiter
 from .sessions import SessionStore
 from .site_link import PackageSigner
 from .site_pretend import start_demo, sync_all
-from .views import admin, backup, branding, consent, customer, quick, scan, schedule, settings as settings_view, site_link, site_offline, site_visits, user, verify
+from .views import admin, backup, branding, consent, customer, emergency, quick, scan, schedule, settings as settings_view, site_link, site_offline, site_visits, user, verify
 
 log = logging.getLogger("sisal")
 
@@ -92,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.guard = integrity.Guard(app.state.repo, s.release_key_file)
 
     app.add_middleware(EdgeMiddleware, settings=s)
-    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, site_link.router, site_link.machine, site_offline.router, site_visits.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
+    for r in (auth.router, user.router, customer.router, admin.router, schedule.router, settings_view.router, backup.router, emergency.router, site_link.router, site_link.machine, site_offline.router, site_visits.router, scan.router, consent.router, branding.public, branding.setup, verify.router, quick.router):
         app.include_router(r)
 
     @app.exception_handler(RequestValidationError)

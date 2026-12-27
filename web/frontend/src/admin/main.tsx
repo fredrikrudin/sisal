@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import {
-  Archive, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, UserRoundSearch } from "lucide-react"
+  Archive, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, Siren, UserRoundSearch } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -27,6 +27,7 @@ import { MailLogPage } from "./mail-log"
 import { ScannerProvider, ScanPage, StaffScan } from "./scan"
 import { ScannerTest } from "./scanner-test"
 import { OrgAgreementsPage } from "./org-agreements"
+import { EmergencyPage, EmergencyStep } from "./emergency"
 import { PermitLevelsPage } from "./permits"
 import { QuickLogin, QuickPhone } from "./quick-login"
 import { QuickScreens } from "./quick-screens"
@@ -46,18 +47,20 @@ import { CardsAndLogins, Doors, Groups, SecurityPolicy } from "./settings-pages"
 import { Places, Sites, SiteSelector, useSiteChoice } from "./sites"
 
 /** Settings that are the same at every site, so only for an admin who works with all of them. */
-const EVERY_SITE_ONLY = ["/settings/branding", "/settings/consent-mail", "/settings/directories", "/settings/org-agreements", "/settings/database", "/settings/backup", "/settings/install"]
+const EVERY_SITE_ONLY = ["/settings/emergency", "/settings/branding", "/settings/consent-mail", "/settings/directories", "/settings/org-agreements", "/settings/database", "/settings/backup", "/settings/install"]
 
 /** Issuers get a shorter menu; the settings appear only with the setup right. */
 function App() {
   const { me } = useAuth()
   const choice = useSiteChoice()
   // What a phone opens when it scans a code on a quick login screen. The phone itself is not signed in
-  if (useLocation().pathname === "/quick") return <QuickPhone />
+  const path = useLocation().pathname
+  if (path === "/quick") return <QuickPhone />
   if (!me) return <Loading />
   if (me.stage === "anon" && me.quick) return <QuickLogin />
   if (me.stage !== "full") return <LoginPage portal="admin" />
   if (me.notice_due) return <NoticePage />
+  if (me.emergency_due && path !== "/settings/emergency") return <EmergencyStep />
   const setup = !!me.account?.may_setup
   const issuer = me.account?.admin_role === "issuer"
   const everySite = !!me.account?.every_site
@@ -99,6 +102,7 @@ function App() {
       { to: "/settings/directories", label: "Directories", icon: <Network /> },
       { to: "/settings/permits", label: "Driver permits", icon: <Car /> },
       { to: "/settings/admins", label: "Admin rights", icon: <UserCog /> },
+      { to: "/settings/emergency", label: "Emergency account", icon: <Siren /> },
       { to: "/settings/quick-screens", label: "Quick login screens", icon: <QrCode /> },
       { to: "/settings/sites", label: "Sites", icon: <Server /> },
       { to: "/settings/policy", label: "Security policy", icon: <ShieldCheck /> },
@@ -153,6 +157,7 @@ function App() {
             <Route path="/settings/org-agreements" element={<OrgAgreementsPage />} />
             <Route path="/settings/install" element={<InstallCheckPage />} />
             <Route path="/settings/admins" element={<AdminRights />} />
+            <Route path="/settings/emergency" element={<EmergencyPage />} />
             <Route path="/settings/quick-screens" element={<QuickScreens />} />
             <Route path="/settings/sites" element={<Sites />} />
             {everySite && <Route path="/settings/sites/attach/:id?" element={<AttachServerPage />} />}

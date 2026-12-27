@@ -37,6 +37,8 @@ export type Me = {
     history: { at: string; what: string; by: string }[]
   }
   enrol?: { purpose: "first" | "recovery"; totp_allowed: boolean }
+  second_key?: boolean                               // stage mfa: the emergency account, and its first key is accepted
+  emergency_due?: boolean                            // should be asked whether to set up the emergency account
   notice_due?: boolean                               // has not confirmed the notice shown at the first sign-in
   expires_in?: number
 }

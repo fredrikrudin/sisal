@@ -82,6 +82,12 @@ class Database:
             return str(c.execute("SELECT open_admin_session(%s, %s, %s::smallint[], %s)",
                                  (account_id, method, factors, reason)).fetchone()[0])
 
+    def open_emergency_session(self, actor_id: int, account_id: int, keys: list[bytes], reason: str) -> str:
+        """open_emergency_session() in emergency_account.sql checks that the two keys are a confirmed pair."""
+        with self.admin.connection() as c, c.transaction():
+            c.execute("SELECT set_config('app.actor_id', %s, true)", (str(actor_id),))
+            return str(c.execute("SELECT open_emergency_session(%s, %s, %s, %s)", (account_id, *keys, reason)).fetchone()[0])
+
     def end_admin_session(self, actor_id: int, token: str) -> None:
         """Close the admin session in the database at sign-out."""
         with self.transaction(admin=True, actor_id=actor_id, admin_session=token) as c:

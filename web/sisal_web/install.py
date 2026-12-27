@@ -285,7 +285,7 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
         c.append(_check("consent-mail", "E-mail", "Consent by e-mail reply", FAIL if err else PASS, err or "On", "See Settings > Consent by e-mail" if err else ""))
 
     # people and policy
-    admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin"]
+    admins = [a for a in repo.accounts.values() if a.kind == "admin" and a.status == "active" and a.admin_role == "admin" and a.admin_kind != "emergency"]
     setup = [a for a in admins if a.may_setup and a.passkeys and repo.everywhere(a) and a.in_use]
     c.append(_check("admins", "Admins", "Admins with the setup right for every site", PASS if len(setup) >= 2 else WARN,
                     f"{len(setup)} with a passkey", "" if len(setup) >= 2 else "Have at least two, so nobody is alone with the keys"))
@@ -296,6 +296,8 @@ def run_checks(s: Settings, repo, live: bool = False, log_copy=None, guard=None)
                   and a.admin_until and a.admin_until <= (datetime.now(timezone.utc) + timedelta(days=30)).date())
     c.append(_check("admin-ends", "Admins", "Admin rights that end within 30 days", WARN if soon else PASS,
                     ", ".join(f"{u} {d}" for d, u in soon) or "None", "Give a new right under Settings > Admin rights" if soon else ""))
+    em, detail, fix = repo.emergency_status()
+    c.append(_check("emergency-account", "Admins", "Emergency account", em, detail, fix))
     open_em = [x for x in repo.emergency_sessions if not x["reviewed_by"]]
     c.append(_check("emergency", "Admins", "Emergency sign-ins not reviewed", WARN if open_em else PASS, str(len(open_em)),
                     "Review them under Settings > Admin rights" if open_em else ""))

@@ -1,4 +1,4 @@
-/** What take-screenshots.mjs and take-quick-login-screenshots.mjs share: browsers with a software passkey, sign-in, and pictures. */
+/** What take-screenshots.mjs, take-quick-login-screenshots.mjs and take-emergency-screenshots.mjs share: browsers with a software passkey, sign-in, and pictures. */
 
 import { createHmac } from "node:crypto"
 import { mkdirSync } from "node:fs"
@@ -13,12 +13,13 @@ export const browser = await chromium.launch()
 export const errors = []
 const TIMEOUT = 8000
 
-/** A signed-out browser of its own, with a software passkey. */
-export async function visitor(origin) {
+/** A signed-out browser of its own, with a software passkey unless passkey is false. */
+export async function visitor(origin, passkey = true) {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce", baseURL: origin })
   context.setDefaultTimeout(TIMEOUT)
   const page = await context.newPage()
   page.on("pageerror", (e) => errors.push(String(e)))
+  if (!passkey) return page
   const cdp = await context.newCDPSession(page)
   await cdp.send("WebAuthn.enable")
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
@@ -50,13 +51,22 @@ export function totp(secret) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0")
 }
 
-/** The first sign-in shows the information about logging and personal data. Confirms it and goes on to the menu. */
-export async function readNotice(page, picture) {
+/** An admin of every site is asked once whether to set up the emergency account. Answers "not now". */
+export async function notNow(page) {
+  const button = page.getByRole("button", { name: "Not now" })
+  if (await button.isVisible()) await button.click()
+  await button.waitFor({ state: "detached" })
+}
+
+/** The first sign-in shows the information about logging and personal data. Confirms it and goes on to the menu. With askEmergency
+ *  it stops at the question about the emergency account, if there is one. */
+export async function readNotice(page, picture, askEmergency) {
   const read = page.getByRole("button", { name: "Jag har läst informationen" })
   await read.waitFor()
   if (picture) await shot(page, picture)
   await read.click()
   await page.getByRole("button", { name: "Sign out" }).waitFor()
+  if (!askEmergency) await notNow(page)
 }
 
 export async function signIn(username, password, secret, noticePicture) {
@@ -71,7 +81,7 @@ export async function signIn(username, password, secret, noticePicture) {
   return page
 }
 
-export async function enrolAdmin(username, code, pictures) {
+export async function enrolAdmin(username, code, pictures, askEmergency) {
   const page = await visitor(ADMIN)
   await page.goto("/")
   await page.getByText("Use your enrolment code").click()
@@ -84,7 +94,7 @@ export async function enrolAdmin(username, code, pictures) {
   await page.getByRole("button", { name: "Register passkey" }).click()
   await page.getByRole("button", { name: "Sign in", exact: true }).click()
   await page.getByRole("button", { name: "Sign in with passkey" }).click()
-  await readNotice(page)
+  await readNotice(page, undefined, askEmergency)
   return page
 }
 

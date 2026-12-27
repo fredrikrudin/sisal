@@ -1,6 +1,6 @@
 # Tests of the database scripts
 
-They run every script in [db/](../README.md) in the documented order on an empty PostgreSQL, and then check that the database enforces the rules: second approver, consent, agreements of organisations, blocks, sites, guests, the issuing schedule, quick login screens, backups, site servers, doors and the security log. GitHub runs them on every change in `db/` ([database.yml](../../.github/workflows/database.yml)), on PostgreSQL 15 and 18.
+They run every script in [db/](../README.md) in the documented order on an empty PostgreSQL, and then check that the database enforces the rules: second approver, consent, agreements of organisations, blocks, sites, guests, the issuing schedule, quick login screens, backups, the emergency account, site servers, doors and the security log. GitHub runs them on every change in `db/` ([database.yml](../../.github/workflows/database.yml)), on PostgreSQL 15 and 18.
 
 ```mermaid
 flowchart LR

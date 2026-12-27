@@ -8,7 +8,7 @@ Separate accounts for administration. After this script, ordinary people have no
 | Needs | [sync_roles_and_priorities](sync_roles_and_priorities.md). `data_grant` must be **empty** |
 | Creates role | `app_admin` (`NOLOGIN`, member of `app_user`) |
 | Next | [issued_cards](issued_cards.md) |
-| Changed later by | [sites](sites.md): admins of a site can create and pause accounts there |
+| Changed later by | [sites](sites.md): admins of a site can create and pause accounts there. [emergency_account](emergency_account.md): the emergency account and its keys |
 
 ## What it creates
 
@@ -43,7 +43,7 @@ Separate accounts for administration. After this script, ordinary people have no
 ## Rules worth knowing
 
 - Personal and emergency accounts need two different factors. Service accounts use a certificate.
-- A session lasts 4 hours, or 1 hour for emergency accounts. Emergency use needs a reason and is reviewed afterwards with `review_emergency()`.
+- A session lasts 4 hours, or 1 hour for the emergency account, which signs in [in its own way](emergency_account.md). Emergency use needs a reason and is reviewed afterwards with `review_emergency()`.
 - Nobody can create an account for themselves, give rights to their own account, or confirm a right they gave or received.
 - You can only give roles **below** your own, within your own place.
 - A role with `two_person` has no effect until someone else confirms it.
@@ -69,4 +69,4 @@ Run as the owner, where `me()` is empty and the self-service checks do not apply
 
 ## Changed later by
 
-[issuer_role](issuer_role.md) adds the `issuer` role and limits which zones a role may give.
+[issuer_role](issuer_role.md) adds the `issuer` role and limits which zones a role may give. [emergency_account](emergency_account.md) replaces `open_admin_session()`, `add_admin_account()`, `set_admin_account()` and `check_admin_right()`.

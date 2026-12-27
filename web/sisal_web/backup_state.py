@@ -41,7 +41,8 @@ ACCOUNTS = {"accounts", "admin_rights"}
 DATA = {"people", "cards", "photos", "rights", "requests", "visits", "orgs", "schedules", "permit_clearances", "directory_links", "security_reports"}
 # What has happened. In every full backup, but a restore in the running system never turns it back
 HISTORY = {"events", "scans", "sensitive_reads", "mail_log", "factor_events", "enrolments", "emergency_sessions", "org_agreements", "off_requests", "visitor_cards", "site_visits"}
-OWN = {"backup"}                          # the settings for backups. A restore in the running system leaves them
+OWN = {"backup", "emergency"}             # the settings for backups, and the key pairs of the emergency account. A restore in the running system
+                                          # leaves them
 # Not in a backup: they belong to this run of the server. The security log and the ids are saved in their own way
 NOT_SAVED = {"keys", "seclog", "scan_base", "staff_base", "reply_skip", "reply_status", "backup_dir", "backup_key_waiting", "backup_request",
              "backup_errors",
@@ -176,7 +177,8 @@ def plan(repo, state: dict, accounts_too: bool) -> tuple[dict, dict]:
     old, new = vars(repo), dict(state["data"])
     full = state["scope"] == "full"
     s = {"scope": state["scope"], "made_at": state["at"], "accounts_too": accounts_too, "kept_stopped": 0, "guests_left_out": 0, "people_gone": 0, "cards_gone": 0}
-    new.pop("backup", None)
+    for k in OWN:
+        new.pop(k, None)
     new["policy"] = _policy(repo, new["policy"])
     for k in SECOND:                               # turning one off takes two admins of its own
         new["policy"][k] = new["policy"][k] or repo.policy[k]
@@ -265,7 +267,8 @@ def _keep_stopped(repo, new: dict, s: dict) -> None:
 
 def _accounts(repo, new: dict, accounts_too: bool, s: dict) -> None:
     """Which accounts and admin rights there are after the restore."""
-    before, now_refs = {a.ref: a for a in new["accounts"].values()}, {a.ref for a in repo.accounts.values()}
+    # The emergency account always stays as it is now, or a key that was taken away after a theft would work again
+    before, now_refs = {a.ref: a for a in new["accounts"].values() if a.admin_kind != "emergency"}, {a.ref for a in repo.accounts.values()}
     back = {a.ref for a in before.values() if a.ref in now_refs} if accounts_too else set()
     # Only an admin right that was taken back before anyone confirmed it deletes an account. It stays deleted
     missing = [a for a in before.values() if a.ref not in now_refs and a.status != "pending"]

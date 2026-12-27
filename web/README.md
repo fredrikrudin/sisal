@@ -85,6 +85,67 @@ Every change is shown to the account holder under **My account → Recent change
 | --- | --- | --- | --- |
 | ![](docs/screenshots/40-enrol-code.png) | ![](docs/screenshots/41-enrol-admin.png) | ![](docs/screenshots/44-code-issued.png) | ![](docs/screenshots/46-step-up.png) |
 
+## Emergency account (break the glass)
+
+For the day when no admin can sign in: lost passkeys, rights that have ended, or admins who have left. The first admin of every site with the setup right is asked about it at their first sign-in, and can say "Not now". It is always under **Settings > Emergency account**.
+
+| At the first set-up | Register a pair |
+|:---:|:---:|
+| ![Set up an emergency account?](docs/screenshots/186-emergency-step.png) | ![Where each key will be kept](docs/screenshots/187-emergency-register.png) |
+
+**Both security keys of a pair are needed together.** There is no password and no code. The private half of a key never leaves the key, and SISAL only stores the public half and where the key is kept.
+
+```mermaid
+sequenceDiagram
+  participant A as Admin
+  participant S as SISAL
+  participant B as Another admin
+  A->>S: Responsible person, two places, key A, key B
+  S-->>B: The pair waits, at most 7 days
+  B->>S: Confirm
+  Note over A,B: The keys go to two places, with two people
+  A->>S: Emergency: reason, first key and its PIN
+  A->>S: The other key and its PIN, within 10 minutes
+  S-->>B: The use waits for a review
+```
+
+### Setting it up
+
+1. **Buy four security keys** (FIDO2, with a PIN), so two pairs. If one key is lost its pair is useless, and the other pair is the spare.
+2. **Set a different PIN on each key**, with the maker's tool. Put each PIN in a sealed envelope, not in the same place as its key.
+3. **Register both pairs** under Settings > Emergency account. Passkeys that are copied between devices, for example on a phone, are refused. The two keys of a pair must be kept in different places.
+4. **Let another admin confirm** each pair. They should ask whoever registered it, face to face or by phone.
+5. **Leave the keys** with different people, away from the server. Whoever needs the account must also reach the admin site: if it asks for a **client certificate**, keep a computer or smart card that has one.
+6. **Test every key** with "Test a key", now and every 90 days. It signs nobody in.
+
+Choose a responsible person who is not one of the everyday admins. The emergency account cannot give its own responsible person a new sign-in code, and that person can neither handle the keys nor review the use. While they are blocked the account does not work.
+
+![Two key pairs in use](docs/screenshots/189-emergency-page.png)
+
+### Using it
+
+On the admin sign-in page, choose **Nobody can sign in? Use the emergency account**.
+
+| The reason, and the first key | The second key |
+|:---:|:---:|
+| ![Reason and first key](docs/screenshots/190-emergency-sign-in.png) | ![The other key](docs/screenshots/191-emergency-second-key.png) |
+
+Then help the ordinary admins back in, and sign out:
+
+- **They have lost their passkeys:** open the person and choose **Replace lost methods**. They get an enrolment code, as always after an ID check.
+- **Nobody is left:** give somebody a new admin right, with settings and for every site. It normally waits for a second person. Only when no such admin has a right that still counts does it start at once, and the log says so. After that, two people are needed again.
+
+### Rules
+
+- It works at every site and may change settings, for **one hour** at most. It cannot be left signed in with "Switch user".
+- It **cannot change its own keys**, confirm a pair, or close itself, so one use leaves no way back in.
+- Every use is in the security log with its reason, and stays under **Settings > Admin rights** and on the dashboard until someone other than the responsible person has reviewed it. SISAL cannot know who held the keys, so the person writes their user name in the reason. **Do not review a use that was your own.**
+- Removing a pair and closing the account take one admin and count at once. The only pair in use cannot be removed.
+- It has **no end date**. The installation check warns when there is no account, only one pair, or a key that has not been used for 90 days, and fails when the responsible person is blocked.
+- **A restore** in the running system never changes the account or its keys. On a [new server from a backup](#on-a-new-server) the keys work as before, if the admin site has the same host name. A key only works for the host name it was registered at.
+
+Rules in the app: `sisal_web/emergency.py`. Database: [`db/emergency_account.sql`](../db/emergency_account.md).
+
 ## Switching user, and quick login
 
 Several people can be signed in in the same browser, for example at a desk. One of them uses it, and the others are **locked**.
@@ -753,7 +814,7 @@ Database: `db/directory_links.sql` (table `person_directory_link`, plus `entra_t
 
 - **Database:** shows the PostgreSQL connection the app uses, with the files it needs (CA, client certificate and key, with their permissions and expiry), and a **Test connection** button. That test signs in as each of the two logins, and checks TLS 1.3, role membership, and that the login owns no tables. The connection itself is set in the service environment (`SISAL_DB_*`), never from the web, because a page that could change it could send the data elsewhere. In demo mode, the page says plainly that no database is in use.
 - **E-mail (SMTP):** server, port, STARTTLS or TLS (never plain text), user name, sender. There is one default server, and each site can have its own (see [Guests](#guests)). The password is write-only: it is encrypted with the data key and never sent back to a browser. **Test connection** checks the certificate and signs in. **Send** sends one test mail.
-- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
+- **Installation check:** pass, warning, fail or info for each part: mode, whether pages and code match the [signed release](docs/RELEASES.md), HTTPS, separate admin host, client certificates, trusted proxies, database settings and certificates, data keys and their file permissions, SMTP, admins with the setup right and passkeys, the emergency account and its keys, unreviewed emergency sign-ins, leftover demo codes and keys, second-approver policy, company details on the card, the backups, the security log and its copy, and open security reports. **Run live check** also connects to the database and the mail server. Everything runs on the server; tests are logged.
 
 | Installation check | Database | E-mail |
 |:---:|:---:|:---:|
@@ -910,6 +971,7 @@ Under **Setup and settings → Company and logo**, an admin with the setup right
 **Separation**
 - The admin site gets its own host name, open only to the internal network, with a client certificate checked by nginx. The app does not start in production unless `SISAL_REQUIRE_ADMIN_CLIENT_CERT=1`, and then refuses admin calls that nginx has not checked. The admin and settings API returns 404 on the public host, and the other way round.
 - The admin code is in a separate JavaScript bundle that the public site never serves.
+- The [emergency account](#emergency-account-break-the-glass) takes two security keys together, is confirmed by a second admin, and cannot change its own keys.
 - Admin accounts are separate from ordinary logins, as `admin_accounts.sql` requires. Nobody approves their own request, blocks themselves, confirms a right they gave or received, or reviews their own emergency use.
 
 **Data and database**

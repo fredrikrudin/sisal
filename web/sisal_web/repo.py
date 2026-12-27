@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from .emergency import EmergencyRules
 from . import consent, passport, photos
 from .backups import BackupRules
 from .crypto import KeyRing, normalise_pnr
@@ -113,6 +114,7 @@ class Passkey:
     name: str
     created_at: datetime = field(default_factory=now)
     last_used: datetime | None = None
+    place: str = ""                   # keys of the emergency account: where the key is kept
 
 
 @dataclass
@@ -344,7 +346,7 @@ class Org:
 
 
 # --------------------------------------------------------------- the repo
-class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, SiteOffline, SiteLink):
+class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, BackupRules, EmergencyRules, SiteOffline, SiteLink):
     """All data and all business rules, in memory.
 
     Methods raise LookupError when something does not exist, PermissionError when a rule forbids it and ValueError
@@ -392,6 +394,7 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
         self.init_quick()
         self.init_org_terms()
         self.init_backup()
+        self.init_emergency()
         self.init_site_link()
         self.init_site_offline()
         self.init_site_visits()
@@ -559,6 +562,8 @@ class DemoRepo(SiteVisits, SiteRules, ScheduleRules, OrgTerms, QuickRules, Backu
             raise ValueError("Choose first factor or replace lost factors")
         if acc.status != "active" or self.people[acc.person_id].blocked:
             raise PermissionError("The account is blocked or not active")
+        if acc.admin_kind == "emergency":
+            raise PermissionError("The emergency account only uses its key pairs. See Settings > Emergency account")
         if issuer is not None:
             if issuer.person_id == acc.person_id:
                 raise PermissionError("Nobody can issue a code for themselves")

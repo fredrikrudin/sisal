@@ -14,6 +14,9 @@ Registering a second factor (enrolment) is never possible with a password alone:
   within the last 5 minutes, so a stolen session cannot add the thief's passkey.
 - Every change is logged and shown to the account holder.
 
+The emergency account (emergency.py) needs both security keys of a pair, one after the other. After the first key the session has the
+stage 'mfa', which opens nothing.
+
 Several people can be signed in in the same browser. "Switch user" locks the open session and shows the sign-in page, with those
 who are signed in as a list. Someone in the list continues with their second factor, and someone new signs in as usual. Nobody
 gets back in without a second factor, not even the person who just left.
@@ -125,11 +128,12 @@ def _origin(request: Request) -> str:
 
 def _start_again(s: Session) -> None:
     """Forget who was signing in. The session itself stays, since others may be signed in in the same browser."""
-    s.account_id, s.stage, s.factors, s.method, s.reason = None, "anon", set(), None, None
+    s.account_id, s.stage, s.factors, s.method, s.reason, s.first_key = None, "anon", set(), None, None, None
 
 
-def _complete(request: Request, response: Response, token: str, s: Session, acc: Account, method: str, where: str = "") -> dict:
-    """MFA done. where is for the log. Admins get their database session here."""
+def _complete(request: Request, response: Response, token: str, s: Session, acc: Account, method: str, where: str = "",
+              keys: list[bytes] | None = None) -> dict:
+    """MFA done. where is for the log, and keys are the two of an emergency sign-in. Admins get their database session here."""
     st = _st(request)
     s.method = method
     if s.portal == "admin" and method != "passkey":
@@ -137,8 +141,11 @@ def _complete(request: Request, response: Response, token: str, s: Session, acc:
         raise HTTPException(403, "Admins sign in with a passkey")
     if s.portal == "admin" and st.db is not None:
         try:
-            s.db_admin_token = st.db.open_admin_session(acc.actor_id, acc.id, "passkey",
-                                                        sorted(FACTOR[f] for f in s.factors), s.reason)
+            if acc.admin_kind == "emergency":
+                s.db_admin_token = st.db.open_emergency_session(acc.actor_id, acc.id, keys, s.reason)
+            else:
+                s.db_admin_token = st.db.open_admin_session(acc.actor_id, acc.id, "passkey",
+                                                            sorted(FACTOR[f] for f in s.factors), s.reason)
         except Exception:
             _start_again(s)
             raise HTTPException(403, "The database refused the admin session")
@@ -224,12 +231,13 @@ def me(request: Request):
         out["mfa"]["history"] = [{"at": e["at"].isoformat(), "what": e["what"], "by": e["by"]}
                                  for e in reversed(st.repo.factor_events) if e["account_id"] == acc.id][:10]
         out["notice_due"] = s.stage == "full" and st.repo.notice(acc)["due"]
+        out["emergency_due"] = s.stage == "full" and st.repo.emergency_due(acc)
         if s.stage == "enroll":
             e = next(e for e in st.repo.enrolments if e.id == s.enrolment_id)
             out["enrol"] = {"purpose": e.purpose, "totp_allowed": acc.kind != "admin"}
         out["expires_in"] = int(min(s.idle.total_seconds(), (s.created + s.max_age - now()).total_seconds()))
     elif acc and s.stage == "mfa":
-        out["methods"] = me_after(request, s, acc)["methods"]
+        out |= {k: v for k, v in me_after(request, s, acc).items() if k in ("methods", "second_key")}
     return out
 
 
@@ -276,7 +284,7 @@ def login(body: LoginIn, request: Request, response: Response):
 
 def me_after(request: Request, s: Session, acc: Account) -> dict:
     """The answer after the password: which second factors this account can use now."""
-    return {"stage": "mfa", "csrf": s.csrf, "methods": _methods(_st(request), acc, s.portal)}
+    return {"stage": "mfa", "csrf": s.csrf, "methods": _methods(_st(request), acc, s.portal), "second_key": bool(s.first_key)}
 
 
 def _methods(st, acc: Account, portal: str) -> dict:
@@ -458,6 +466,10 @@ def passkey_options(request: Request, response: Response):
         check_csrf(s, request)
         acc = st.repo.accounts[s.account_id]
         allow = [PublicKeyCredentialDescriptor(id=p.credential_id) for p in acc.passkeys]
+        if s.first_key:                           # the emergency account: only the other key of the same pair
+            allow = [PublicKeyCredentialDescriptor(id=k) for k in [st.repo.emergency_partner(acc, s.first_key)] if k]
+            if not allow:
+                raise HTTPException(401, "The key pair has been removed")
         kind = "auth" if s.stage == "mfa" else "reauth"
     else:
         token, s = new_session(request, response, None, "anon")
@@ -531,13 +543,46 @@ def passkey_verify(body: CredIn, request: Request, response: Response):
             raise HTTPException(401, "That passkey belongs to another account")
         s.verified_at = now()
         return {"ok": True, "stage": s.stage}
-    if acc.admin_kind == "emergency" and len((body.reason or s.reason or "").strip()) < 10:
-        raise HTTPException(400, "Emergency accounts must state a reason of at least 10 characters")
+    if acc.admin_kind == "emergency":
+        return _emergency_key(request, response, token, s, acc, body)
     if s.account_id is None:              # passwordless
         _belongs_to(st, s, acc)
-    s.reason = body.reason or s.reason
     s.factors |= {"have", "are"}          # device + user verification (PIN or biometrics)
     return _complete(request, response, token, s, acc, "passkey")
+
+
+FIRST_KEY_MINUTES = 10                    # time to fetch the other person with the second key
+
+
+def _emergency_key(request: Request, response: Response, token: str, s: Session, acc: Account, body: CredIn) -> dict:
+    """One key of the emergency account is right. The first one only leads on to the second, which must be the other key of the same
+    pair. The reason is given with the first."""
+    st, used = _st(request), base64url_to_bytes(body.credential["rawId"])
+    partner = st.repo.emergency_partner(acc, used)
+    if st.repo.people[acc.person_id].blocked:
+        _refused(st, acc, "emergency key, but the responsible person is blocked")
+        _start_again(s)
+        raise HTTPException(401, "This account cannot sign in: its responsible person is blocked")
+    if s.first_key is None:
+        if len((body.reason or "").strip()) < 10:
+            raise HTTPException(400, "Emergency accounts must state a reason of at least 10 characters")
+        if not partner:
+            _refused(st, acc, "emergency key without its pair")
+            raise HTTPException(401, "This key has no pair in use")
+        _belongs_to(st, s, acc)
+        s.reason, s.first_key, s.verified_at = body.reason.strip(), used, now()
+        _step_up(request, response, token, s, "mfa")
+        st.repo.log(acc.username, "first emergency key accepted", s.reason, category="signin")
+        return {"stage": "mfa"}
+    if partner != s.first_key or not s.fresh(FIRST_KEY_MINUTES):
+        _refused(st, acc, "the second emergency key is not the other key of the pair, or came too late")
+        _start_again(s)
+        raise HTTPException(401, "Both keys of the same pair are needed within 10 minutes. Start again with the first one")
+    s.first_key = None
+    s.factors |= {"have", "are"}
+    out = _complete(request, response, token, s, acc, "passkey", "both keys of a pair", [partner, used])
+    st.repo.emergency_used(acc, s.reason)
+    return out
 
 
 def sign_in_with_passkey(request: Request, response: Response, token: str, s: Session, acc: Account, where: str) -> dict:
@@ -640,6 +685,8 @@ def logout(request: Request, response: Response):
 def switch(request: Request, response: Response, c: Caller = Depends(any_full_caller)):
     """Lock my session and show the sign-in page, so that somebody else can use the browser. I stay signed in."""
     st = _st(request)
+    if c.account.admin_kind == "emergency":      # one key would be enough to come back
+        raise HTTPException(400, "The emergency account cannot be left signed in. Sign out instead")
     idle, max_age = _limits(st, c.session.portal)
     s = Session(None, c.session.portal, "anon", idle, max_age)
     token = st.sessions.park(c.token, s)
