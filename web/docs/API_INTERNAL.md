@@ -117,7 +117,7 @@ Admin host. Everyone is limited to their own sites. Code: [`sisal_web/views/admi
 | `POST /api/admin/requests/{qid}` | `approve` | Admin or issuer | Approve or deny an access request. |
 | `GET /api/admin/log` | `category`? (query), `problems`? (query), `q`? (query), `before`? (query) | Admin, not issuer | The security log, newest first, 200 entries at a time, and the latest 200 personnummer readings, as far as they concern the admin's sites. problems: only what failed or was refused. before: the entries older than this number. |
 | `GET /api/admin/log/status` |  | Admin, not issuer | Is the log whole, how long is it kept, and does the copy on the other server work? |
-| `GET /api/admin/log/export` |  | Setup admin of every site | The whole log as a file, one JSON object per line. `python -m sisal_web.seclog <file>` checks it anywhere. |
+| `GET /api/admin/log/export` |  | Setup admin of every site | The whole log as a file, one JSON object per line. `python -m sisal_web.seclog &lt;file>` checks it anywhere. |
 | `GET /api/admin/people/{pid}/photos` |  | Admin or issuer | The person's stored picture, and a new one that waits for approval. may_take: may this admin take a new one? Logged. |
 | `GET /api/admin/photos` |  | Admin or issuer | New pictures that no ordered card brings along for approval, each with the stored one to compare with. |
 | `POST /api/admin/photos` | `person_id`, `image`, `source`, `card_id`? | Admin or issuer | Store a picture that the desk has said yes to. The rules are in DemoRepo.add_photo(). |
@@ -254,7 +254,7 @@ Described in [API.md](API.md). Code: [`sisal_web/views/verify.py`](../sisal_web/
 | Address | Send | Who | What |
 |---|---|---|---|
 | `POST /api/verify/v1/card` | `qr`?, `credential`?, `door`? | Any key | Check one card. See the module text for the answer. |
-| `POST /api/verify/v1/permit-clearance` | `person`, `owner`, `level`, `cleared`?, `valid_to`? | Key with `permit_clearance` | For a training system: the person passed (or lost) a driver permit level. Needs a key with the 'permit_clearance' scope. Logged as api:<system name>. A lost level ends the permits that show it. |
+| `POST /api/verify/v1/permit-clearance` | `person`, `owner`, `level`, `cleared`?, `valid_to`? | Key with `permit_clearance` | For a training system: the person passed (or lost) a driver permit level. Needs a key with the 'permit_clearance' scope. Logged as api:&lt;system name>. A lost level ends the permits that show it. |
 | `GET /api/verify/v1/guests` | `site`? (query) | Key with `guests` | Everyone who is here or expected, whom they visit and their vehicle. The status values are those of DemoRepo.visit_status(). |
 | `POST /api/verify/v1/vehicle` | `plate`, `site`? | Key with `guests` | For a barrier or a parking attendant: does this car belong to a guest? parking_allowed = the guest is here and may park. expected_today = pre-registered, but not at the desk yet. No names. An unknown car gets the same shape with both false. |
 
