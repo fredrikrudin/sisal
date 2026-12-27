@@ -98,6 +98,10 @@ def test_central_decides_who_and_whether_two_are_needed(desk, refused):
         desk.register()
     desk.register(ADMIN_B)
     assert desk.door(LOBBY_DOOR) == "allow"
+    # Again and again: one in fifty was refused, when the start and the end of the 12 hours read the clock separately
+    desk.own(f"""DO $$ BEGIN FOR i IN 1..300 LOOP
+        PERFORM end_visit('{desk.staff(ADMIN_B)}', (SELECT visit_ref FROM visit WHERE ended_at IS NULL), true);
+        PERFORM register_visit('{desk.staff(ADMIN_B)}', '{desk.visitor}', 'Eva Test', 'Nora Test', true); END LOOP; END $$""")
 
 
 def test_the_limits_of_the_door_and_a_retired_card_still_count(desk):
