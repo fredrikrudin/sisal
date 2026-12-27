@@ -208,7 +208,7 @@ export function Sites() {
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
   return (
     <>
-      <PageHeader title="Sites" description="Each site has its own database and keeps working offline for a limited time. Blocks are always sent first."
+      <PageHeader title="Sites" description="Each site has its own database and keeps working offline for a limited time. Site servers shows how each one is doing."
         actions={data.every_site ? <>
           <Button variant="outline" onClick={() => setAdd(true)}><Plus /> Add site</Button>
           <Button asChild><Link to="/settings/sites/attach"><Server /> Attach a server</Link></Button></> : undefined} />

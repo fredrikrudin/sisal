@@ -258,5 +258,22 @@ await dialog(sara).getByRole("button", { name: "Stop card" }).click()
 await dialog(sara).getByRole("button", { name: "Stop as lost" }).scrollIntoViewIfNeeded()
 await shot(sara, "134-stop-card", { height: 1150, target: dialog(sara) })
 
+// Site South has no contact. Stop a card that opens a door there, and then put the cable back
+await maja.goto("/admin/people")
+await maja.getByText("Omar Haddad").first().click()
+await maja.getByText("5QJN-8XC3").click()
+await maja.getByRole("button", { name: "Stop card" }).click()
+await maja.getByRole("button", { name: "Stop as stolen" }).click()
+await maja.getByText("can still open doors").first().waitFor()
+await shot(maja, "216-stopped-card-still-open", { height: 1050 })
+await open(maja, "/admin", "Overview")
+await maja.getByText("Call the site").or(maja.getByText("can still open doors there")).first().waitFor()
+await shot(maja, "217-overview-site-offline", { height: 700 })
+await open(maja, "/admin/site-status", "Site servers")
+await shot(maja, "215-site-offline", { height: 860 })
+await maja.getByRole("button", { name: "Demo: put the cable back" }).click()
+await maja.getByText("In contact and up to date.").waitFor()
+await shot(maja, "218-site-back", { height: 560 })
+
 await browser.close()
 if (errors.length) { console.error("Errors on the pages:", errors); process.exit(1) }

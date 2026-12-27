@@ -115,6 +115,12 @@ sudo -u sisal-site /opt/sisal-site/venv/bin/python /opt/sisal-site/sisal_site.py
 | `/etc/sisal/site/site.json`, `root.crt` | The address of SISAL, and the root that is trusted |
 | `/etc/sisal/site/blocked.txt` | Make this file to stop trusting a certificate for packages: one SHA-256 fingerprint per line |
 
+## Without contact
+
+The doors go on with the latest signed package until their offline limit: 24 hours, or 1 hour for high security. The server tries again after 10, 20, 40, 80 and then every 120 seconds, and fetches everything as it is now when SISAL answers. `status` shows when it last agreed with SISAL, and the latest error.
+
+A card that is stopped in SISAL meanwhile can go on opening doors here until that limit, so an admin calls and asks the guard to stop it at the site. The rules and pictures are in [When a site loses contact](../README.md#when-a-site-loses-contact).
+
 ## By hand
 
 For a system that the script does not know. Run as root, from a copy of the repository:
@@ -125,7 +131,7 @@ runuser -u postgres -- createuser sisal-site
 runuser -u postgres -- createdb --owner sisal-site --encoding UTF8 --template template0 sisal_site
 install -d /opt/sisal-site /etc/sisal
 install -d -m 700 -o sisal-site -g sisal-site /etc/sisal/site
-install -m 644 tools/sisal_site.py tools/sisal_keys.py tools/site_requirements.txt db/site_database.sql /opt/sisal-site/
+install -m 644 tools/sisal_site.py tools/sisal_keys.py tools/site_requirements.txt db/site_database.sql db/site_offline_local.sql /opt/sisal-site/
 python3 -m venv /opt/sisal-site/venv
 /opt/sisal-site/venv/bin/pip install --require-hashes --only-binary :all: -r /opt/sisal-site/site_requirements.txt
 install -m 644 web/deploy/systemd/sisal-site.service /etc/systemd/system/

@@ -96,9 +96,11 @@ Details: [Sites](web/README.md#sites), [Issuer role](web/README.md#issuer-role-g
 | The QR code holds 96 random bits and not the card number, so codes cannot be guessed | App, Database |
 | A public scan shows only active or not, the card number and the zones. Never the name, the photo or why a card is stopped | App, Database |
 | A lost or stolen card can be stopped at the desk or by its holder. A suspicious order can be held until an admin has looked at it | App, Database |
-| The guard at a site can also stop a card or a person there. An offline site gets stops from elsewhere when it is connected again | Database |
+| The guard at a site can also stop a card or a person there. The admins see it at the next contact | App, Database |
+| A card that is stopped while a site has no contact opens doors there until the offline limit at most: 24 hours, or 1 hour for high security. SISAL says where and until when, so that the guard can stop it, and puts it in the log | App, Database |
+| A site without contact is noticed within 15 minutes. After more than 30 days, its server gets nothing until an admin lets it in | App, Database |
 | Other systems have a key each, stored as a hash, with only the rights they need. A key can be taken back | App |
-| Each site decides at its own doors, also offline, but only for a set time. Sensitive zones can ask for more factors | Database |
+| Each site decides at its own doors, also offline, but only for a set time. Turning back the clock locks the doors. Sensitive zones can ask for more factors | Database |
 | Packages to the sites are signed. A changed package, or one from the wrong server, is refused | App, Tool |
 
 A QR code can be photographed. It shows that a card is valid, **not that the right person holds it**, so compare the photo. SISAL cannot tell whether a passport or driving licence is genuine either: the guard must look.

@@ -76,7 +76,7 @@ flowchart TB
 ```
 
 - **Central** issues cards, manages rights and approvals, and keeps the history. Other systems never write straight to the database. They go through APIs, and each API has its own identity and only the rights it needs.
-- **Sites** each have their own database, holding the rights for their own doors. They fetch only the changes, keep working offline for a set time per zone, and keep their own logs. Central receives only a seal of each site's log, which shows if the log is changed later.
+- **Sites** each have their own database, holding the rights for their own doors. They fetch only the changes, keep working offline for a set time per zone ([what happens then](web/README.md#when-a-site-loses-contact)), and keep their own logs. Central receives only a seal of each site's log, which shows if the log is changed later.
 - **The database enforces the rules itself.** Row-level security limits who sees which data, per role and per place. Triggers stop self-approval, rights beyond the allowed length, and changes that should never happen. A bug in an application therefore cannot reveal another site's data.
 - **Sensitive fields are encrypted in the application.** Names and personnummer are encrypted with AES-256-GCM, and personnummer can only be searched by exact match, through a blind index. The database server never sees the keys.
 
@@ -113,9 +113,9 @@ Run the scripts as the owner of the tables, against PostgreSQL 15 or later. The 
 6. `id06_data.sql`: ID06 information
 7. `data_access_rights.sql`: rights to the data itself (row-level security)
 8. `access_groups_and_site_sync.sql`: access groups, labels, blocks, site sync
-9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `quick_login.sql`, `backup.sql`, `release_integrity.sql`, `site_attach.sql`
+9. `sync_roles_and_priorities.sql`, then `admin_accounts.sql`, `issued_cards.sql`, `card_zones.sql`, `cards_to_doors.sql`, `zone_map.sql`, `card_scan.sql`, `keys_and_certificates.sql`, `issuer_role.sql`, `directory_links.sql`, `security_reports.sql`, `driver_permit.sql`, `guests.sql`, `consent.sql`, `security_log.sql`, `guest_scan.sql`, `card_photo.sql`, `consent_reply.sql`, `sites.sql`, `issuing_schedule.sql`, `org_agreement.sql`, `quick_login.sql`, `backup.sql`, `release_integrity.sql`, `site_attach.sql`, `site_offline.sql`
 
-`site_database.sql` runs in each site's own database.
+`site_database.sql` and then `site_offline_local.sql` run in each site's own database.
 
 ## Getting started
 

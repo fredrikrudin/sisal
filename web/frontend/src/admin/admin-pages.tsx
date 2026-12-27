@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { fmtDate, fmtTime, useApi } from "@/lib/use-api"
 import { Empty, ErrorNote, Loading, PageHeader, Section, Stat, StatusBadge, PERSON_KIND, endReason } from "@/shared/bits"
+import { SiteTrouble, StillOpen, type OpenAt } from "./site-status"
 import { VisitFacts, type Visit } from "./visit"
 import { CardDialog } from "./cards"
 import { DirectoryLinks, type DirectoryDefaults, type DirectoryLink } from "./directory-links"
@@ -39,6 +40,7 @@ export function Dashboard() {
   return (
     <>
       <PageHeader title="Overview" description="What needs attention right now." />
+      <SiteTrouble />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Waiting for approval" value={data.pending} icon={<Hourglass />} tone={data.pending ? "warn" : undefined} />
         <Stat label="Open security reports" value={data.security_reports} icon={<ShieldAlert />} tone={data.security_reports ? "warn" : undefined} />
@@ -70,6 +72,7 @@ type PersonRow = { id: number; name: string; kind: string; home_site: string; bl
   limited: boolean                          // belongs to another site: only what concerns this admin's sites is shown
   blocked_sites: string[] }                 // shut out of these of the admin's sites
 type PersonFull = PersonRow & {
+  open_at: OpenAt[]                         // stopped cards that a site without contact does not know about
   sites: string[]                           // the admin's own sites, where they can shut the person out
   cards: { id: number; card_no: string; status: string; design: string; kind: "id" | "permit"; valid_to: string; end_reason: string | null }[]
   rights: { zone: string; place: string; valid_to: string }[]
@@ -137,6 +140,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
                 {!issuer && !p.blocked && (!p.limited || p.sites.some((s) => !p.blocked_sites.includes(s))) &&
                   <Button variant="destructive" size="sm" onClick={() => { setErr(null); setBlockSite(p.limited ? p.sites.find((s) => !p.blocked_sites.includes(s)) ?? "" : ""); setBlockOpen(true) }}><Ban /> Block</Button>}
               </div>
+              <StillOpen items={p.open_at} onChanged={() => void reload()} />
               {p.limited && <Alert><AlertDescription>{p.name} belongs to {p.home_site}, whose admins handle the card and the personal details. You see and decide on the access to your own sites.</AlertDescription></Alert>}
               {p.visit && <VisitFacts visit={p.visit} />}
               {p.kind !== "guest" && !p.limited && <PersonPicture key={p.id} personId={p.id} name={p.name} version={p.cards.map((c) => c.id + c.status).join()} onChanged={() => void reload()} />}
@@ -218,7 +222,7 @@ function PersonSheet({ id, onClose, onChanged }: { id: number | null; onClose: (
             <DialogHeader>
               <DialogTitle>Block {p?.name}?</DialogTitle>
               <DialogDescription>{blockSite ? `The person's access to ${blockSite} stops at once. Their card still works at other sites.`
-                : "Every card stops working, and the person is signed out at once. Blocks are sent to the sites first."}</DialogDescription>
+                : "Every card stops working, and the person is signed out at once. A site without contact is not told until it is back: then SISAL shows what to do."}</DialogDescription>
             </DialogHeader>
             <ErrorNote message={err} />
             {p && <Pick label="Where" value={blockSite || "everywhere"} onChange={(v) => setBlockSite(v === "everywhere" ? "" : v)}

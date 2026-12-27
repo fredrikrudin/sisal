@@ -130,7 +130,7 @@ def pretend(attach_id: int, body: CodeIn, request: Request, c: Caller = Depends(
 # ------------------------------------------------------------------ the server's side
 class MessageIn(BaseModel):
     """message is JSON as text, exactly as it was signed. signature is in base64."""
-    message: str = Field(max_length=6000)
+    message: str = Field(max_length=60_000)          # the stops at a site are in it
     signature: str = Field(max_length=200)
 
 

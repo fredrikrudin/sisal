@@ -63,6 +63,8 @@ The card itself counts as one factor. `extra` lists others already proven: 2 for
 
 Each event's hash includes the previous one, so a changed or removed event breaks the chain. Someone who can rewrite the whole table could also rebuild the chain. That is why the site sends a seal (last number and hash) to central, where `receive_seal()` compares it.
 
+`check_card()` is replaced by [site_offline_local](site_offline_local.md), which adds one more answer, `clock_wrong`. Run that script right after this one.
+
 ## Helpers and triggers
 
 | Name | Purpose |

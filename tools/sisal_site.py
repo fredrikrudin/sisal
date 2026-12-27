@@ -3,7 +3,7 @@
 
 It always calls SISAL and is never called, so the site's firewall needs no opening. Every message is signed with the server's own
 key, which is made here and never leaves the server. Every package from SISAL must be signed by a certificate from the root that the
-command names. Needs sisal_keys.py and site_database.sql from the same release, and: pip install cryptography "psycopg[binary]"
+command names. Needs sisal_keys.py, site_database.sql and site_offline_local.sql from the same release, and: pip install cryptography "psycopg[binary]"
 
   sisal_site.py attach https://admin.sisal.example.com west-1 --root <sha256>      once; the wizard in SISAL shows the whole command
   sisal_site.py run                                                                 all the time, as a service (sisal-site.service)
@@ -32,6 +32,7 @@ import sisal_keys
 MESSAGE = b"SISAL-SITE-V1\x00"         # a signature made for something else can never pass as a message
 EVERY = 10                             # seconds between the rounds of `run`
 UNKNOWN = "00000000-0000-4000-8000-000000000000"      # a door and a card that do not exist, for the test
+SCRIPTS = (("site_config", "site_database.sql"), ("site_contact", "site_offline_local.sql"))     # what each script creates, in order
 LOCK = 4713                            # only one program at a time may sync a database
 MARK = {"pass": "OK  ", "warn": "NOTE", "fail": "FAIL"}
 
@@ -167,10 +168,13 @@ class Site:
         if not con.execute("SELECT to_regclass('public.site_config')").fetchone()[0]:
             if con.execute("SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace LIMIT 1").fetchone():
                 raise Stopped("The database holds something else. Create an empty one for the site")
-            here = Path(__file__).resolve().parent
-            script = next((p for p in (here / "site_database.sql", here.parent / "db" / "site_database.sql") if p.exists()), None)
+        here = Path(__file__).resolve().parent
+        for table, name_ in SCRIPTS:                               # also adds what a database from an earlier release lacks
+            if con.execute("SELECT to_regclass(%s)", (f"public.{table}",)).fetchone()[0]:
+                continue
+            script = next((p for p in (here / name_, here.parent / "db" / name_) if p.exists()), None)
             if not script:
-                raise Stopped("site_database.sql is missing. It must be in the same folder as this program")
+                raise Stopped(f"{name_} is missing. It must be in the same folder as this program")
             con.execute(script.read_text(encoding="utf-8"))
         with con.transaction():
             con.execute("INSERT INTO site_config (site_ref) VALUES (%s) ON CONFLICT DO NOTHING", (site_ref,))
@@ -232,23 +236,26 @@ class Site:
                 self.apply(con, self.verified(self.call("package", {"since": 0 if again else since, "term": term})))
                 r = self.report(con)
                 try:
-                    self.call("synced", r)
+                    self.call("synced", {**r, "stops": con.execute("SELECT local_stops()").fetchone()[0]})
                     break
                 except Refused:
                     if again:                                      # everything was sent, and it still does not agree
                         raise
             con.execute("UPDATE site_link SET last_ok = now(), last_error = NULL")
+            con.execute("SELECT contact_ok()")
             return r
         finally:
             con.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
 
     def failed(self, error: Exception, con=None) -> float:
-        """After a round that failed: write it down, and say how many seconds to wait. The doors go on with what the site has."""
+        """After a round that failed: write it down, and say how many seconds to wait: a little longer each time, up to
+        two and a half minutes (contact_failed() in site_offline_local.sql). The doors go on with what the site has."""
         text = " ".join(str(error).split())[:300] or type(error).__name__
         print(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {text}", file=sys.stderr, flush=True)
         try:
             if con and not con.closed:
                 con.execute("UPDATE site_link SET last_error = %s", (text,))
+                return float(con.execute("SELECT contact_failed(%s)", (text,)).fetchone()[0])
         except psycopg.Error:
             pass
         return EVERY

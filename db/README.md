@@ -12,7 +12,7 @@ flowchart LR
   admin["Admin and settings views"] -- app_admin --> central
   scan["Public scan page"] -- app_scan --> central
   api["Guest and vehicle API"] -- app_api --> central
-  central[("Central database<br/>scripts 1 to 34")]
+  central[("Central database<br/>scripts 1 to 35")]
   central -- "app_sync: fetch_package(),<br/>blocks first" --> site[("Site database<br/>site_database.sql")]
   site -- "receive_seal():<br/>count and hash of the log" --> central
   site -- "check_card()" --> doors["Door controllers"]
@@ -79,6 +79,8 @@ Run them in this order, as the owner of the tables. Each script runs in one tran
 | 31 | [backup](backup.md) | When the full backup is made, and how each one went |
 | 32 | [release_integrity](release_integrity.md) | Signed releases, and the checks of pages and code against them |
 | 34 | [site_attach](site_attach.md) | Attach a site server: one-time code, checks, its number, a second admin |
+| 35 | [site_offline](site_offline.md) | Sites without contact: states, alarms, stopped cards they do not know about, coming back |
+| – | [site_offline_local](site_offline_local.md) | **Each site's own database**, after site_database: pauses, when doors stop, the clock |
 | – | [site_database](site_database.md) | **Each site's own database**, not the central one |
 | – | [obsolete/external_cards_id06](obsolete/external_cards_id06.md) | Replaced. Do not run |
 
@@ -160,6 +162,9 @@ Read the **last** version. The first one is no longer in use.
 | `my_scopes()`, `may_give()`, `may_delegate()` | 7 | 10 admin_accounts |
 | `prepare_site()` | 8 | 13 cards_to_doors |
 | `fetch_package()` | 8 | 9 sync_roles_and_priorities |
+| `next_sync_job()` | 9 | 35 site_offline |
+| `site_seen()` | 34 | 35 site_offline |
+| `check_card()` at the site | site_database | site_offline_local |
 | `order_card()` | 11 | 12 card_zones |
 | `approve_card()` | 11 | 17 issuer_role, 19 security_reports, 21 guests, 25 card_photo, 27 sites |
 | `end_card()` | 11 | 19 security_reports |
