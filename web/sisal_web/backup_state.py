@@ -23,6 +23,7 @@ import json
 from datetime import date, datetime, time, timedelta
 
 from .backup_file import BackupError
+from .api_keys import KeyHolder, KeyInvite
 from .branding import Logo
 from .crypto import DataKey
 from .quick import QuickScreen
@@ -40,7 +41,8 @@ SETTINGS = {"locations", "zone_list", "doors", "groups", "designs", "card_zones"
 ACCOUNTS = {"accounts", "admin_rights"}
 DATA = {"people", "cards", "photos", "rights", "requests", "visits", "orgs", "schedules", "permit_clearances", "directory_links", "security_reports"}
 # What has happened. In every full backup, but a restore in the running system never turns it back
-HISTORY = {"events", "scans", "sensitive_reads", "mail_log", "factor_events", "enrolments", "emergency_sessions", "org_agreements", "off_requests", "visitor_cards", "site_visits"}
+HISTORY = {"events", "scans", "sensitive_reads", "mail_log", "factor_events", "enrolments", "emergency_sessions", "org_agreements", "off_requests", "visitor_cards", "site_visits",
+           "key_holders", "key_invites"}      # or a removed holder, or a passkey that was replaced after a theft, would come back
 OWN = {"backup", "emergency"}             # the settings for backups, and the key pairs of the emergency account. A restore in the running system
                                           # leaves them
 # Not in a backup: they belong to this run of the server. The security log and the ids are saved in their own way
@@ -51,7 +53,7 @@ NOT_SAVED = {"keys", "seclog", "scan_base", "staff_base", "reply_skip", "reply_s
 # Lists that other data points into, and what tells their rows apart. What was added after the backup stays
 STRUCTURE = {"locations": "id", "doors": "id", "groups": "id", "designs": "id", "providers": "id", "sites": "id", "zone_list": "name", "card_zones": "letter"}
 
-TYPES = {c.__name__: c for c in (Account, Passkey, Person, Photo, Enrolment, VerifyClient, Card, Right, Request, Visit, Event, Org, Booking, Schedule, Logo, QuickScreen)}
+TYPES = {c.__name__: c for c in (Account, Passkey, Person, Photo, Enrolment, VerifyClient, Card, Right, Request, Visit, Event, Org, Booking, Schedule, Logo, QuickScreen, KeyHolder, KeyInvite)}
 
 
 # ------------------------------------------------------------------ to and from JSON
@@ -167,7 +169,7 @@ def load(repo, state: dict) -> None:
 def plan(repo, state: dict, accounts_too: bool) -> tuple[dict, dict]:
     """Work out a restore without changing anything. Returns the new attributes, for commit(), and a summary for the admins.
 
-    Stays as it is now: blocks, cards that have ended or are held, access that ended earlier, revoked keys and clearances, answers
+    Stays as it is now: blocks, cards that have ended or are held, access that ended earlier, API keys, revoked clearances, answers
     about consent, visits, which computers are connected as quick login screens, guests whose details were deleted, a second approver that is on, and everything in HISTORY.
 
     Accounts keep the sign-in methods and admin rights they have now, or a passkey removed after a theft would work again.
@@ -187,6 +189,9 @@ def plan(repo, state: dict, accounts_too: bool) -> tuple[dict, dict]:
         if v.id in revoked and not v.revoked_at:
             v.revoked_at = revoked[v.id].revoked_at
             s["kept_stopped"] += 1
+    # A key that is still here stays as it is now: one that was replaced after a leak, or lost a right, must not get it back
+    there = {v.id: v for v in repo.verify_clients}
+    new["verify_clients"] = [there.get(v.id, v) for v in new["verify_clients"]]
     screens = {q.id: q for q in repo.quick_screens}
     for q in new.setdefault("quick_screens", []):  # a backup from before the screens has none
         there = screens.get(q.id)

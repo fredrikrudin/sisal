@@ -7,6 +7,8 @@
                replies.py turned on, it can also be answered by a reply
     invitation            to someone the desk has booked a time for, with a calendar entry (send_invitation, only when asked)
     invitation_cancelled  the time is removed, and so is the calendar entry
+    key_invite            to somebody who is invited to look after an API key, with a link to sign up (send_key_invite)
+    key_passkey           the same, with a link to a new passkey
     reply      the answer to such a reply: saved, or not understood (send_reply_receipt)
 
 Mail is sent after the answer to the browser, so a slow mail server never holds up the desk. Each site can have a mail server
@@ -27,6 +29,7 @@ from html import escape
 from urllib.parse import quote
 
 from . import consent, replies
+from .api_keys import SCOPES, KeyInvite
 from .repo import Card, DemoRepo, Visit, last_day
 from .schedule import LOCAL, Booking, Schedule, week_number
 
@@ -352,3 +355,44 @@ def cancel_invitation(r: DemoRepo, s: Schedule, b: Booking) -> None:
     """Tell the person that the time they were sent is cancelled. b is the booking as it was."""
     if r.must_cancel(b):
         _send_about_time(r, s, replace(b, sends=b.sends + 1), b.invited_to, cancel=True)
+
+
+# ---- the invitation to an API key (api_keys.py)
+def build_key_invite(r: DemoRepo, i: KeyInvite, link: str) -> EmailMessage:
+    """What the key is for, and the link. The key itself is never in a mail."""
+    cfg, company = r.smtp_for(r._one(i.sites)), r.card_text.get("company") or "SISAL"
+    m = EmailMessage()
+    m["From"], m["To"] = sender(cfg), r.invite_email(i)
+    if i.kind == "key":
+        m["Subject"] = f"Your API key at {company}"
+        intro, ask = f"{r.invite_name(i)}, {company} has invited you to sign up for an API key.", "Sign up"
+        rows = [("System", i.system), ("May", ", ".join(SCOPES[s] for s in i.scopes)), ("Works at", ", ".join(i.sites) if i.sites else "every site"),
+                ("Lasts", f"{i.days} days from the day you sign up")]
+        outro = f"The link works once, until {i.expires_at.astimezone(LOCAL):%Y-%m-%d %H:%M}. You need a device that can keep a passkey. Do not forward this mail: whoever uses the link first gets the key. Afterwards you look after your key at {r.scan_base}/api-keys"
+    else:
+        m["Subject"] = f"New passkey for your API keys at {company}"
+        intro, ask, rows = f"{r.invite_name(i)}, here is a link to register a new passkey.", "Register a new passkey", []
+        outro = f"The link works once, until {i.expires_at.astimezone(LOCAL):%Y-%m-%d %H:%M}. Your older passkeys stop working when you use it. Your API keys are not changed. If you did not ask for this, tell {company}."
+    m.set_content("\n".join([intro, "", *(f"{k}: {x}" for k, x in rows), "", f"{ask}: {link}", "", outro, ""]))
+    table = "".join(f'<tr><td style="padding:4px 16px 4px 0;color:#5b6670">{escape(k)}</td><td style="padding:4px 0;font-weight:600">{escape(x)}</td></tr>' for k, x in rows)
+    m.add_alternative(f'<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#11181f;max-width:480px"><p>{escape(intro)}</p><table style="border-collapse:collapse">{table}</table>'
+                      f'<p><a href="{escape(link)}" style="display:inline-block;background:#006D77;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:700">{ask}</a></p><p>{escape(outro)}</p></div>', subtype="html")
+    return m
+
+
+def send_key_invite(r: DemoRepo, i: KeyInvite, link: str) -> str:
+    """Send it. The outcome is kept on the invitation and on the page Sent e-mail, without the address."""
+    site, error = r._one(i.sites), None
+    try:
+        if not r.smtp_for(site).get("host"):
+            out = "not_set_up"
+        else:
+            m = build_key_invite(r, i, link)
+            with connect(r.smtp_for(site), r.smtp_password(site)) as srv:
+                srv.send_message(m)
+            out = "sent"
+    except (OSError, smtplib.SMTPException, NoStartTls, ValueError) as e:
+        out, error = "failed", reason(e)
+    i.mail = out
+    r.log_mail("key_invite" if i.kind == "key" else "key_passkey", out, error, site)
+    return out

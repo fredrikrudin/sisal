@@ -16,7 +16,6 @@ import { api } from "@/lib/api"
 import { fmtTime, useApi } from "@/lib/use-api"
 import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/shared/bits"
 import { SitePolicy } from "./sites"
-import { VerifyClients } from "./verify-clients"
 
 /** site is null for a zone that every site shares. card is its letter on the card. */
 export type Zone = { name: string; color: string; min_factors: number; card: string | null; site?: string }
@@ -127,7 +126,7 @@ export function Groups() {
   )
 }
 
-/** Card designs and identity providers (view only), and the systems that may verify cards. */
+/** Card designs and identity providers (view only). */
 export function CardsAndLogins() {
   const { data, error } = useAll()
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />
@@ -150,7 +149,6 @@ export function CardsAndLogins() {
             <TableRow key={p.id}><TableCell className="font-medium">{p.name}</TableCell><TableCell className="text-muted-foreground">{p.use}</TableCell><TableCell className="text-right"><StatusBadge status={p.status} /></TableCell></TableRow>
           ))}</TableBody></Table>
         </Section>
-        <div className="lg:col-span-2"><VerifyClients /></div>
       </div>
     </>
   )

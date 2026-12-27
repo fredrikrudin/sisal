@@ -51,9 +51,9 @@ A system that calls SISAL needs all of these. The first two are checked by nginx
 | **TLS 1.3** | nginx accepts nothing older. Ask the supplier of the system whether it can |
 | **A key** | See below |
 
-**1. Make a key** under **Setup and settings > Cards and sign-in > Systems that verify cards**. You need the setup right. One key for each system, with a name that you will recognise in the log.
+**1. Make a key** under **Setup and settings > API > API keys**. You need the setup right. One key for each system, with a name that you will recognise in the log. If a supplier or a partner runs the system, [invite them](../README.md#api-keys-and-invitations) instead: they get the key themselves, and you never see it.
 
-![Systems that verify cards, with their rights](screenshots/56-verify-clients.png)
+![API keys, with their rights, sites and last day](screenshots/56-verify-clients.png)
 
 **2. Give it as little as possible:** only the sites it works at, and only the [rights](API.md#keys-and-rights) it needs.
 
@@ -63,7 +63,7 @@ A system that calls SISAL needs all of these. The first two are checked by nginx
 
 **5. Look afterwards:** the same page shows when the key was last used, and the [security log](SECURITY_LOG.md) shows refused calls.
 
-**Changing a key:** make a new one with the same rights, put it in the system, see that it is used, and then revoke the old one. Both work meanwhile. **If a key has leaked, revoke it first.** It stops at once.
+**Changing a key:** choose **New key**, and how long the old one works beside it: 24 hours or 7 days. Put the new key in the system before then. Whoever was invited does this on their own page, `https://<public host>/api-keys`, and can stop the old key earlier. **If a key has leaked**, let the old one stop at once, or revoke the key.
 
 ## Try it in the demo
 
@@ -73,7 +73,7 @@ Start [the demo](../README.md#run-the-demo). These keys work only there:
 |---|---|
 | `svk_demo-reception-tablet-2026` | Check cards and see why. Site North only |
 | `svk_demo-training-system-2026` | Driver permit clearance. Every site |
-| `svk_demo-parking-barrier-2026` | Guests and vehicles. Every site |
+| `svk_demo-parking-barrier-2026` | Guests' cars, and guests. Every site |
 
 ```bash
 curl http://admin.localhost:8000/api/verify/v1/vehicle \
@@ -142,12 +142,12 @@ For both:
 
 1. Read the QR code. It is a link: send only the last 24 characters, as `qr`.
 2. Show green for `active`, otherwise red. The QR code can be copied, so a person must compare the picture on the card.
-3. Give the right **sees reason** only to a tablet that staff use. Do not show the reason to the person with the card.
-4. For a list of guests, use a key with the right **guests**. It holds names and phone numbers, so ask again when it is needed, and do not save it.
+3. Give the right **See the reason** only to a tablet that staff use. Do not show the reason to the person with the card.
+4. For a list of guests, use a key with the right **Read guests**. It holds names and phone numbers, so ask again when it is needed, and do not save it.
 
 ## Barriers and parking
 
-The camera reads the number plate and calls [`/api/verify/v1/vehicle`](API.md#vehicles). Open when `parking_allowed` is `true`. Decide yourself what happens with `expected_today`, a guest who has not been at the desk yet.
+The camera reads the number plate and calls [`/api/verify/v1/vehicle`](API.md#vehicles). Give the key only the right **Look up vehicles**, which shows no names. Open when `parking_allowed` is `true`. Decide yourself what happens with `expected_today`, a guest who has not been at the desk yet.
 
 Number plates are easy to copy, so do not let a plate alone open the way to anything but parking. Employees' cars are not in the answer.
 
@@ -217,7 +217,7 @@ The API is for the internal network. For partners, [`kong.yml`](../deploy/kong/k
 | The partner API gives 404 | `/api/partner/v1` is in the file, but not in SISAL |
 | The address of the caller | Kong must be in `SISAL_TRUSTED_PROXIES` and overwrite `X-Real-IP` and `X-Forwarded-For`, or limits and logs get the wrong address |
 
-Before partners use it, let Kong also ask for a client certificate or limit the addresses, and never let it pass on anything but `/api/verify/v1`. A partner's key should have one site and no rights beyond checking cards.
+Before partners use it, let Kong also ask for a client certificate or limit the addresses, and never let it pass on anything but `/api/verify/v1`. A partner's key should have only their sites and no rights beyond checking cards. Until then, an invited partner can sign up for a key and look after it from outside, but use it only from the internal network.
 
 ## What is not built
 

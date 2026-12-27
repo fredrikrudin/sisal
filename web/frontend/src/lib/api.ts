@@ -7,6 +7,12 @@ export function setCsrf(token: string | null | undefined) {
   csrf = token ?? null
 }
 
+let keyCsrf: string | null = null
+/** The same for a holder of API keys, who has a session of their own beside the one of SISAL (public/api-keys.tsx). */
+export function setKeyCsrf(token: string | null | undefined) {
+  keyCsrf = token ?? null
+}
+
 let site: string | null = null
 /** The site that the admin has chosen in the header. Sent with every call, and the server narrows its answers to it. */
 export function setSiteHeader(name: string | null) {
@@ -34,7 +40,8 @@ export function onUnauthorised(fn: Listener) {
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" }
   if (body !== undefined) headers["Content-Type"] = "application/json"
-  if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf
+  const holder = path.startsWith("/api/keys/"), token = holder ? keyCsrf : csrf
+  if (method !== "GET" && token) headers["X-CSRF-Token"] = token
   if (site) headers["X-Sisal-Site"] = encodeURIComponent(site)      // names may hold å, ä and ö, which a header may not
   const res = await fetch(path, {
     method,
@@ -46,7 +53,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith("/api/auth/")) unauthorised.forEach((fn) => fn())
+    if (res.status === 401 && !holder && !path.startsWith("/api/auth/")) unauthorised.forEach((fn) => fn())
     throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : "Something went wrong")
   }
   return data as T

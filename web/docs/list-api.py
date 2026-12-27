@@ -29,7 +29,8 @@ WHO = {
     "fresh_caller": "Setup admin of every site, fresh passkey", "org_settings_caller": "Setup admin of every site", "settings_caller": "Setup admin",
     "full_admin_caller": "Admin, not issuer", "admin_caller": "Admin or issuer", "user_caller": "Card holder", "customer_caller": "Partner company",
     "fresh_or_enroll": "Enrolment session, or signed in with a fresh proof", "enroll_or_full_caller": "Enrolment session, or signed in", "any_full_caller": "Anyone signed in",
-    "guest_client": "Key with `guests`", "verify_client": "Any key",
+    "fresh_holder": "Holder of API keys, fresh passkey", "holder_caller": "Holder of API keys",
+    "guest_client": "Key with `guests`", "vehicle_client": "Key with `vehicles` or `guests`", "card_client": "Key with `verify`", "verify_client": "Any key",
 }
 WHO_SITE = {"admin_caller": "Site admin", "staff_caller": "Site staff"}
 SIGNED = "/api/site/v1"
@@ -38,6 +39,7 @@ SECTIONS = (
     ("Sign-in and session", "/api/auth/", "Both hosts. Without a role in the table, the address checks the stage of the session itself."),
     ("Card holders", "/api/user/", "Public host. Own data only."),
     ("Partner companies", "/api/customer/", "Public host. Own company only."),
+    ("Holders of API keys", "/api/keys/", "Public host, with a cookie of its own. Own keys only. `/open/` is without sign-in."),
     ("Without sign-in", ("/api/scan/", "/api/consent/", "/api/branding", "/api/health"), "Public host. `/api/branding` and `/api/health` are on both."),
     ("Administration", "/api/admin/", "Admin host. Everyone is limited to their own sites."),
     ("Setup and settings", "/api/settings", "Admin host. A setup admin of some sites sees and changes only those."),

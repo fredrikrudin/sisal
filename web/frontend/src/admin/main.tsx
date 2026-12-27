@@ -5,7 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
 import {
-  Archive, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, Siren, UserRoundSearch } from "lucide-react"
+  Archive, Building2, Cable, CalendarClock, CheckCheck, CreditCard, Image as ImageIcon, Printer, DoorClosed, LayoutDashboard, Layers, ScrollText, Server, ShieldCheck, UserCog, Users, Network, ShieldAlert, ShieldHalf, Database, Mail, ClipboardCheck, Car, IdCard, MonitorCheck, MailCheck, ScanLine, MailQuestion, Handshake, QrCode, Siren, UserRoundSearch, KeyRound, MailPlus, Contact, Webhook } from "lucide-react"
 import "@/index.css"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -39,6 +39,7 @@ import { SecurityReports } from "./security-reports"
 import { OfflineVisits } from "./offline-visits"
 import { SiteStatusPage } from "./site-status"
 import { DirectoriesPage } from "./directories-page"
+import { ApiInvitations, ApiKeys, ApiOverview, ApiPeople } from "./api-keys"
 import { AttachServerPage } from "./attach-server"
 import { BackupPage } from "./backup"
 import { BrandingPage } from "./branding-page"
@@ -93,7 +94,12 @@ function App() {
     ] },
   ]
   if (setup)
-    groups.push({ label: "Setup and settings", items: [
+    groups.push({ label: "API", items: [
+      { to: "/settings/api/overview", label: "API overview", icon: <Webhook /> },
+      { to: "/settings/api/keys", label: "API keys", icon: <KeyRound /> },
+      { to: "/settings/api/invitations", label: "Invitations", icon: <MailPlus /> },
+      { to: "/settings/api/people", label: "Key holders", icon: <Contact /> },
+    ] }, { label: "Setup and settings", items: [
       { to: "/settings/places", label: "Places and zones", icon: <Building2 /> },
       { to: "/settings/doors", label: "Doors", icon: <DoorClosed /> },
       { to: "/settings/groups", label: "Access groups", icon: <Layers /> },
@@ -146,6 +152,10 @@ function App() {
             <Route path="/settings/doors" element={<Doors />} />
             <Route path="/settings/groups" element={<Groups />} />
             <Route path="/settings/cards" element={<CardsAndLogins />} />
+            <Route path="/settings/api/overview" element={<ApiOverview />} />
+            <Route path="/settings/api/keys" element={<ApiKeys />} />
+            <Route path="/settings/api/invitations" element={<ApiInvitations />} />
+            <Route path="/settings/api/people" element={<ApiPeople />} />
             <Route path="/settings/branding" element={<BrandingPage />} />
             <Route path="/settings/directories" element={<DirectoriesPage />} />
             <Route path="/settings/permits" element={<PermitLevelsPage />} />

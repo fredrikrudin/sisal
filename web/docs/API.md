@@ -28,22 +28,29 @@ SISAL serves no OpenAPI page, on purpose: `docs_url` and `openapi_url` are off.
 
 ### Keys and rights
 
-An admin with the setup right makes a key under **Setup and settings > Cards and sign-in > Systems that verify cards**. It is shown once, and SISAL keeps only its hash. It has no end date, and works until an admin revokes it.
+An admin with the setup right makes a key under **Setup and settings > API > API keys**, or [invites somebody outside](../README.md#api-keys-and-invitations) who then looks after their own. A key is shown once, and SISAL keeps only its hash.
 
-![Systems that verify cards, with their rights](screenshots/56-verify-clients.png)
+![API keys, with their rights, sites and last day](screenshots/56-verify-clients.png)
+
+**A key can do nothing but what it has been given.** It has at least one of these rights:
 
 | Right (scope) | On the page | Gives |
 |---|---|---|
-| `verify` | Always | [Check a card](#check-a-card) |
-| `reason` | May see why a card is not active | The field `result` in that answer |
-| `permit_clearance` | May clear people for driver permit levels | [Driver permit clearance](#driver-permit-clearance) |
-| `guests` | May read guests and their vehicles | [Guests](#guests) and [vehicles](#vehicles), with names and phone numbers |
+| `verify` | Check cards | [Check a card](#check-a-card) |
+| `reason` | See the reason | The field `result` in that answer. Needs `verify` |
+| `permit_clearance` | Driver permit clearance | [Driver permit clearance](#driver-permit-clearance) |
+| `vehicles` | Look up vehicles | [Vehicles](#vehicles), without names |
+| `guests` | Read guests | [Guests](#guests), with names and phone numbers, and [vehicles](#vehicles) |
 
-A key works for every site or for some. With some, it knows only the doors, guests, vehicles and people of those sites.
+**Sites:** a key works for every site, or for one or more. With some, it knows only the doors, guests, vehicles and people of those sites. An admin can change the rights and the sites later. The key stays the same, and the change counts at the next call.
+
+**Last day:** the key works to the end of that day, in Swedish time. The key of somebody outside always has one. After it the answer is 401.
+
+**A new key:** when a key is reissued, the old one works for 0 hours, 24 hours or 7 days more. Rights, sites and last day are the same.
 
 ### Check a card
 
-`POST /api/verify/v1/card`
+`POST /api/verify/v1/card`, with the right `verify`.
 
 | Field | | |
 |---|---|---|
@@ -170,7 +177,7 @@ More can be added. Treat a value you do not know as *not active*.
 
 ### Vehicles
 
-`POST /api/verify/v1/vehicle`, with the right `guests`. Does this car belong to a guest? No names in the answer, so it suits a barrier.
+`POST /api/verify/v1/vehicle`, with the right `vehicles` or `guests`. Does this car belong to a guest? No names in the answer, so it suits a barrier.
 
 ```json
 {"plate": "dem-01a", "site": "Site North"}
@@ -191,7 +198,7 @@ An error is `{"detail": "…"}`, in English and meant for people. Decide from th
 | Status | Meaning | Do |
 |---|---|---|
 | 400 | A value is wrong: an unknown level, site or company, a SID or GUID with the wrong form | Correct it |
-| 401 | The key is missing, wrong or revoked | Stop, and tell an admin |
+| 401 | The key is missing, wrong or revoked, or has ended | Stop, and tell an admin |
 | 403 | The key lacks the right, or the client certificate is missing | Stop, and tell an admin |
 | 404 | No such door for this key, or nobody is linked to that account | Correct it |
 | 413, 415 | Too large, or not JSON | Correct the program |

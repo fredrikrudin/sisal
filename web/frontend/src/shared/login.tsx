@@ -23,8 +23,8 @@ export function passkeyError(e: unknown) {
   return err.message
 }
 
-/** The centred card that every sign-in step is shown in. */
-function Frame({ title, description, children, footer }: {
+/** The centred card that every sign-in step is shown in, also for holders of API keys. */
+export function Frame({ title, description, children, footer }: {
   title: string; description: string; children: React.ReactNode; footer?: React.ReactNode
 }) {
   return (

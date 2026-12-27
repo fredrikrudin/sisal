@@ -513,7 +513,7 @@ An **issuer** is an admin account with a narrower role, for a guard or the helpd
 There are two ways to check a card:
 
 - **People** scan the QR code with a phone. That opens the public scan page (`/scan/<code>`), described above. No key or sign-in is needed.
-- **Systems** call the verification API. This covers door controllers, reception tablets and partner gates. Each system has its own key, which an admin with the setup right creates under **Setup and settings → Cards and sign-in → Systems that verify cards**. The key is shown once and only its hash is stored. It can be revoked at any time.
+- **Systems** call the verification API. This covers door controllers, reception tablets and partner gates. Each system has its own key, with its own rights and sites. See [API keys and invitations](#api-keys-and-invitations).
 
 ```
 POST /api/verify/v1/card
@@ -531,15 +531,58 @@ Content-Type: application/json
  "door": {"id": 2, "name": "Server room 102", "allowed": true, "factors_needed": 2}}
 ```
 
-- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a system with the **sees reason** scope also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `clearance` for a driver permit whose clearance has ended, `not_handed_over`, `unknown`).
+- The answer never contains the name, photo or personnummer. Ended, blocked, expired and unknown cards all get the same answer with `"active": false`. Only a key with the right **See the reason** also gets `result`, using the values of `card_result()` in `issued_cards.sql` (`ok`, `blocked`, `expired`, `lost`, `replaced`, `clearance` for a driver permit whose clearance has ended, `not_handed_over`, `unknown`).
 - The printed card number is never accepted as input, because it is easy to guess.
 - `factors_needed` tells the door whether it must also ask for the PIN. The door's own offline rules still apply. This API is for online checks and does not replace the site node.
 - Every check is logged with the system's name. Each key may make 600 checks a minute. Wrong keys are limited per IP address.
 - Keep this API on the internal network (the admin host) or behind [a gateway](docs/INTEGRATIONS.md#from-outside-through-a-gateway). nginx answers 404 for it on the public host. Never expose it on the open public site without a gateway.
 - A key can be limited to some sites. It then knows only the doors, guests and people of those sites. Whether a card is active is the same everywhere, except that someone who is blocked at all of the key's sites gets `"active": false`.
-- Demo key (demo only): `svk_demo-reception-tablet-2026`, which has the sees-reason scope and works for Site North.
+- Demo key (demo only): `svk_demo-reception-tablet-2026`, which also sees why a card is not active, and works for Site North.
 
-![Systems that verify cards, with their rights](docs/screenshots/56-verify-clients.png)
+### API keys and invitations
+
+Everything about keys is in one place on the admin site: **Setup and settings > API**. It needs the setup right, and an admin of some sites sees and changes only what belongs to them.
+
+![The API overview: keys, invitations, access rights and sites](docs/screenshots/266-api-overview.png)
+
+| Page | For |
+|---|---|
+| **API overview** | How many keys work, which end soon, open invitations, and what the keys may do at each site |
+| **API keys** | Add, change, reissue and revoke |
+| **Invitations** | Invite somebody outside, send again, withdraw |
+| **Key holders** | Who has signed up. Send a link for a new passkey, or remove the person and all their keys |
+
+**Access rights.** A key can do only what is ticked: check cards, see why a card is not active, clear people for driver permits, look up guests' cars, or read guests. [What each one gives](docs/API.md#keys-and-rights).
+
+**Sites.** Every site, or one or more. Only an admin of every site can give a key for every site. Rights, sites and the last day can be changed later, and count at the next call.
+
+| Change rights and sites | All keys |
+|:---:|:---:|
+| ![Changing the rights, sites and last day of a key](docs/screenshots/267-api-change.png) | ![API keys](docs/screenshots/56-verify-clients.png) |
+
+**Inviting somebody.** There is no open form: only an invitation gives a key.
+
+1. The admin chooses the rights, the sites and how long the key lasts (1 to 730 days, usually 365), and types who it is for.
+2. SISAL mails a link that works once, for 7 days. Without a mail server the admin sees the link once, to hand over in another way.
+3. The person opens the link, registers a passkey, and sees the key once. The admin never sees it.
+4. On `https://<public host>/api-keys` they can later sign in, see their keys, get a new one or revoke.
+
+| Invite | Sign up | My API keys | Get a new key |
+|:---:|:---:|:---:|:---:|
+| ![Inviting somebody to a key](docs/screenshots/260-api-invite.png) | ![The sign-up page](docs/screenshots/262-api-sign-up.png) | ![The holder's own keys](docs/screenshots/264-api-my-keys.png) | ![Reissuing a key](docs/screenshots/263-api-reissue.png) |
+
+- **A new key** has the same rights, sites and last day. The holder chooses whether the old one stops at once, after 24 hours or after 7 days, and must have used the passkey in the last five minutes.
+- **The holder cannot** change rights, sites or the last day, and is not a user of SISAL.
+- **An invitation stops** if the admin who sent it loses the right to. Another admin can send it again.
+- **A lost passkey:** the admin sends a link that lasts 24 hours and replaces the older passkeys. The keys go on working. Call the person on a number you already know first: whoever has the link gets their keys.
+- **Personal data:** name and address are encrypted, and the log has only a number. They are deleted 90 days after the last key has ended, or at once with **Remove**. Invitations are deleted after 30 days.
+- A restore from a backup never brings back a revoked key, an old key or a removed person.
+
+| Invitations | Key holders |
+|:---:|:---:|
+| ![Invitations](docs/screenshots/265-api-invitations.png) | ![People with API keys](docs/screenshots/268-api-holders.png) |
+
+Code: `sisal_web/api_keys.py` and `views/api_keys.py`. Database: [`db/api_keys.sql`](../db/api_keys.md). The pictures are made by `docs/take-api-key-screenshots.mjs`, which also tests the whole way in a browser.
 
 ### Card types an issuer can issue
 
@@ -617,7 +660,7 @@ A driver permit is **its own card**, next to the ID card. It follows the agreed 
 
 ```
 POST /api/verify/v1/permit-clearance
-Authorization: Bearer svk_...            (a key with the driver permit scope, Settings > Cards and sign-in)
+Authorization: Bearer svk_...            (a key with the right Driver permit clearance, Settings > API)
 {"person": {"entra_object_id": "..."},   (or "ad_sid", or "system" + "external_id": a linked directory account)
  "owner": "site:Site North", "level": "B", "cleared": true, "valid_to": "2028-12-31"}
 ```
@@ -686,7 +729,7 @@ The ticket helps the desk find the visit. It opens no doors. At the desk the e-m
 
 ### API for guests and vehicles
 
-The whole description is in [docs/API.md](docs/API.md#guests). The key needs the scope **guests** (Settings > Cards and sign-in). Give it to few systems, because the guest list holds names and phone numbers.
+The whole description is in [docs/API.md](docs/API.md#guests). The key needs the right **Read guests** (Settings > API). Give it to few systems, because the guest list holds names and phone numbers. For cars only, **Look up vehicles** is enough.
 
 ```
 GET /api/verify/v1/guests?site=Site%20North        (site is optional)
@@ -920,7 +963,7 @@ Administration > Security dashboard shows what needs attention as panels. **The 
 | Held cards, lost and stolen cards | own site | yes | yes |
 | Denied at doors (24 h), blocked people, locked and failing sign-ins, failed and refused from the security log (24 h), sign-in method changes | | yes | yes |
 | Pages and code, compared with the signed release | | yes, for every site | yes, for every site |
-| Emergency sign-ins to review, personnummer reads, card verification keys, installation check | | | yes |
+| Emergency sign-ins to review, personnummer reads, API keys, installation check | | | yes |
 
 **Each admin chooses** which of their panels to show and in what order ("Choose panels"). An admin with the setup right also sets the default for each role. A role never gets panels beyond its rights, and if someone's role changes, panels they may no longer see disappear at once.
 

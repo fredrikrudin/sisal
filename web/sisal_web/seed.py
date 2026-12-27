@@ -190,7 +190,7 @@ def seed(repo: DemoRepo) -> None:
     repo.issue_enrolment(sara_adm, erik_adm, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-sara"])
     repo.issue_enrolment(erik_adm, None, "passport", "first", timedelta(days=30), DEMO_ENROL["adm-erik"])
     repo.issue_enrolment(lisa_adm, erik_adm, "national_id", "first", timedelta(days=30), DEMO_ENROL["adm-lisa"])
-    repo.add_verify_client("Reception tablet, Site North", ["reason"], "setup", DEMO_VERIFY_KEY, sites=["Site North"])
+    repo.add_verify_client("Reception tablet, Site North", ["verify", "reason"], "setup", DEMO_VERIFY_KEY, sites=["Site North"])
     repo.add_verify_client("Training system (demo)", ["permit_clearance"], "setup", DEMO_TRAINING_KEY)
     repo.issue_enrolment(omar_acc, erik_adm, "driving_licence", "first", timedelta(days=30), DEMO_ENROL["omar"])
 
@@ -246,7 +246,7 @@ def seed(repo: DemoRepo) -> None:
     repo.preregister_guest(repo.account_by_username("anna"), "Site North", "+46 70 174 06 05", "anna.lindqvist@example.com",
                            "+46 70 174 06 09", "peter.hallberg@example.com", today(), today() + timedelta(days=2),
                            "Peter Hallberg", "Provkonsult AB", "XYZ 98A")
-    repo.add_verify_client("Parking barrier (demo)", ["guests"], "setup", DEMO_GUEST_KEY)
+    repo.add_verify_client("Parking barrier (demo)", ["vehicles", "guests"], "setup", DEMO_GUEST_KEY)
 
     # A week of issuing at Site North: the next five weekdays. Sami has a card on the way and no time yet, for the desk to place
     week = [d for d in (today() + timedelta(days=i) for i in range(1, 8)) if d.weekday() < 5]

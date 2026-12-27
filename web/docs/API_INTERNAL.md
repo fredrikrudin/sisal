@@ -74,6 +74,24 @@ Public host. Own company only. Code: [`sisal_web/views/customer.py`](../sisal_we
 | `POST /api/customer/agreement/end` |  | Partner company | End the own company's agreement. |
 | `POST /api/customer/staff` | `name`, `zone`, `site`? | Partner company | Register a new staff member. This creates a request that an admin decides on. |
 
+## Holders of API keys
+
+Public host, with a cookie of its own. Own keys only. `/open/` is without sign-in. Code: [`sisal_web/views/api_keys.py`](../sisal_web/views/api_keys.py).
+
+| Address | Send | Who | What |
+|---|---|---|---|
+| `POST /api/keys/open/invitation` | `link` |  | What an invitation gives. Looking at it uses nothing up. |
+| `POST /api/keys/open/sign-up/options` | `link` |  | Start registering the passkey for an invitation. |
+| `POST /api/keys/open/sign-up/verify` | `credential`, `link` |  | Use the invitation. The answer has the key, which is shown only now, and the holder is signed in. |
+| `POST /api/keys/open/sign-in/options` |  |  | Start a sign-in, or prove again who you are. |
+| `POST /api/keys/open/sign-in/verify` | `credential` |  | Finish it. A signature counter that does not go up may mean a copied passkey, so it is refused. |
+| `GET /api/keys/me` |  | Holder of API keys | Who I am, and my keys. |
+| `POST /api/keys/accept` | `link` | Holder of API keys, fresh passkey | Take one more key, from an invitation to somebody who has signed up before. The key is shown only now. |
+| `POST /api/keys/{key_id}/reissue` | `overlap` | Holder of API keys, fresh passkey | Get a new key in place of my old one. It is shown only now. |
+| `POST /api/keys/{key_id}/stop-old` |  | Holder of API keys | Stop the old key before its time, when the new one is in place. |
+| `POST /api/keys/{key_id}/revoke` |  | Holder of API keys | Stop my key for good. Needs no fresh proof: stopping a key gives nobody anything. |
+| `POST /api/keys/sign-out` |  | Holder of API keys | End my session. |
+
 ## Without sign-in
 
 Public host. `/api/branding` and `/api/health` are on both. Code: [`sisal_web/views/branding.py`](../sisal_web/views/branding.py), [`sisal_web/views/consent.py`](../sisal_web/views/consent.py), [`sisal_web/views/scan.py`](../sisal_web/views/scan.py), [`sisal_web/main.py`](../sisal_web/main.py).
@@ -161,10 +179,20 @@ Admin host. Everyone is limited to their own sites. Code: [`sisal_web/views/admi
 
 ## Setup and settings
 
-Admin host. A setup admin of some sites sees and changes only those. Code: [`sisal_web/views/backup.py`](../sisal_web/views/backup.py), [`sisal_web/views/branding.py`](../sisal_web/views/branding.py), [`sisal_web/views/emergency.py`](../sisal_web/views/emergency.py), [`sisal_web/views/quick.py`](../sisal_web/views/quick.py), [`sisal_web/views/settings.py`](../sisal_web/views/settings.py), [`sisal_web/views/site_link.py`](../sisal_web/views/site_link.py), [`sisal_web/views/site_offline.py`](../sisal_web/views/site_offline.py).
+Admin host. A setup admin of some sites sees and changes only those. Code: [`sisal_web/views/api_keys.py`](../sisal_web/views/api_keys.py), [`sisal_web/views/backup.py`](../sisal_web/views/backup.py), [`sisal_web/views/branding.py`](../sisal_web/views/branding.py), [`sisal_web/views/emergency.py`](../sisal_web/views/emergency.py), [`sisal_web/views/quick.py`](../sisal_web/views/quick.py), [`sisal_web/views/settings.py`](../sisal_web/views/settings.py), [`sisal_web/views/site_link.py`](../sisal_web/views/site_link.py), [`sisal_web/views/site_offline.py`](../sisal_web/views/site_offline.py).
 
 | Address | Send | Who | What |
 |---|---|---|---|
+| `GET /api/settings/api-keys` |  | Setup admin | Everything on the API pages: keys, invitations, holders, and what the admin may give. |
+| `POST /api/settings/api-keys` | `scopes`, `sites`?, `name`, `valid_to`? | Setup admin | A key for a system that the admins look after. It is shown only now, and only its hash is kept. |
+| `POST /api/settings/api-keys/{key_id}/change` | `scopes`, `sites`?, `name`, `valid_to`? | Setup admin | Change the name, the access rights, the sites or the last day. It counts at the next call. |
+| `POST /api/settings/api-keys/{key_id}/reissue` | `overlap` | Setup admin | A new key in place of the old one, for a key without a holder. It is shown only now. |
+| `POST /api/settings/api-keys/{key_id}/revoke` |  | Setup admin | Stop a key at once. It cannot be turned on again. |
+| `POST /api/settings/api-keys/invitations` | `scopes`, `sites`?, `name`, `email`, `company`, `system`, `days`? | Setup admin | Invite somebody outside to sign up for a key and look after it. The mail has a link that works once, for a week. |
+| `POST /api/settings/api-keys/invitations/{invite_id}/renew` |  | Setup admin | Send an invitation again, with a new link. The old link stops working. |
+| `POST /api/settings/api-keys/invitations/{invite_id}/withdraw` |  | Setup admin | Take an invitation back. The link stops working at once. |
+| `POST /api/settings/api-keys/holders/{holder_id}/passkey` |  | Setup admin | Send a holder who has lost their passkey a link to register a new one. It works once, for a day. |
+| `POST /api/settings/api-keys/holders/{holder_id}/remove` |  | Setup admin | Revoke every key a person has, and delete their name, address and passkeys. |
 | `GET /api/settings/backup` |  | Setup admin of every site | Everything the page shows. Never a key. |
 | `POST /api/settings/backup/key` |  | Setup admin of every site, fresh passkey | Make a recovery key. This answer is the only time it is shown. |
 | `POST /api/settings/backup/key/confirm` | `recovery_key` | Setup admin of every site | The maker shows that the key is saved. |
@@ -232,9 +260,6 @@ Admin host. A setup admin of some sites sees and changes only those. Code: [`sis
 | `POST /api/settings/admin-rights/{right_id}/end` |  | Setup admin | Take an admin right away. The account is closed and signed out at once. |
 | `POST /api/settings/emergency/{sid}/review` |  | Setup admin of every site | Mark an emergency sign-in as reviewed. |
 | `POST /api/settings/policy` | `user_idle`, `user_max`, `admin_idle`, `admin_max`, `offline_default_hours`, `offline_high_security_hours`, `totp_allowed_for_users`, `second_approver_cards`?, `second_approver_access`?, `issuer_enrolment`?, `issuer_guests`?, `second_approver_guests`?, `guest_max_days`?, `host_preregister`?, `guest_scan`?, `issuing_schedule`?, `week_start`?, `consent_gdpr`?, `consent_ssl`?, `issuer_zones`?, `log_retention_months`? | Setup admin of every site | Save the default security policy. A site can have some settings of its own, see /site-policy. Time limits apply to new sign-ins. Turning off a second approver only asks another admin, so the answer still says that it is on. |
-| `GET /api/settings/verify-clients` |  | Setup admin | Every system that has, or has had, a key and works only at the admin's sites. |
-| `POST /api/settings/verify-clients` | `name`, `reason`?, `permit_clearance`?, `guests`?, `sites`? | Setup admin | The key is shown once. Only its hash is kept. |
-| `POST /api/settings/verify-clients/{cid}/revoke` |  | Setup admin | Stop a key at once. It cannot be turned on again. |
 | `GET /api/settings/site-servers` |  | Setup admin of every site | What the first step needs, and the servers that are on their way in. |
 | `GET /api/settings/site-servers/{attach_id}` |  | Setup admin of every site | One attach, also when it is finished or stopped. The page asks every few seconds. |
 | `GET /api/settings/site-servers/{attach_id}/script` |  | Setup admin of every site | The set-up script, filled in for this server. It holds no secret: the code is asked for when it runs. |
@@ -253,10 +278,10 @@ Described in [API.md](API.md). Code: [`sisal_web/views/verify.py`](../sisal_web/
 
 | Address | Send | Who | What |
 |---|---|---|---|
-| `POST /api/verify/v1/card` | `qr`?, `credential`?, `door`? | Any key | Check one card. See the module text for the answer. |
+| `POST /api/verify/v1/card` | `qr`?, `credential`?, `door`? | Key with `verify` | Check one card. See the module text for the answer. |
 | `POST /api/verify/v1/permit-clearance` | `person`, `owner`, `level`, `cleared`?, `valid_to`? | Key with `permit_clearance` | For a training system: the person passed (or lost) a driver permit level. Needs a key with the 'permit_clearance' scope. Logged as api:&lt;system name>. A lost level ends the permits that show it. |
 | `GET /api/verify/v1/guests` | `site`? (query) | Key with `guests` | Everyone who is here or expected, whom they visit and their vehicle. The status values are those of DemoRepo.visit_status(). |
-| `POST /api/verify/v1/vehicle` | `plate`, `site`? | Key with `guests` | For a barrier or a parking attendant: does this car belong to a guest? parking_allowed = the guest is here and may park. expected_today = pre-registered, but not at the desk yet. No names. An unknown car gets the same shape with both false. |
+| `POST /api/verify/v1/vehicle` | `plate`, `site`? | Key with `vehicles` or `guests` | For a barrier or a parking attendant: does this car belong to a guest? parking_allowed = the guest is here and may park. expected_today = pre-registered, but not at the desk yet. No names. An unknown car gets the same shape with both false. |
 
 ## Site servers
 
